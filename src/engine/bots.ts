@@ -1,0 +1,57 @@
+// Bots do leilão: cada um calcula quanto um lote vale para ele e dá lances até esse limite.
+
+import { canStillBid, currentLot, freeSlots, maxBid, minBid, openSlot, player, type AuctionState } from './auction';
+import { formationsFor, getFormation, type TeamSize } from './formations';
+import { pick, type Rng } from './rng';
+
+export const BOT_NAMES = ['Bot Pirolla', 'Bot Fresh', 'Bot Discord', 'Bot Barbearia', 'Bot Develop', 'Bot Ônibus', 'Bot VAR'];
+
+export function botFormation(size: TeamSize, rng: Rng): string {
+  return pick(rng, formationsFor(size)).id;
+}
+
+/** Valor que o bot aceita pagar pelo lote atual (0 se a formação dele não tem vaga da classe). */
+export function botValuation(s: AuctionState, botId: string, rng: Rng): number {
+  const bot = player(s, botId);
+  const lot = currentLot(s);
+  if (!bot || !lot || openSlot(bot, lot.classe) < 0) return 0;
+  const vagas = freeSlots(s, bot);
+  const perSlot = bot.saldo / vagas;
+  // OVR 70 vale ~60% da média por vaga; OVR 95 vale ~2x.
+  const quality = 0.6 + ((lot.ovr - 70) / 25) * 1.4;
+  // Se sobram poucos lotes dessa classe para as vagas dele, o bot aperta.
+  const sameClassLeft = s.lots.slice(s.lotIndex + 1).filter((c) => c.classe === lot.classe).length;
+  const openOfClass = vagasDaClasse(s, botId, lot.classe);
+  const scarcity = sameClassLeft <= openOfClass * 2 ? 1.3 : 1;
+  const mood = 0.85 + rng() * 0.3;
+  return Math.min(maxBid(s, botId), Math.round(perSlot * quality * scarcity * mood));
+}
+
+function vagasDaClasse(s: AuctionState, botId: string, classe: string): number {
+  const bot = player(s, botId)!;
+  const taken = new Set(bot.time.map((o) => o.slot));
+  return getFormation(bot.formacao).slots.filter((sl, i) => sl.classe === classe && !taken.has(i)).length;
+}
+
+export type BotMove = number | 'passar' | null;
+
+/**
+ * Decide o que o bot faz neste tique (200 ms): lance, passar ou nada.
+ * `limit` fica fixo por lote (passe o mesmo valor a cada tique) para o bot não oscilar.
+ */
+export function botDecide(s: AuctionState, botId: string, limit: number, rng: Rng, now: number): BotMove {
+  const bot = player(s, botId);
+  if (!bot || now < s.lotStartsAt || !canStillBid(s, bot)) return null;
+  const min = minBid(s);
+  const remaining = s.lotEndsAt - now;
+  if (min > limit) return rng() < 0.12 ? 'passar' : null;
+  // Pouca pressa no começo do lote, mais vontade perto do fim.
+  const chance = remaining < 2500 ? 0.07 : 0.025;
+  if (rng() > chance) return null;
+  // Lances em saltos: a disputa termina em poucos lances, não de R$1 em R$1.
+  const roll = rng();
+  if (roll < 0.4) return min;
+  if (roll < 0.6) return Math.min(limit, min + 4);
+  const jump = Math.round((limit - min) * (0.3 + rng() * 0.3));
+  return Math.min(limit, min + jump);
+}

@@ -1,0 +1,5 @@
+Coloque aqui a imagem de cada personagem, com o id dele no nome do arquivo.
+Ex.: juan-tirica.jpg, batman.png, ventilador-de-mesa-do-edu.webp
+Formatos: png, jpg, jpeg, webp, gif, avif. Quadradas ficam melhor (o jogo corta no centro).
+A lista de ids está no contexto-jogo-leilao-rpg.md e em: npm run imagens
+Sem imagem, o jogo mostra as iniciais na cor da classe.

@@ -1,0 +1,244 @@
+// Batalha automática por rodadas. Pura e determinística: mesma entrada + mesma semente = mesma luta.
+
+import { CLASSES, effectiveStats, type ClassId } from './classes';
+import type { Character } from './characters';
+import { d6, mulberry32, pick, type Rng } from './rng';
+
+export type Line = 'frente' | 'tras';
+export type Stance = 'agressiva' | 'equilibrada' | 'defensiva';
+
+/** Números de balanceamento num só lugar, para a simulação ajustar. */
+export const RULES = {
+  maxRounds: 20,
+  hpPerVida: 15,
+  damageAtkMult: 3,
+  damageDefMult: 1.5,
+  furtiveMult: 0.85,
+  advantageMult: 1.25,
+  guardReduction: 0.4,
+  heavyEvery: 3,
+  heavyMult: 1.8,
+  /** Explosão: o dano total se divide entre os alvos (mult = blastTotal / alvos, no máximo blastMax). */
+  blastTotal: 1.4,
+  blastMax: 0.6,
+  healThreshold: 0.7,
+  healAtkMult: 6,
+  /** Fadiga: a partir desta rodada, o dano cresce a cada rodada e a cura cai pela metade (evita lutas sem fim). */
+  fatigueFrom: 8,
+  fatigueStep: 0.35,
+  fatigueHeal: 0.5,
+  stance: {
+    agressiva: { dealt: 1.2, taken: 1.2 },
+    equilibrada: { dealt: 1, taken: 1 },
+    defensiva: { dealt: 0.8, taken: 0.8 },
+  } as Record<Stance, { dealt: number; taken: number }>,
+};
+
+/** Tanque > Assassino > Mago > Tanque. */
+const ADVANTAGE: Partial<Record<ClassId, ClassId>> = { tanque: 'assassino', assassino: 'mago', mago: 'tanque' };
+
+export interface TeamMember {
+  char: Character;
+  linha: Line;
+}
+
+export interface TeamInput {
+  nome: string;
+  postura: Stance;
+  formacao?: string;
+  membros: TeamMember[];
+}
+
+export interface Fighter {
+  uid: string; // "0-2" = time 0, posição 2
+  charId: string;
+  team: 0 | 1;
+  nome: string;
+  classe: ClassId;
+  ovr: number;
+  linha: Line;
+  pv: number;
+  pvMax: number;
+  ataque: number;
+  defesa: number;
+  velocidade: number;
+  acoes: number;
+}
+
+export type BattleEvent =
+  | { tipo: 'rodada'; n: number; fadiga: number }
+  | { tipo: 'ataque'; ator: string; alvo: string; dano: number; golpeForte: boolean; vantagem: boolean; guarda: boolean }
+  | { tipo: 'explosao'; ator: string; alvos: { alvo: string; dano: number; vantagem: boolean; guarda: boolean }[] }
+  | { tipo: 'cura'; ator: string; alvo: string; valor: number }
+  | { tipo: 'ko'; alvo: string }
+  | { tipo: 'fim'; vencedor: 0 | 1 | null };
+
+export interface BattleResult {
+  vencedor: 0 | 1 | null;
+  rodadas: number;
+  vivos: [number, number];
+  pvRestante: [number, number];
+  inicial: Fighter[];
+  eventos: BattleEvent[];
+}
+
+export function buildFighters(team: TeamInput, side: 0 | 1): Fighter[] {
+  const membros = team.membros.some((m) => m.linha === 'frente')
+    ? team.membros
+    : team.membros.map((m, i) => (i === 0 ? { ...m, linha: 'frente' as Line } : m));
+  return membros.map((m, i) => {
+    const s = effectiveStats(m.char.classe, m.char.ovr);
+    const pvMax = Math.round(s.vida * RULES.hpPerVida);
+    return {
+      uid: `${side}-${i}`,
+      charId: m.char.id,
+      team: side,
+      nome: m.char.nome,
+      classe: m.char.classe,
+      ovr: m.char.ovr,
+      linha: m.linha,
+      pv: pvMax,
+      pvMax,
+      ataque: s.ataque,
+      defesa: s.defesa,
+      velocidade: s.velocidade,
+      acoes: 0,
+    };
+  });
+}
+
+const alive = (f: Fighter) => f.pv > 0;
+const hpRatio = (f: Fighter) => f.pv / f.pvMax;
+
+function lowestRatio(list: Fighter[]): Fighter | undefined {
+  return list.reduce<Fighter | undefined>((best, f) => (!best || hpRatio(f) < hpRatio(best) ? f : best), undefined);
+}
+
+export function simulateBattle(a: TeamInput, b: TeamInput, seed: number): BattleResult {
+  const rng: Rng = mulberry32(seed);
+  const fighters = [...buildFighters(a, 0), ...buildFighters(b, 1)];
+  const inicial = fighters.map((f) => ({ ...f }));
+  const stances: [Stance, Stance] = [a.postura, b.postura];
+  const eventos: BattleEvent[] = [];
+  let rodada = 0;
+  /** Multiplicador de dano da fadiga na rodada atual (1 antes de começar). */
+  const fatigue = () => (rodada >= RULES.fatigueFrom ? 1 + (rodada - RULES.fatigueFrom + 1) * RULES.fatigueStep : 1);
+
+  const teamOf = (side: 0 | 1) => fighters.filter((f) => f.team === side && alive(f));
+  const enemiesOf = (f: Fighter) => teamOf(f.team === 0 ? 1 : 0);
+
+  /** O aliado protegido pela Guarda: o de menor % de PV (fora o próprio Tanque), se houver Tanque vivo. */
+  function guarded(side: 0 | 1): Fighter | undefined {
+    const team = teamOf(side);
+    if (!team.some((f) => f.classe === 'tanque')) return undefined;
+    return lowestRatio(team.filter((f) => f.classe !== 'tanque'));
+  }
+
+  function damage(attacker: Fighter, target: Fighter, mult: number) {
+    const raw = Math.max(1, attacker.ataque * RULES.damageAtkMult - target.defesa * RULES.damageDefMult + d6(rng));
+    const vantagem = ADVANTAGE[attacker.classe] === target.classe;
+    const guarda = guarded(target.team)?.uid === target.uid;
+    let total = raw * mult;
+    if (vantagem) total *= RULES.advantageMult;
+    if (guarda) total *= 1 - RULES.guardReduction;
+    total *= RULES.stance[stances[attacker.team]].dealt;
+    total *= RULES.stance[stances[target.team]].taken;
+    total *= fatigue();
+    return { dano: Math.max(1, Math.round(total)), vantagem, guarda };
+  }
+
+  function hit(target: Fighter, dano: number) {
+    target.pv = Math.max(0, target.pv - dano);
+    if (target.pv === 0) eventos.push({ tipo: 'ko', alvo: target.uid });
+  }
+
+  function defaultTarget(attacker: Fighter): Fighter | undefined {
+    const enemies = enemiesOf(attacker);
+    const front = enemies.filter((f) => f.linha === 'frente');
+    const pool = front.length ? front : enemies;
+    return pool.length ? pick(rng, pool) : undefined;
+  }
+
+  function act(f: Fighter) {
+    f.acoes++;
+    const enemies = enemiesOf(f);
+    if (!enemies.length) return;
+
+    if (f.classe === 'curandeiro') {
+      const hurt = lowestRatio(teamOf(f.team));
+      if (hurt && hpRatio(hurt) < RULES.healThreshold) {
+        const valor = Math.min(hurt.pvMax - hurt.pv, Math.round((f.ataque * RULES.healAtkMult + d6(rng)) * (fatigue() > 1 ? RULES.fatigueHeal : 1)));
+        hurt.pv += valor;
+        eventos.push({ tipo: 'cura', ator: f.uid, alvo: hurt.uid, valor });
+        return;
+      }
+    }
+
+    if (f.classe === 'mago') {
+      const mult = Math.min(RULES.blastMax, RULES.blastTotal / enemies.length);
+      const alvos = enemies.map((t) => ({ t, ...damage(f, t, mult) }));
+      eventos.push({ tipo: 'explosao', ator: f.uid, alvos: alvos.map(({ t, dano, vantagem, guarda }) => ({ alvo: t.uid, dano, vantagem, guarda })) });
+      alvos.forEach(({ t, dano }) => hit(t, dano));
+      return;
+    }
+
+    const target = f.classe === 'assassino' ? enemies.reduce((lo, t) => (t.pv < lo.pv ? t : lo)) : defaultTarget(f);
+    if (!target) return;
+    const golpeForte = f.classe === 'guerreiro' && f.acoes % RULES.heavyEvery === 0;
+    const mult = golpeForte ? RULES.heavyMult : f.classe === 'assassino' ? RULES.furtiveMult : 1;
+    const { dano, vantagem, guarda } = damage(f, target, mult);
+    eventos.push({ tipo: 'ataque', ator: f.uid, alvo: target.uid, dano, golpeForte, vantagem, guarda });
+    hit(target, dano);
+  }
+
+  let vencedor: 0 | 1 | null = null;
+  while (rodada < RULES.maxRounds) {
+    rodada++;
+    eventos.push({ tipo: 'rodada', n: rodada, fadiga: fatigue() });
+    const order = fighters
+      .filter(alive)
+      .map((f) => ({ f, tie: rng() }))
+      .sort((x, y) => y.f.velocidade - x.f.velocidade || x.tie - y.tie)
+      .map((x) => x.f);
+    for (const f of order) {
+      if (!alive(f)) continue;
+      act(f);
+      if (!teamOf(0).length || !teamOf(1).length) break;
+    }
+    const v0 = teamOf(0).length;
+    const v1 = teamOf(1).length;
+    if (!v0 || !v1) {
+      vencedor = v0 ? 0 : v1 ? 1 : null;
+      break;
+    }
+  }
+  eventos.push({ tipo: 'fim', vencedor });
+
+  const sumHp = (side: 0 | 1) => teamOf(side).reduce((s, f) => s + f.pv, 0);
+  return {
+    vencedor,
+    rodadas: rodada,
+    vivos: [teamOf(0).length, teamOf(1).length],
+    pvRestante: [sumHp(0), sumHp(1)],
+    inicial,
+    eventos,
+  };
+}
+
+/** Posição padrão: Tanque e Guerreiro na frente; se não houver nenhum, o de mais PV vai para a frente. */
+export function defaultLines(chars: Character[]): TeamMember[] {
+  const membros: TeamMember[] = chars.map((char) => ({
+    char,
+    linha: char.classe === 'tanque' || char.classe === 'guerreiro' ? 'frente' : 'tras',
+  }));
+  if (!membros.some((m) => m.linha === 'frente') && membros.length) {
+    const hp = (m: TeamMember) => CLASSES[m.char.classe].vida * m.char.ovr;
+    const sturdiest = membros.reduce((best, m) => (hp(m) > hp(best) ? m : best));
+    sturdiest.linha = 'frente';
+  }
+  return membros;
+}
+
+export function className(id: ClassId): string {
+  return CLASSES[id].nome;
+}

@@ -1,0 +1,139 @@
+import { useState, type FormEvent } from 'react';
+import { lotCount, type TeamSize } from '../engine/auction';
+import { BOT_NAMES } from '../engine/bots';
+import { POOL } from '../engine/characters';
+
+export interface RoomSetup {
+  nome: string;
+  total: number;
+  teamSize: TeamSize;
+  lotMs: number;
+}
+
+const FAST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('rapido');
+
+export function Lobby({ onStart }: { onStart: (s: RoomSetup) => void }) {
+  const [nome, setNome] = useState('');
+  const [total, setTotal] = useState(6);
+  const [teamSize, setTeamSize] = useState<TeamSize>(5);
+  const [lotSeconds, setLotSeconds] = useState(10);
+  const [erro, setErro] = useState('');
+
+  const lots = lotCount(teamSize, total);
+  const minutes = Math.max(1, Math.round((lots * (lotSeconds + 2)) / 60));
+  const bots = BOT_NAMES.slice(0, total - 1);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const clean = nome.trim();
+    if (!clean) {
+      setErro('Escolha um nome para aparecer na sala.');
+      document.getElementById('nome')?.focus();
+      return;
+    }
+    onStart({ nome: clean, total, teamSize, lotMs: FAST ? 1500 : lotSeconds * 1000 });
+  }
+
+  return (
+    <div className="lobby">
+      <section className="lobby__form" aria-labelledby="sala-titulo">
+        <h1 id="sala-titulo" className="display">Nova sala</h1>
+        <p className="lobby__lead">Cada um começa com R$100. Arremate {teamSize} lutadores e leve o campeonato.</p>
+
+        <form onSubmit={submit} noValidate className="form">
+          <div className="field">
+            <label htmlFor="nome">Seu nome</label>
+            <input
+              id="nome"
+              name="nome"
+              className="input"
+              autoComplete="nickname"
+              maxLength={24}
+              value={nome}
+              aria-invalid={erro ? true : undefined}
+              aria-describedby="nome-ajuda"
+              onChange={(e) => {
+                setNome(e.target.value);
+                if (erro) setErro('');
+              }}
+            />
+            <p id="nome-ajuda" className={erro ? 'field__help field__help--error' : 'field__help'}>
+              {erro || 'Aparece no placar e na tabela.'}
+            </p>
+          </div>
+
+          <div className="field">
+            <label htmlFor="total">Participantes</label>
+            <select id="total" name="total" className="input" value={total} onChange={(e) => setTotal(Number(e.target.value))}>
+              {[4, 5, 6, 7, 8].map((n) => (
+                <option key={n} value={n}>
+                  {n} (você e {n - 1} bots)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <fieldset className="field">
+            <legend>Lutadores por time</legend>
+            <div className="segmented">
+              {([3, 5] as TeamSize[]).map((n) => (
+                <label key={n} className="segmented__option">
+                  <input type="radio" name="teamSize" value={n} checked={teamSize === n} onChange={() => setTeamSize(n)} />
+                  <span>{n} lutadores</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="field">
+            <legend>Tempo de cada lote</legend>
+            <div className="segmented">
+              {[10, 5].map((n) => (
+                <label key={n} className="segmented__option">
+                  <input type="radio" name="lotSeconds" value={n} checked={lotSeconds === n} onChange={() => setLotSeconds(n)} />
+                  <span>{n} segundos</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <button type="submit" className="btn">
+            Escolher formação
+          </button>
+        </form>
+      </section>
+
+      <aside className="lobby__room well" aria-labelledby="mesa-titulo">
+        <h2 id="mesa-titulo">Na sala</h2>
+        <ol className="roster">
+          <li className="roster__row roster__row--me">
+            <span>{nome.trim() || 'Você'}</span>
+            <span className="muted">dono da sala</span>
+          </li>
+          {bots.map((b) => (
+            <li key={b} className="roster__row">
+              <span>{b}</span>
+              <span className="muted">bot</span>
+            </li>
+          ))}
+        </ol>
+        <dl className="score-line">
+          <div>
+            <dt>Lotes</dt>
+            <dd className="figure">{lots}</dd>
+          </div>
+          <div>
+            <dt>Leilão</dt>
+            <dd>
+              <span className="figure figure--acid">{minutes}</span> min
+            </dd>
+          </div>
+          <div>
+            <dt>No pool</dt>
+            <dd className="figure">{POOL.length}</dd>
+          </div>
+        </dl>
+      </aside>
+    </div>
+  );
+}

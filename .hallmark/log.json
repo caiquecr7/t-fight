@@ -1,0 +1,27 @@
+[
+ {
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "arcade",
+  "axes": "dark/pixel/chromatic-ember",
+  "hero": "none (app)",
+  "nav": "top bar with wordmark and match steps",
+  "footer": "none (app)",
+  "imagery": "none",
+  "photos": [],
+  "entry": "lobby form beside the room roster",
+  "fingerprint": "lot well + score line + lit leader row",
+  "sections": [
+   "lobby",
+   "auction",
+   "team setup",
+   "championship",
+   "battle replay"
+  ],
+  "signature": "the live lot with Silkscreen countdown and lead bid over the lit leader row",
+  "waived": [],
+  "prompt": "T-Fight auction and RPG battle prototype",
+  "date": "2026-12-04",
+  "mode": "build"
+ }
+]

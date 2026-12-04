@@ -1,0 +1,104 @@
+// Formações: cada uma define as vagas do time (classe + linha) no mapa de batalha.
+// No leilão, só dá para dar lance num personagem se a formação tiver vaga livre da classe dele.
+
+import type { Line, Stance, TeamInput } from './battle';
+import { CLASSES, type ClassId } from './classes';
+import type { Character } from './characters';
+
+export type TeamSize = 3 | 5;
+
+export interface Slot {
+  classe: ClassId;
+  linha: Line;
+}
+
+export interface Formation {
+  id: string;
+  nome: string;
+  size: TeamSize;
+  slots: Slot[];
+}
+
+const F = (classe: ClassId): Slot => ({ classe, linha: 'frente' });
+const T = (classe: ClassId): Slot => ({ classe, linha: 'tras' });
+
+export const FORMATIONS: Formation[] = [
+  // Composições escolhidas por simulação (scripts/search-formations.ts): cada uma vence de 47% a 52% na média contra as outras.
+  // Time de 3
+  { id: 'muralha', nome: 'Muralha', size: 3, slots: [F('tanque'), F('tanque'), F('guerreiro')] },
+  { id: 'laminas', nome: 'Lâminas', size: 3, slots: [F('guerreiro'), F('guerreiro'), T('mago')] },
+  { id: 'duelo', nome: 'Duelo', size: 3, slots: [F('guerreiro'), F('guerreiro'), T('curandeiro')] },
+  { id: 'faisca', nome: 'Faísca', size: 3, slots: [F('guerreiro'), T('mago'), T('mago')] },
+  { id: 'emboscada', nome: 'Emboscada', size: 3, slots: [F('tanque'), T('assassino'), T('curandeiro')] },
+  // Time de 5
+  { id: 'ferro', nome: 'Muralha de ferro', size: 5, slots: [F('tanque'), F('tanque'), F('tanque'), F('guerreiro'), F('guerreiro')] },
+  { id: 'vanguarda', nome: 'Vanguarda', size: 5, slots: [F('tanque'), F('tanque'), F('guerreiro'), F('guerreiro'), T('assassino')] },
+  { id: 'artilharia', nome: 'Artilharia', size: 5, slots: [F('guerreiro'), F('guerreiro'), T('mago'), T('mago'), T('mago')] },
+  { id: 'cacadores', nome: 'Caçadores', size: 5, slots: [F('guerreiro'), T('assassino'), T('assassino'), T('curandeiro'), T('curandeiro')] },
+  { id: 'santuario', nome: 'Santuário', size: 5, slots: [F('guerreiro'), T('assassino'), T('mago'), T('curandeiro'), T('curandeiro')] },
+];
+
+export function getFormation(id: string): Formation {
+  const f = FORMATIONS.find((x) => x.id === id);
+  if (!f) throw new Error(`Formação desconhecida: ${id}`);
+  return f;
+}
+
+export const formationsFor = (size: TeamSize) => FORMATIONS.filter((f) => f.size === size);
+
+/** "1 Tanque, 2 Magos, 1 Curandeiro" */
+export function compositionText(f: Formation): string {
+  const counts = new Map<ClassId, number>();
+  f.slots.forEach((s) => counts.set(s.classe, (counts.get(s.classe) ?? 0) + 1));
+  return [...counts]
+    .map(([c, n]) => `${n} ${n > 1 ? plural(CLASSES[c].nome) : CLASSES[c].nome}`)
+    .join(', ');
+}
+
+function plural(nome: string): string {
+  return nome.endsWith('o') || nome.endsWith('e') ? `${nome}s` : nome.endsWith('r') ? `${nome}es` : `${nome}s`;
+}
+
+/** Penalidade de quem joga numa vaga de outra classe (só acontece com Reservas ou troca de formação depois do leilão). */
+export const OUT_OF_POSITION = 0.9;
+
+export interface Placement {
+  slot: Slot;
+  char: Character | null;
+  foraDePosicao: boolean;
+}
+
+/**
+ * Encaixa os personagens nas vagas: primeiro cada um na vaga da própria classe,
+ * depois quem sobrou nas vagas que sobraram (fora de posição).
+ */
+export function placeTeam(chars: Character[], f: Formation): Placement[] {
+  const placed: Placement[] = f.slots.map((slot) => ({ slot, char: null, foraDePosicao: false }));
+  const rest: Character[] = [];
+  for (const c of chars) {
+    const p = placed.find((x) => !x.char && x.slot.classe === c.classe);
+    if (p) p.char = c;
+    else rest.push(c);
+  }
+  for (const c of rest) {
+    const p = placed.find((x) => !x.char);
+    if (p) {
+      p.char = c;
+      p.foraDePosicao = true;
+    }
+  }
+  return placed;
+}
+
+export const fitsStrictly = (chars: Character[], f: Formation) => placeTeam(chars, f).every((p) => !p.foraDePosicao);
+
+/** Monta o time da batalha a partir da formação. Fora de posição luta com 90% do OVR. */
+export function lineupFrom(nome: string, chars: Character[], f: Formation, postura: Stance): TeamInput {
+  const membros = placeTeam(chars, f)
+    .filter((p) => p.char)
+    .map((p) => ({
+      char: p.foraDePosicao ? { ...p.char!, ovr: Math.round(p.char!.ovr * OUT_OF_POSITION) } : p.char!,
+      linha: p.slot.linha,
+    }));
+  return { nome, postura, formacao: f.id, membros };
+}
