@@ -102,7 +102,7 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
             <Avatar id={ids[s]} nome={teams[s].nome} size="md" />
             <span className="scoreboard__name">
               {teams[s].nome}
-              {mine === s && <span className="scoreboard__you"> você</span>}
+              {mine === s && <span className="scoreboard__you">você</span>}
             </span>
             <span className="scoreboard__meta">
               {teams[s].formacao ? `${getFormation(teams[s].formacao!).nome} · ` : ''}
@@ -173,7 +173,7 @@ function StatRow({ label, a, b, unit = '' }: { label: string; a: number; b: numb
         {unit}
       </dd>
       <span className="duel-stats__bar" aria-hidden="true">
-        <span style={{ width: `${(100 * a) / total}%` }} />
+        <span style={{ transform: `scaleX(${a / total})` }} />
       </span>
     </div>
   );

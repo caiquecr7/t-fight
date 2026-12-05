@@ -1,5 +1,30 @@
 [
  {
+  "mode": "redesign",
+  "depth": "polish",
+  "scope": "app",
+  "theme": "arcade",
+  "shape": "app screen",
+  "genre": "playful",
+  "prompt": "veja se o site está de acordo com seus padrões visuais e melhore visualmente os elementos",
+  "fixed": [
+   "2b",
+   "10a",
+   "24a",
+   "30a",
+   "41",
+   "48",
+   "63",
+   "67",
+   "F6",
+   "F7"
+  ],
+  "open": [
+   "30a avatar emoji (user feature)"
+  ],
+  "date": "2026-12-04"
+ },
+ {
   "scope": "app",
   "shape": "app screen",
   "theme": "arcade",

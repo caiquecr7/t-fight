@@ -17,5 +17,15 @@
   --font-display: "Bungee", "Impact", sans-serif; --font-body: "Chivo", ui-sans-serif, sans-serif; --font-outlier: "Silkscreen", monospace;
   --radius-card: 4px; --radius-pill: 0; --rule-hair: 1px; --rule-bar: 2px;
   --shadow-card: 6px 6px 0 var(--color-accent-2);
+  --shadow-stage: 6px 6px 0 var(--color-rule);
   --tracking-display: 0; --display-weight: 400;
+}
+
+/* Final: os mesmos papéis, em ouro. */
+:root[data-fase="final"] {
+  --color-paper: oklch(15.5% 0.035 75); --color-paper-2: oklch(20.5% 0.05 78); --color-paper-3: oklch(26% 0.065 80);
+  --color-ink: oklch(96% 0.02 90); --color-ink-2: oklch(89% 0.035 88); --color-muted: oklch(76% 0.06 85);
+  --color-rule: oklch(44% 0.09 82);
+  --color-accent: oklch(67% 0.19 46); --color-accent-2: oklch(87% 0.165 92); --color-focus: oklch(87% 0.165 92);
+  --gold-glow: oklch(70% 0.14 85 / 0.22); --gold-edge: oklch(87% 0.165 92 / 0.25);
 }

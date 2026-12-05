@@ -93,7 +93,10 @@ export function App() {
             ))}
           </ol>
           <button type="button" className="sound-toggle" aria-pressed={!muted} onClick={() => setMuted(!muted)} title={muted ? 'Ligar o som' : 'Desligar o som'}>
-            <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" shapeRendering="crispEdges">
+              <path d="M2 7h4l5-4v14l-5-4H2z" fill="currentColor" stroke="none" />
+              {muted ? <path d="M13.5 7.5l5 5M18.5 7.5l-5 5" /> : <path d="M14 7v6M17 4v12" />}
+            </svg>
             <span className="visually-hidden">Som</span>
           </button>
         </div>

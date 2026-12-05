@@ -93,6 +93,8 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
   const liveIds = new Set(running ? session.matches.filter((m) => !matchOver(m)).flatMap((m) => [m.fixture.a, m.fixture.b]) : []);
 
   const liveMatch = session?.matches.find((m) => m.fixture.id === selected);
+  // Na tabela, só os dois times da luta que você está assistindo ganham destaque.
+  const watchIds = new Set(liveMatch && !matchOver(liveMatch) ? [liveMatch.fixture.a, liveMatch.fixture.b] : []);
   const allRecords = [...champ.records, ...(champ.final?.records ?? [])];
   const record = !liveMatch ? allRecords.find((r) => r.fixtureId === selected) : undefined;
 
@@ -135,7 +137,7 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
       <aside className="champ-live__left">
         <section className="panel" aria-labelledby="classificacao">
           <h2 id="classificacao" className="panel__title">
-            Classificação {running && session.kind === 'liga' && <span className="live-dot">ao vivo</span>}
+            Classificação {running && session.kind === 'liga' && <span className="live-tag">Ao vivo</span>}
           </h2>
           <table className="table table--compact">
             <thead>
@@ -152,13 +154,13 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
             </thead>
             <tbody>
               {table.map((s, i) => (
-                <tr key={s.id} aria-current={s.id === ME ? 'true' : undefined} data-final={i < 2 || undefined}>
+                <tr key={s.id} aria-current={s.id === ME ? 'true' : undefined} data-final={i < 2 || undefined} data-watch={watchIds.has(s.id) || undefined}>
                   <td className="num">{i + 1}</td>
                   <th scope="row">
                     <span className="with-avatar">
                       <Avatar id={s.id} nome={name(s.id)} />
                       <span className="table__name">{name(s.id)}</span>
-                      {liveIds.has(s.id) && <span className="live-pip" title="Jogando agora" />}
+                      {liveIds.has(s.id) && <span className="visually-hidden">, jogando agora</span>}
                     </span>
                   </th>
                   <td className="num table__pts">{s.pts}</td>
@@ -354,6 +356,8 @@ function GamesPanel({ champ, session, selected, onSelect, name }: GamesProps) {
     const m = session.find((x) => x.fixture.id === f.id);
     const rec = [...champ.records, ...(champ.final?.records ?? [])].find((r) => r.fixtureId === f.id);
     const isLive = !!m && !matchOver(m);
+    // Rodada da liga inteira ao vivo: a etiqueta da classificação basta (a final, jogo único, mantém a do jogo); ela volta nos jogos que seguem quando outros já acabaram.
+    const allLive = session.length > 1 && session.every((x) => !matchOver(x));
     const r = m ? partialRecord(m) : rec;
     const score = r ? ([r.times[1].membros.length - r.vivos[1], r.times[0].membros.length - r.vivos[0]] as const) : null;
     const clickable = !!m || !!rec;
@@ -369,7 +373,7 @@ function GamesPanel({ champ, session, selected, onSelect, name }: GamesProps) {
           disabled={!clickable}
           onClick={() => onSelect(f.id)}
         >
-          {isLive && <span className="game__tag">Ao vivo</span>}
+          {isLive && !allLive && <span className="live-tag">Ao vivo</span>}
           {[f.a, f.b].map((id, i) => (
             <span key={id} className="game__team" data-win={win(id) || undefined}>
               <Avatar id={id} nome={name(id)} />
