@@ -2,14 +2,16 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
-import { CLASSES } from '../engine/classes';
+import { CLASSES, tierOf, TIER_NAME, type Tier } from '../engine/classes';
 import { getFormation } from '../engine/formations';
 import { actorOf, applyEvents, describeEvent } from '../engine/playback';
 import { Avatar } from './avatar';
 import { CrowdLights } from './crowd';
-import { Portrait } from './field';
+import { initials } from './field';
+import { imageFor } from './images';
 import { play } from './sound';
 import { STANCES } from './TeamSetup';
+import '../styles/fightercard.css';
 
 export const SPEEDS = [
   { id: 1, label: '1x', ms: 760 },
@@ -188,20 +190,25 @@ interface SideProps {
   team: TeamInput;
 }
 
-/** Um time no campo: trás e frente em colunas, com a frente virada para o centro. */
+/** Um time no campo: trás e frente em colunas, com a frente virada para o centro.
+ *  Linha vazia não aparece; a linha com mais cartas ganha mais largura para quebrá-las em duas colunas. */
 function Side({ side, fighters, acting, fx, step, team }: SideProps) {
   const mine = fighters.filter((x) => x.team === side);
-  const cols = (['tras', 'frente'] as const).map((linha) => ({ linha, items: mine.filter((x) => x.linha === linha) }));
+  const cols = (['tras', 'frente'] as const)
+    .map((linha) => ({ linha, items: mine.filter((x) => x.linha === linha) }))
+    .filter((col) => col.items.length > 0);
   const ordered = side === 0 ? cols : [...cols].reverse();
   return (
     <section className="arena__side" data-side={side} aria-label={`Time de ${team.nome}`}>
       <div className="arena__cols">
         {ordered.map((col) => (
-          <div key={col.linha} className="arena__col" data-linha={col.linha}>
+          <div key={col.linha} className="arena__col" data-linha={col.linha} style={{ flexGrow: col.items.length }}>
             <span className="lane__name">{col.linha === 'frente' ? 'Frente' : 'Trás'}</span>
-            {col.items.map((x) => (
-              <FighterCard key={x.uid} f={x} acting={acting === x.uid} fx={fx.get(x.uid)} step={step} />
-            ))}
+            <div className="arena__cards">
+              {col.items.map((x) => (
+                <FighterCard key={x.uid} f={x} acting={acting === x.uid} fx={fx.get(x.uid)} step={step} />
+              ))}
+            </div>
           </div>
         ))}
       </div>
@@ -209,12 +216,18 @@ function Side({ side, fighters, acting, fx, step, team }: SideProps) {
   );
 }
 
+/** Selo de raridade no canto da foto (Tiriça não tem). */
+const PIPS: Record<Tier, string> = { tirica: '', comum: '◆', raro: '◆◆', lendario: '◆◆◆' };
+
+/** Carta do lutador: a carta do leilão simplificada (só foto e nome); a raridade muda a carta inteira e a vida fica embaixo. */
 function FighterCard({ f, acting, fx, step }: { f: Fighter; acting: boolean; fx?: Fx; step: number }) {
   const ratio = f.pv / f.pvMax;
-  const char = { id: f.charId, nome: f.nome, classe: f.classe, ovr: f.ovr };
+  const tier = tierOf(f.ovr);
+  const src = imageFor(f.charId);
   return (
     <div
-      className="fighter-card card"
+      className="fcard"
+      data-tier={tier}
       data-classe={f.classe}
       data-side={f.team}
       data-acting={acting || undefined}
@@ -222,17 +235,29 @@ function FighterCard({ f, acting, fx, step }: { f: Fighter; acting: boolean; fx?
       data-ko={f.pv === 0 || undefined}
       key={fx ? `hit-${step}` : 'idle'}
     >
-      <Portrait char={char} size="xs" />
-      <div className="fighter-card__body">
-        <span className="card__name">{f.nome}</span>
-        <span className="card__meta">
-          <span>{CLASSES[f.classe].nome}</span>
-          <span className="num">{f.ovr}</span>
-        </span>
-        <span className="hp" role="meter" aria-valuemin={0} aria-valuemax={f.pvMax} aria-valuenow={f.pv} aria-label={`Vida de ${f.nome}`}>
-          <span className="hp__fill" style={{ transform: `scaleX(${ratio})` }} />
-        </span>
+      <div className="fcard__card">
+        <div className="fcard__in">
+          <span className="fcard__art">
+            {src ? <img src={src} alt="" width="240" height="240" loading="lazy" /> : <span aria-hidden="true">{initials(f.nome)}</span>}
+          </span>
+          {PIPS[tier] && (
+            <span className="fcard__pips" aria-hidden="true">
+              {PIPS[tier]}
+            </span>
+          )}
+          <span className="fcard__name">
+            {f.nome}
+            <span className="visually-hidden">
+              , {CLASSES[f.classe].nome} {TIER_NAME[tier]}
+            </span>
+          </span>
+        </div>
+        <span className="fcard__foil" aria-hidden="true" />
+        <span className="fcard__shine" aria-hidden="true" />
       </div>
+      <span className="hp fcard__hp" role="meter" aria-valuemin={0} aria-valuemax={f.pvMax} aria-valuenow={f.pv} aria-label={`Vida de ${f.nome}`}>
+        <span className="hp__fill" style={{ transform: `scaleX(${ratio})` }} />
+      </span>
       {fx && (
         <span className="float-up float-up--battle" data-kind={fx.kind} key={`fx-${step}`} aria-hidden="true">
           {fx.kind === 'cura' ? `+${fx.valor}` : `-${fx.valor}`}
