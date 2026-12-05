@@ -1,6 +1,6 @@
 # T-Fight: jogo de leilão + batalha RPG
 
-Criado em 04/12/2026. Última revisão: 04/12/2026.
+Criado em 04/12/2026. Última revisão: 05/12/2026.
 
 ## Objetivo
 Jogo para brincar com amigos: leilão de personagens > montar time > simular campeonato. Sem tema de futebol.
@@ -130,6 +130,7 @@ Cada personagem tem uma nota geral de 0 a 100, mas a escala é comprimida: ningu
 - Empate de velocidade: sorteio a cada rodada
 - Toda aleatoriedade usa uma semente por partida, para reproduzir o replay e simular em lote
 - Dano = max(1, Ataque x 3 - Defesa x 1,5 + 1d6), depois os multiplicadores (vantagem, habilidade, Guarda, posturas)
+- Zebra: cada ataque (e cada alvo da Explosão) erra com 20% de chance, sem dano (aparece "Errou"); e 10% das vezes é crítico, com dano x2 (aparece "!")
 - Vantagem (+25% dano): Tanque > Assassino > Mago > Tanque. Guerreiro e Curandeiro são neutros
 - Posições: dadas pela formação (frente ou trás); toda formação tem pelo menos 1 na frente
 - Alvo: inimigo aleatório da linha da frente; quando a frente cai toda, a linha de trás vira alvo (exceções: Furtivo e Explosão)
@@ -169,7 +170,21 @@ Formações (OVR de 70 a 90 sorteado por lutador, média contra todas):
 - Todas as classes e formações dentro da meta de 45% a 55%
 - Lutas duram em média 9 rodadas; empates caíram para 0,1% a 0,2% (antes da fadiga eram 11% a 15%)
 - Nenhuma postura vence a outra sozinha (48% a 52%); a diferença aparece na combinação com o time
-- OVR pesa muito: 5 pontos de média a mais vencem cerca de 83% das vezes; 10 pontos, cerca de 93%
+- OVR pesa muito: 5 pontos de média a mais vencem cerca de 83% das vezes; 10 pontos, cerca de 93% (antes do erro e do crítico)
+
+### Zebra: erro e crítico (05/12/2026)
+Antes, o favorito quase nunca perdia: um time de Comuns ganhava de um de Lendários só 1 vez em 24 (3 lutadores) e 1 em 70 (5). Por isso cada ataque ganhou 20% de erro e 10% de crítico (x2). Medido com times de classes sorteadas e OVR uniforme dentro do time, 6 mil lutas por cenário:
+
+| Cenário | Time de 3 | Time de 5 |
+|---|---|---|
+| Mesmo OVR (75 x 75) | 49% x 51% | 49% x 51% |
+| 5 pontos de diferença | 27% (fraco) | 22% (fraco) |
+| 10 pontos de diferença | 15% (fraco) | 9% (fraco) |
+| Comum (70-79) x Lendário (88-95) | 6% (Comum) | 2,5% (Comum) |
+| Comum (70-79) x Raro (80-87) | 18% (Comum) | 12% (Comum) |
+
+- Depois da mudança, `npm run simulate`: classes entre 46% e 53% (meta 45% a 55%); formações entre 47% e 53% na média
+- Ainda não mexemos no peso do OVR; se a zebra continuar pouca, o próximo passo é reduzir o expoente do OVR nos atributos (testado no protótipo: expoente 0,6 dá 25% de zebra com 10 pontos de diferença no time de 3)
 - O que mudou em relação à proposta: PV de Vida x 10 para x 15, Defesa x 1,5 na fórmula, Explosão dividida entre os alvos (140%), Furtivo 85% do dano, Guarda 40%, Cura Ataque x 6, Defensiva recebe -20% (era -25%), fadiga a partir da rodada 8
 
 ## Lista de personagens
@@ -296,7 +311,7 @@ Usada só como referência de mecânica. Usar código, nome e arte próprios.
 ## Em aberto
 - Faltam ~28 nomes para chegar a 100
 - Classe e OVR de cada personagem (até lá, sorteio com semente fixa)
-- OVR decide muito (5 pontos de média = ~80% de vitória). Manter, ou reduzir o peso para ter mais zebras?
+- OVR decide muito (5 pontos de média = ~75% a 80% de vitória). Erro e crítico já deram zebra; falta decidir se reduz o peso do OVR (afeta o preço no leilão)
 - Imagens dos personagens (nenhuma ainda)
 - Mais formações? Hoje são 5 por tamanho de time; toda nova precisa passar pela simulação
 

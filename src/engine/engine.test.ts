@@ -276,6 +276,25 @@ describe('batalha', () => {
       expect(r.eventos.at(-1)).toEqual({ tipo: 'fim', vencedor: r.vencedor });
     }
   });
+
+  it('erro não causa dano e crítico dobra o dano (zebra)', () => {
+    let erros = 0;
+    let criticos = 0;
+    for (let seed = 0; seed < 200; seed++) {
+      for (const e of simulateBattle(team(0), team(5), seed).eventos) {
+        if (e.tipo !== 'ataque') continue;
+        if (e.errou) {
+          erros++;
+          expect(e.dano).toBe(0);
+        } else if (e.critico) {
+          criticos++;
+          expect(e.dano).toBeGreaterThan(0);
+        }
+      }
+    }
+    expect(erros).toBeGreaterThan(0);
+    expect(criticos).toBeGreaterThan(0);
+  });
 });
 
 describe('campeonato', () => {

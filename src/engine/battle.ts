@@ -16,6 +16,10 @@ export const RULES = {
   furtiveMult: 0.85,
   advantageMult: 1.25,
   guardReduction: 0.4,
+  /** Zebra: cada ataque (e cada alvo da Explosão) pode errar, ou acertar em cheio com dano dobrado. */
+  missChance: 0.2,
+  critChance: 0.1,
+  critMult: 2,
   heavyEvery: 3,
   heavyMult: 1.8,
   /** Explosão: o dano total se divide entre os alvos (mult = blastTotal / alvos, no máximo blastMax). */
@@ -67,8 +71,8 @@ export interface Fighter {
 
 export type BattleEvent =
   | { tipo: 'rodada'; n: number; fadiga: number }
-  | { tipo: 'ataque'; ator: string; alvo: string; dano: number; golpeForte: boolean; vantagem: boolean; guarda: boolean }
-  | { tipo: 'explosao'; ator: string; alvos: { alvo: string; dano: number; vantagem: boolean; guarda: boolean }[] }
+  | { tipo: 'ataque'; ator: string; alvo: string; dano: number; golpeForte: boolean; vantagem: boolean; guarda: boolean; errou: boolean; critico: boolean }
+  | { tipo: 'explosao'; ator: string; alvos: { alvo: string; dano: number; vantagem: boolean; guarda: boolean; errou: boolean; critico: boolean }[] }
   | { tipo: 'cura'; ator: string; alvo: string; valor: number }
   | { tipo: 'ko'; alvo: string }
   | { tipo: 'fim'; vencedor: 0 | 1 | null };
@@ -157,13 +161,17 @@ export function createBattle(a: TeamInput, b: TeamInput, seed: number): LiveBatt
     const raw = Math.max(1, attacker.ataque * RULES.damageAtkMult - target.defesa * RULES.damageDefMult + d6(rng));
     const vantagem = ADVANTAGE[attacker.classe] === target.classe;
     const guarda = guarded(target.team)?.uid === target.uid;
+    const errou = rng() < RULES.missChance;
+    const critico = !errou && rng() < RULES.critChance;
     let total = raw * mult;
     if (vantagem) total *= RULES.advantageMult;
     if (guarda) total *= 1 - RULES.guardReduction;
     total *= RULES.stance[stances[attacker.team]].dealt;
     total *= RULES.stance[stances[target.team]].taken;
     total *= fatigue();
-    return { dano: Math.max(1, Math.round(total)), vantagem, guarda };
+    if (critico) total *= RULES.critMult;
+    if (errou) return { dano: 0, vantagem, guarda, errou, critico };
+    return { dano: Math.max(1, Math.round(total)), vantagem, guarda, errou, critico };
   }
 
   function hit(target: Fighter, dano: number) {
@@ -196,7 +204,11 @@ export function createBattle(a: TeamInput, b: TeamInput, seed: number): LiveBatt
     if (f.classe === 'mago') {
       const mult = Math.min(RULES.blastMax, RULES.blastTotal / enemies.length);
       const alvos = enemies.map((t) => ({ t, ...damage(f, t, mult) }));
-      eventos.push({ tipo: 'explosao', ator: f.uid, alvos: alvos.map(({ t, dano, vantagem, guarda }) => ({ alvo: t.uid, dano, vantagem, guarda })) });
+      eventos.push({
+        tipo: 'explosao',
+        ator: f.uid,
+        alvos: alvos.map(({ t, dano, vantagem, guarda, errou, critico }) => ({ alvo: t.uid, dano, vantagem, guarda, errou, critico })),
+      });
       alvos.forEach(({ t, dano }) => hit(t, dano));
       return;
     }
@@ -205,9 +217,9 @@ export function createBattle(a: TeamInput, b: TeamInput, seed: number): LiveBatt
     if (!target) return;
     const golpeForte = f.classe === 'guerreiro' && f.acoes % RULES.heavyEvery === 0;
     const mult = golpeForte ? RULES.heavyMult : f.classe === 'assassino' ? RULES.furtiveMult : 1;
-    const { dano, vantagem, guarda } = damage(f, target, mult);
-    eventos.push({ tipo: 'ataque', ator: f.uid, alvo: target.uid, dano, golpeForte, vantagem, guarda });
-    hit(target, dano);
+    const { dano, vantagem, guarda, errou, critico } = damage(f, target, mult);
+    eventos.push({ tipo: 'ataque', ator: f.uid, alvo: target.uid, dano, golpeForte, vantagem, guarda, errou, critico });
+    if (dano > 0) hit(target, dano);
   }
 
   let vencedor: 0 | 1 | null = null;

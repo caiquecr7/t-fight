@@ -27,11 +27,12 @@ export function describeEvent(e: BattleEvent, nameOf: (uid: string) => string, t
     case 'rodada':
       return e.fadiga > 1 ? `Turno ${e.n}: fadiga, dano +${Math.round((e.fadiga - 1) * 100)}% e cura pela metade` : `Turno ${e.n}`;
     case 'ataque': {
-      const extras = [e.golpeForte && 'golpe forte', e.vantagem && 'vantagem', e.guarda && 'guarda'].filter(Boolean);
+      if (e.errou) return `${nameOf(e.ator)} erra ${nameOf(e.alvo)}`;
+      const extras = [e.golpeForte && 'golpe forte', e.critico && 'crítico', e.vantagem && 'vantagem', e.guarda && 'guarda'].filter(Boolean);
       return `${nameOf(e.ator)} acerta ${nameOf(e.alvo)}: ${e.dano} de dano${extras.length ? ` (${extras.join(', ')})` : ''}`;
     }
     case 'explosao':
-      return `${nameOf(e.ator)} solta Explosão: ${e.alvos.map((a) => `${nameOf(a.alvo)} ${a.dano}`).join(', ')}`;
+      return `${nameOf(e.ator)} solta Explosão: ${e.alvos.map((a) => (a.errou ? `${nameOf(a.alvo)} erra` : `${nameOf(a.alvo)} ${a.dano}${a.critico ? '!' : ''}`)).join(', ')}`;
     case 'cura':
       return `${nameOf(e.ator)} cura ${nameOf(e.alvo)} em ${e.valor}`;
     case 'ko':

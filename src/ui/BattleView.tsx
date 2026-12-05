@@ -19,16 +19,22 @@ export const SPEEDS = [
   { id: 4, label: '4x', ms: 160 },
 ];
 
-/** Números que sobem do card no evento atual: dano, cura, golpe forte. */
-type Fx = { valor: number; kind: 'dano' | 'cura' | 'forte' };
+/** Números que sobem do card no evento atual: dano, cura, golpe forte, crítico e erro. */
+type Fx = { valor: number; kind: 'dano' | 'cura' | 'forte' | 'critico' | 'erro' };
 
 function effectsOf(e: BattleEvent | undefined): Map<string, Fx> {
   const fx = new Map<string, Fx>();
   if (!e) return fx;
-  if (e.tipo === 'ataque') fx.set(e.alvo, { valor: e.dano, kind: e.golpeForte ? 'forte' : 'dano' });
-  if (e.tipo === 'explosao') e.alvos.forEach((a) => fx.set(a.alvo, { valor: a.dano, kind: 'dano' }));
+  if (e.tipo === 'ataque') fx.set(e.alvo, hitFx(e, e.dano, e.golpeForte));
+  if (e.tipo === 'explosao') e.alvos.forEach((a) => fx.set(a.alvo, hitFx(a, a.dano, false)));
   if (e.tipo === 'cura') fx.set(e.alvo, { valor: e.valor, kind: 'cura' });
   return fx;
+}
+
+function hitFx(h: { errou: boolean; critico: boolean }, dano: number, forte: boolean): Fx {
+  if (h.errou) return { valor: 0, kind: 'erro' };
+  if (h.critico) return { valor: dano, kind: 'critico' };
+  return { valor: dano, kind: forte ? 'forte' : 'dano' };
 }
 
 /** Sons do que acabou de aparecer na luta que você está vendo: K.O. e o fim (vitória, derrota ou apito). */
@@ -231,7 +237,7 @@ function FighterCard({ f, acting, fx, step }: { f: Fighter; acting: boolean; fx?
       data-classe={f.classe}
       data-side={f.team}
       data-acting={acting || undefined}
-      data-hit={(fx && fx.kind !== 'cura') || undefined}
+      data-hit={(fx && fx.kind !== 'cura' && fx.kind !== 'erro') || undefined}
       data-ko={f.pv === 0 || undefined}
       key={fx ? `hit-${step}` : 'idle'}
     >
@@ -260,7 +266,7 @@ function FighterCard({ f, acting, fx, step }: { f: Fighter; acting: boolean; fx?
       </span>
       {fx && (
         <span className="float-up float-up--battle" data-kind={fx.kind} key={`fx-${step}`} aria-hidden="true">
-          {fx.kind === 'cura' ? `+${fx.valor}` : `-${fx.valor}`}
+          {fx.kind === 'cura' ? `+${fx.valor}` : fx.kind === 'erro' ? 'Errou' : fx.kind === 'critico' ? `-${fx.valor}!` : `-${fx.valor}`}
         </span>
       )}
       {f.pv === 0 && <span className="ko-mark">K.O.</span>}
