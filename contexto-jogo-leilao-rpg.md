@@ -4,7 +4,7 @@ Criado em 04/12/2026. Última revisão: 04/12/2026.
 
 ## Objetivo
 Jogo para brincar com amigos: leilão de personagens > montar time > simular campeonato. Sem tema de futebol.
-Status: protótipo no navegador pronto, contra bots: escolha de formação no mapa, leilão com passar e efeitos, montagem do time, campeonato e arena animada das lutas. Ainda sem salas online (os mapas dos outros jogadores "ao vivo" hoje são os dos bots).
+Status: jogo completo no navegador (escolha de formação no mapa, leilão com passar e efeitos, montagem do time, campeonato e arena animada das lutas), online com salas, convite e espectadores, e também em treino sozinho contra bots. Rodando localmente; falta publicar.
 
 ## Decisões tomadas
 
@@ -45,10 +45,12 @@ Com formações e Passar, o leilão anda mais rápido: lote que ninguém pode co
 - Botões +1, +5, +10, tudo, Passar e valor livre; lote que passou não volta
 - Só dá lance quem tem vaga livre da classe do lote na própria formação; o lutador comprado entra nessa vaga
 - Passar: quem está levando não pode passar. Quando nenhum outro jogador pode mais dar lance (passou, não tem vaga ou não tem saldo), o lote fecha na hora
-- Lote que ninguém pode comprar é pulado sem abrir; o leilão acaba quando os lotes acabam ou todos os times estão completos
+- Lote que ninguém pode comprar é pulado sem abrir; o leilão normal acaba quando os lotes acabam ou todos os times estão completos
 - Intervalo de 2,2 s entre lotes, com o carimbo do resultado (É seu!, Vendido, Sem dono) e o nome do próximo lote
 - Lote sem lance fica sem dono e sai do jogo
-- Ao fim, quem tiver vaga vazia recebe de graça personagens de nível **Reserva** (abaixo de comum), sorteados entre os personagens do pool que não foram vendidos, de preferência da classe da vaga
+- Quando os lotes normais acabam (ou todos completam o time), quem tiver vaga vazia recebe de graça personagens de nível **Tiriça** (o pior, OVR 60 a 69), sorteados entre os personagens do pool que não foram vendidos, da classe da vaga na formação que o time está usando naquele momento (de outra classe só se aquela acabou). Cada um vê quais Tiriças recebeu antes do Chorinho, como motivação
+- **Chorinho**: depois dos Tiriças vêm rodadas extras. Cada rodada leiloa um lutador de cada classe que aparece em alguma formação, sorteado entre os que sobraram, com níveis altos raros de propósito (comum 80%, raro 16%, lendário 4%; no leilão normal é a proporção do pool, ~60/30/10). Há tantas rodadas quanto o maior número de Tiriças de uma mesma classe num time (no mínimo uma)
+- No Chorinho todos podem dar lance, mesmo com o time completo, usando o saldo inteiro. Quem ganha escolhe qual lutador daquela classe sai do próprio time (pode manter um de OVR mais baixo, se gostar dele); o que sai deixa o jogo. O próximo lote espera a escolha; se o tempo acabar (12 s), sai o de menor OVR. Bots e quem só tem uma vaga da classe trocam na hora. Só paga quando a troca fecha. Dá para usar só para atrapalhar quem precisa. A formação fica travada durante o Chorinho. No leilão normal continua impossível comprar além das vagas ou substituir quem já foi comprado
 - Durante o leilão dá para trocar de formação, desde que os lutadores já comprados caibam nas vagas da própria classe
 
 Validação do lance (no servidor):
@@ -102,7 +104,7 @@ Cada personagem tem uma nota geral de 0 a 100, mas a escala é comprimida: ningu
 
 | Nível | OVR | Onde aparece |
 |---|---|---|
-| Reserva | 60 a 69 | Só para preencher vagas vazias no fim do leilão |
+| Tiriça | 60 a 69 | Só para preencher vagas vazias no fim do leilão normal (antes do Chorinho) |
 | Comum | 70 a 79 | Leilão |
 | Raro | 80 a 87 | Leilão |
 | Lendário | 88 a 95 | Leilão |
@@ -110,7 +112,7 @@ Cada personagem tem uma nota geral de 0 a 100, mas a escala é comprimida: ningu
 - Atributo efetivo = base da classe x (OVR / 80), sem arredondar na conta
 - Na tela, cada atributo aparece de 0 a 100: base x 10 x (OVR / 80), arredondado. Ex.: Mago OVR 90 mostra Ataque 90; Tanque OVR 70 mostra Vida 70
 - Assim, um OVR 95 tem atributos cerca de 36% maiores que um OVR 70; o preço no leilão compensa a diferença
-- Reserva: o personagem não vendido mantém nome e classe, mas recebe OVR sorteado entre 60 e 69
+- Tiriça: o personagem não vendido mantém nome e classe, mas recebe OVR sorteado entre 60 e 69
 - Distribuição do pool de ~100 (proposta inicial): 20 por classe; em cada classe, cerca de 12 comuns, 6 raros e 2 lendários
 - O equilíbrio (meta de 45% a 55% de vitória) é medido por classe com o mesmo OVR
 
@@ -267,6 +269,23 @@ React (Vite) + Cloudflare Workers + 1 Durable Object por sala. Alternativa: Node
 Servidor manda em relógio, saldo, lances e batalha; o cliente só pede e exibe.
 Frontend: direção visual e telas feitas com a skill `hallmark`, com arte e identidade próprias (nada copiado da referência).
 
+## Salas online
+A sala está em `src/server/room.ts` (sem rede, testada em `room.test.ts`); o contrato com o navegador, em `src/shared/protocol.ts`.
+No servidor (`worker/`), cada sala é um Durable Object com o nome igual ao código. API: `POST /api/salas` (criar), `GET /api/salas/:código` (existe? fase?), `POST /api/salas/:código/entrar` (entrar ou voltar com as credenciais), `GET /api/salas/:código/lutas/:jogo` (luta já jogada, para o replay) e `/api/salas/:código/ws` (WebSocket; a primeira mensagem é `auth` com as credenciais, que não vão no endereço). Uma aba nova do mesmo jogador fecha a antiga.
+- Criar sala: quem cria é o host. Código de 6 caracteres sem letras ambíguas (sem 0/O, 1/I/L)
+- Convite: link `/s/CÓDIGO` (ou só o código); o botão de convite copia ou compartilha o link com uma mensagem pronta
+- Sem conta: o navegador guarda `playerId` + `token` no localStorage. Abrir a tela principal ou o link com a sala salva leva de volta à partida em andamento, na mesma vaga
+- Na espera: quem chega vira jogador, no lugar de um bot se a sala estiver cheia; com 8 pessoas, o resto assiste
+- Depois que a partida começa, quem chega só assiste: vê leilão, mapas, tabela e lutas, mas não joga
+- Host: muda as regras, tira alguém (só na espera), passa o posto, começa e adianta as fases. Fora do ar por 30 s, o posto vai para o próximo jogador conectado (e não volta sozinho)
+- Formação (60 s) e time (90 s): avança quando todos os conectados dão "pronto", no fim do prazo ou quando o host adianta
+- Leilão: jogador fora do ar há 5 s tem os lances dados por um bot até voltar
+- Campeonato: a próxima rodada começa sozinha depois de 12 s (ou quando o host adianta). Velocidade das lutas é a mesma para a sala toda. A rodada só fecha um passo depois do último lance, para todo mundo ver o fim de cada luta
+- Telas: as mesmas do treino. Cada uma tem um tabuleiro (só mostra e chama ações) e quem o alimenta: no treino, o relógio e os bots do navegador; no online, a sala (`src/ui/online/OnlineGame.tsx`, com a view convertida em `src/online/adapt.ts`). Quem assiste vê os mesmos tabuleiros sem os controles
+- A view não leva as lutas já jogadas lance a lance (pesariam em toda atualização); o replay busca a luta quando alguém abre
+- O que nunca sai para o navegador: tokens, sementes, pool, lotes depois do próximo e o sal do campeonato (com ele daria para simular a luta antes e escolher a postura)
+- Sala sem ninguém conectado por 2 h é apagada. O estado é JSON: se o servidor reiniciar no meio de uma luta, ela é refeita igual (mesma semente e mesmas trocas de postura)
+
 ## Referência: https://100pracada.thefenomeno.com/
 Usada só como referência de mecânica. Usar código, nome e arte próprios.
 - Sala de 2-16, link/código de 6 caracteres, sem conta (ID aleatório no navegador), bots, salas públicas
@@ -285,12 +304,20 @@ Usada só como referência de mecânica. Usar código, nome e arte próprios.
 1. ~~Protótipo no navegador: leilão contra bots + batalha~~ (feito)
 2. ~~Simular milhares de batalhas; meta de vitória por classe entre 45% e 55%~~ (feito; repetir quando classe e OVR dos personagens forem definidos)
 3. Salas online com link e reconexão
-4. Campeonato, formação e postura ao vivo (já existe no protótipo, falta o modo online)
+   - ~~Sala no servidor, sem rede: fases, host, convite, espectador, reconexão, testes~~ (feito)
+   - ~~Transporte: Cloudflare Worker + Durable Object por sala, WebSocket, alarme no `nextWakeAt()` da sala~~ (feito: `worker/`, teste de ponta a ponta em `npm run test:online`)
+   - ~~Navegador: rotas `/` e `/s/:código`, credenciais no localStorage, hook `useRoom()`, tela de espera com convite~~ (feito: `src/online/` e `src/ui/online/`)
+   - ~~Telas no modo online: formação, leilão com o relógio do servidor, time, campeonato ao vivo vindo do servidor, espectador~~ (feito)
+   - Publicar (precisa de conta Cloudflare)
+4. ~~Campeonato, formação e postura ao vivo no modo online~~ (feito junto com as telas online)
 
 ## Como rodar
 - Instalar: npm install
-- Jogar: npm run dev e abrir http://localhost:5173 (com ?rapido no fim do endereço, cada lote dura 1,5 s, para testes)
+- Jogar online: npm run dev:server e npm run dev (dois terminais), e abrir http://localhost:5173
+- Treinar contra bots (protótipo sem servidor): http://localhost:5173/bots (com ?rapido no fim do endereço, cada lote dura 1,5 s, para testes)
 - Testes: npm test
+- Servidor das salas (local): npm run dev:server (wrangler dev na porta 8787; o Vite repassa /api para ele)
+- Teste de ponta a ponta das salas: com o servidor rodando, npm run test:online
 - Equilíbrio das batalhas: npm run simulate
 - Duração e preços do leilão com bots: npm run simulate:auction
 - Só o confronto entre formações: npm run simulate -- 6000 formacoes

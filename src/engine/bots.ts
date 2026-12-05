@@ -1,6 +1,6 @@
 // Bots do leilão: cada um calcula quanto um lote vale para ele e dá lances até esse limite.
 
-import { canStillBid, createAuction, currentLot, freeSlots, maxBid, minBid, openSlot, passLot, placeBid, player, tick, type AuctionState } from './auction';
+import { canStillBid, createAuction, currentLot, freeSlots, maxBid, minBid, openSlot, passLot, placeBid, player, replacedBy, replaceSlot, tick, type AuctionState } from './auction';
 import type { Character } from './characters';
 import { formationsFor, getFormation, type TeamSize } from './formations';
 import { mulberry32, pick, shuffle, type Rng } from './rng';
@@ -15,7 +15,9 @@ export function botFormation(size: TeamSize, rng: Rng): string {
 export function botValuation(s: AuctionState, botId: string, rng: Rng): number {
   const bot = player(s, botId);
   const lot = currentLot(s);
-  if (!bot || !lot || openSlot(bot, lot.classe) < 0) return 0;
+  if (!bot || !lot) return 0;
+  if (s.fase === 'chorinho') return chorinhoValuation(s, botId, lot, rng);
+  if (openSlot(bot, lot.classe) < 0) return 0;
   const vagas = freeSlots(s, bot);
   const perSlot = bot.saldo / vagas;
   // OVR 70 vale ~60% da média por vaga; OVR 95 vale ~2x.
@@ -26,6 +28,22 @@ export function botValuation(s: AuctionState, botId: string, rng: Rng): number {
   const scarcity = sameClassLeft <= openOfClass * 2 ? 1.3 : 1;
   const mood = 0.85 + rng() * 0.3;
   return Math.min(maxBid(s, botId), Math.round(perSlot * quality * scarcity * mood));
+}
+
+/**
+ * No Chorinho o bot só entra se o lote for melhor que o pior da classe no time dele (o que sairia).
+ * Quanto maior o ganho de OVR, mais do saldo ele topa gastar; o resto guarda para os outros lotes.
+ */
+function chorinhoValuation(s: AuctionState, botId: string, lot: Character, rng: Rng): number {
+  const bot = player(s, botId)!;
+  const out = replacedBy(s, bot, lot.classe);
+  if (replaceSlot(bot, lot.classe) < 0) return 0;
+  const gain = lot.ovr - (out?.char.ovr ?? 0);
+  if (gain <= 0) return 0;
+  const lotsLeft = Math.max(1, s.lots.length - s.lotIndex);
+  const share = Math.min(0.9, (gain / 25) * (0.5 + 1.5 / lotsLeft));
+  const mood = 0.85 + rng() * 0.3;
+  return Math.min(maxBid(s, botId), Math.max(1, Math.round(bot.saldo * share * mood)));
 }
 
 function vagasDaClasse(s: AuctionState, botId: string, classe: string): number {

@@ -4,3 +4,5 @@ dist
 .env
 .env.*
 .claude/settings.local.json
+.wrangler
+*.tsbuildinfo

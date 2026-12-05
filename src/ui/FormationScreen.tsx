@@ -1,7 +1,8 @@
+import type { ReactNode } from 'react';
 import { compositionText, formationsFor, getFormation, type TeamSize } from '../engine/formations';
-import { ME } from '../game';
 import { Avatar } from './avatar';
 import { FormationMap, FormationPicker, slotsFromOwned } from './field';
+import { useMe } from './me';
 
 interface Props {
   nome: string;
@@ -10,11 +11,16 @@ interface Props {
   onChange: (id: string) => void;
   rivals: { id: string; nome: string; formacao: string }[];
   onContinue: () => void;
-  /** Modo teste: pula o leilão (resolvido na hora pelos bots). */
-  onSkipAuction: () => void;
+  /** Texto do botão principal (no online: "Estou pronto"). */
+  continueLabel?: string;
+  /** Modo teste: pula o leilão (resolvido na hora pelos bots). Só no treino. */
+  onSkipAuction?: () => void;
+  /** Aviso embaixo dos botões (prazo da fase, quem já está pronto). */
+  note?: ReactNode;
 }
 
-export function FormationScreen({ nome, teamSize, value, onChange, rivals, onContinue, onSkipAuction }: Props) {
+export function FormationScreen({ nome, teamSize, value, onChange, rivals, onContinue, continueLabel = 'Ir para o leilão', onSkipAuction, note }: Props) {
+  const me = useMe();
   const f = getFormation(value);
   return (
     <div className="formation">
@@ -29,41 +35,52 @@ export function FormationScreen({ nome, teamSize, value, onChange, rivals, onCon
         <FormationPicker formations={formationsFor(teamSize)} value={value} onChange={onChange} name="formacao" />
         <div className="formation__actions">
           <button type="button" className="btn" onClick={onContinue}>
-            Ir para o leilão
+            {continueLabel}
           </button>
-          <button type="button" className="link-btn" onClick={onSkipAuction}>
-            Modo teste: pular o leilão
-          </button>
+          {onSkipAuction && (
+            <button type="button" className="link-btn" onClick={onSkipAuction}>
+              Modo teste: pular o leilão
+            </button>
+          )}
         </div>
+        {note}
       </section>
 
       <section className="formation__map" aria-labelledby="mapa-titulo">
         <h2 id="mapa-titulo" className="with-avatar">
-          <Avatar id={ME} nome={nome} />
+          {me && <Avatar id={me} nome={nome} />}
           {nome}: {f.nome}
         </h2>
         <p className="muted">{compositionText(f)}. Passe o mouse no nome de uma classe para ver o que ela faz.</p>
         <FormationMap slots={slotsFromOwned(f, [])} size="full" label={`Mapa da formação ${f.nome}`} />
       </section>
 
-      <aside className="formation__rivals" aria-labelledby="rivais-form">
-        <h2 id="rivais-form">Formações da sala</h2>
-        <ul className="room-list">
-          {rivals.map((r) => {
-            const rf = getFormation(r.formacao);
-            return (
-              <li key={r.id} className="room-list__item">
-                <div className="room-list__head">
-                  <Avatar id={r.id} nome={r.nome} />
-                  <span className="room-list__name">{r.nome}</span>
-                  <span className="muted">{rf.nome}</span>
-                </div>
-                <FormationMap slots={slotsFromOwned(rf, [])} size="mini" label={`Formação de ${r.nome}`} />
-              </li>
-            );
-          })}
-        </ul>
-      </aside>
+      <FormationsAside title="Formações da sala" players={rivals} />
     </div>
+  );
+}
+
+/** Formações de cada participante (rivais no jogo; todos, para quem assiste). */
+export function FormationsAside({ title, players }: { title: string; players: { id: string; nome: string; formacao: string; status?: string }[] }) {
+  return (
+    <aside className="formation__rivals" aria-labelledby="rivais-form">
+      <h2 id="rivais-form">{title}</h2>
+      <ul className="room-list">
+        {players.map((r) => {
+          const rf = getFormation(r.formacao);
+          return (
+            <li key={r.id} className="room-list__item">
+              <div className="room-list__head">
+                <Avatar id={r.id} nome={r.nome} />
+                <span className="room-list__name">{r.nome}</span>
+                {r.status && <span className="room-list__state">{r.status}</span>}
+                <span className="muted">{rf.nome}</span>
+              </div>
+              <FormationMap slots={slotsFromOwned(rf, [])} size="mini" label={`Formação de ${r.nome}`} />
+            </li>
+          );
+        })}
+      </ul>
+    </aside>
   );
 }

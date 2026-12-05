@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev:server": "wrangler dev",
+    "build": "tsc --noEmit && tsc --noEmit -p worker && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:online": "tsx scripts/online-smoke.ts",
+    "deploy": "npm run build && wrangler deploy",
     "simulate": "tsx scripts/simulate.ts",
     "simulate:auction": "tsx scripts/simulate-auction.ts",
     "imagens": "tsx scripts/check-images.ts"
@@ -17,6 +20,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -24,6 +28,7 @@
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
   }
 }

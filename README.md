@@ -12,7 +12,13 @@ npm install
 npm run dev
 ```
 
-Abra http://localhost:5173 (com `?rapido` no endereço, cada lote dura 1,5 s).
+Para jogar online, rode também o servidor das salas em outro terminal:
+
+```sh
+npm run dev:server
+```
+
+Abra http://localhost:5173, crie uma sala e mande o link. Para treinar sozinho contra bots, sem servidor: http://localhost:5173/bots (com `?rapido` no endereço, cada lote dura 1,5 s).
 
 - Testes: `npm test`
 - Equilíbrio das batalhas: `npm run simulate`

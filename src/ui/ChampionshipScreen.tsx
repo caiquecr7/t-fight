@@ -1,7 +1,8 @@
 // Campeonato numa tela só: jogos e classificação à esquerda, a luta no centro, seu time e postura à direita.
 // A rodada é jogada ao vivo: todas as lutas correm juntas e você pode assistir qualquer uma.
+// ChampionshipScreen roda as lutas no navegador (treino contra bots); ChampionshipBoard só mostra, e o online usa ele também.
 
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Stance, TeamInput } from '../engine/battle';
 import { replay, standings, type Fixture, type MatchRecord } from '../engine/championship';
 import { getFormation } from '../engine/formations';
@@ -9,8 +10,9 @@ import { applyFinalGame, applyRound, entrantName, leagueOver, ME, nextFixtures, 
 import { Avatar } from './avatar';
 import { MatchViewer, SPEEDS } from './BattleView';
 import { FormationMap, slotsFromChars } from './field';
-import { Confetti, Toasts, useToasts } from './fx';
-import { liveRecord, matchOver, newSession, partialRecord, useLiveSession, type LiveMatch } from './live';
+import { Confetti, Toasts, useToasts, type Toast } from './fx';
+import { liveRecord, matchOver, newSession, partialRecord, useLiveSession, type LiveMatch, type LiveSession } from './live';
+import { sideOf as sideFor, useMe } from './me';
 import { play as playSound } from './sound';
 import { StancePicker } from './TeamSetup';
 
@@ -24,16 +26,171 @@ interface Props {
   onNewGame: () => void;
 }
 
-const sideOf = (f: { a: string; b: string }): 0 | 1 | undefined => (f.a === ME ? 0 : f.b === ME ? 1 : undefined);
+const sideOf = (f: { a: string; b: string }) => sideFor(f, ME);
 
+/** Treino contra bots: as lutas rodam aqui, na velocidade que o jogador escolher. */
 export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostura, onEditTeam, onNewGame }: Props) {
   const { toasts, push } = useToasts();
   const [speed, setSpeed] = useState(2);
-  const [selected, setSelected] = useState<string | null>(null);
   const champRef = useRef(champ);
   champRef.current = champ;
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
+  const selectedRef = useRef<string | null>(null);
+  const name = (id: string | null) => entrantName(champ, id);
+
+  const live = useLiveSession(SPEEDS.find((s) => s.id === speed)!.ms, {
+    onMatchEnd: (m) => {
+      const side = sideOf(m.fixture);
+      if (side === undefined) return;
+      const r = m.battle.result();
+      // Se você está vendo a sua luta, o som sai da própria arena; se está em outro jogo, avisa daqui.
+      matchEndNotice(r.vencedor, side, name(side === 0 ? m.fixture.b : m.fixture.a), push, selectedRef.current !== m.fixture.id);
+    },
+    onAllEnd: (s) => {
+      const records = s.matches.map(liveRecord);
+      const c = champRef.current;
+      const next = s.kind === 'liga' ? applyRound(c, records) : applyFinalGame(c, records[0]);
+      onChange(next);
+      championNotice(next.campeao, ME, name, push);
+    },
+  });
+
+  const session = live.session;
+  const running = !!session && !session.committed;
+  const upcoming = nextFixtures(champ);
+
+  function play() {
+    if (!upcoming || running) return;
+    const rodada = upcoming.kind === 'liga' ? champ.rodada : upcoming.fixtures[0].rodada;
+    live.start(newSession(upcoming.kind, rodada, upcoming.fixtures, lineups, champ.salt));
+    playSound('apito');
+  }
+
+  function changeStance(s: Stance) {
+    onPostura(s);
+    live.setStance(ME, s);
+  }
+
+  let action: { label: string; run: () => void } | null = null;
+  if (upcoming?.kind === 'liga')
+    action = {
+      label: `Jogar rodada ${champ.rodada} de ${champ.totalRodadas}`,
+      run: play,
+    };
+  else if (upcoming?.kind === 'final')
+    action = {
+      label: `Jogar jogo ${champ.final!.records.length + 1} da final`,
+      run: play,
+    };
+  else if (leagueOver(champ) && !champ.final)
+    action = {
+      label: 'Ir para a final',
+      run: () => {
+        onChange(startFinal(champ));
+        playSound('final');
+      },
+    };
+  else action = { label: 'Nova partida', run: onNewGame };
+
+  const speedControl = <SpeedControl speed={speed} onChange={setSpeed} />;
+
+  return (
+    <ChampionshipBoard
+      champ={champ}
+      lineups={lineups}
+      session={session}
+      running={running}
+      toasts={toasts}
+      postura={postura}
+      onPostura={changeStance}
+      onEditTeam={onEditTeam}
+      action={action}
+      liveControls={
+        <>
+          {speedControl}
+          <button type="button" className="btn btn--secondary" onClick={live.finishAll}>
+            Pular para o fim
+          </button>
+        </>
+      }
+      replayMs={SPEEDS.find((s) => s.id === speed)!.ms}
+      speedControl={speedControl}
+      selectedRef={selectedRef}
+    />
+  );
+}
+
+function SpeedControl({ speed, onChange }: { speed: number; onChange: (id: number) => void }) {
+  return (
+    <fieldset className="segmented segmented--small">
+      <legend className="visually-hidden">Velocidade</legend>
+      {SPEEDS.map((s) => (
+        <label key={s.id} className="segmented__option">
+          <input type="radio" name="speed" checked={speed === s.id} onChange={() => onChange(s.id)} />
+          <span>{s.label}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+type Push = (titulo: string, texto: string, kind?: 'conquista' | 'alerta' | 'info') => void;
+
+/** Som e aviso quando a luta do jogador acaba. */
+export function matchEndNotice(vencedor: 0 | 1 | null, side: 0 | 1, opp: string, push: Push, playSoundToo = true) {
+  if (playSoundToo) playSound(vencedor === null ? 'empate' : vencedor === side ? 'vitoria' : 'derrota');
+  if (vencedor === side) push('Vitória!', `Você venceu ${opp}. Dá para assistir os outros jogos na lista.`);
+  else if (vencedor === null) push('Empate', `Contra ${opp}.`, 'info');
+  else push('Derrota', `${opp} venceu esta.`, 'alerta');
+}
+
+/** Som e aviso quando sai o campeão. */
+export function championNotice(campeao: string | null, me: string | null, name: (id: string | null) => string, push: Push) {
+  if (!campeao) return;
+  if (campeao === me) playSound('campeao', 1.1);
+  push(campeao === me ? 'Campeão!' : 'Fim da final', campeao === me ? 'O título é seu.' : `${name(campeao)} leva o título.`);
+}
+
+interface BoardProps {
+  champ: Champ;
+  lineups: Record<string, TeamInput>;
+  session: LiveSession | null;
+  running: boolean;
+  toasts: Toast[];
+  postura: Stance;
+  /** Ausente para quem só assiste. */
+  onPostura?: (s: Stance) => void;
+  onEditTeam?: () => void;
+  /** Botão da barra central quando não há luta rolando (jogar rodada, ir para a final, nova partida). */
+  action: { label: string; run: () => void } | null;
+  /** Controles da barra central durante a rodada (velocidade, pular). */
+  liveControls?: ReactNode;
+  /** Texto ao lado do título (no online: quando começa a próxima rodada). */
+  note?: ReactNode;
+  replayMs: number;
+  speedControl?: ReactNode;
+  /** Recebe a luta que está aberta no centro (para decidir de onde sai o som do fim da luta). */
+  selectedRef?: { current: string | null };
+}
+
+export function ChampionshipBoard({
+  champ,
+  lineups,
+  session,
+  running,
+  toasts,
+  postura,
+  onPostura,
+  onEditTeam,
+  action,
+  liveControls,
+  note,
+  replayMs,
+  speedControl,
+  selectedRef,
+}: BoardProps) {
+  const me = useMe();
+  const [selected, setSelected] = useState<string | null>(null);
+  if (selectedRef) selectedRef.current = selected;
 
   // Na final a tela inteira fica dourada.
   const isFinal = !!champ.final;
@@ -46,51 +203,20 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
   }, [isFinal]);
   const name = (id: string | null) => entrantName(champ, id);
 
-  const live = useLiveSession(SPEEDS.find((s) => s.id === speed)!.ms, {
-    onMatchEnd: (m) => {
-      const side = sideOf(m.fixture);
-      if (side === undefined) return;
-      const r = m.battle.result();
-      // Se você está vendo a sua luta, o som sai da própria arena; se está em outro jogo, avisa daqui.
-      if (selectedRef.current !== m.fixture.id) playSound(r.vencedor === null ? 'empate' : r.vencedor === side ? 'vitoria' : 'derrota');
-      const opp = name(side === 0 ? m.fixture.b : m.fixture.a);
-      if (r.vencedor === side) push('Vitória!', `Você venceu ${opp}. Dá para assistir os outros jogos na lista.`);
-      else if (r.vencedor === null) push('Empate', `Contra ${opp}.`, 'info');
-      else push('Derrota', `${opp} venceu esta.`, 'alerta');
-    },
-    onAllEnd: (s) => {
-      const records = s.matches.map(liveRecord);
-      const c = champRef.current;
-      const next = s.kind === 'liga' ? applyRound(c, records) : applyFinalGame(c, records[0]);
-      onChange(next);
-      if (next.campeao === ME) playSound('campeao', 1.1);
-      if (next.campeao) push(next.campeao === ME ? 'Campeão!' : 'Fim da final', next.campeao === ME ? 'O título é seu.' : `${name(next.campeao)} leva o título.`);
-    },
-  });
+  // Rodada nova começou: abre a luta do jogador (ou a primeira, para quem folga ou assiste).
+  const sessionKey = session ? `${session.kind}:${session.rodada}:${session.matches[0]?.fixture.id}` : null;
+  useEffect(() => {
+    if (!session || session.committed) return;
+    const mine = session.matches.find((m) => sideFor(m.fixture, me) !== undefined) ?? session.matches[0];
+    setSelected(mine?.fixture.id ?? null);
+  }, [sessionKey]);
 
-  const session = live.session;
-  const running = !!session && !session.committed;
   const upcoming = nextFixtures(champ);
 
-  function play() {
-    if (!upcoming || running) return;
-    const rodada = upcoming.kind === 'liga' ? champ.rodada : upcoming.fixtures[0].rodada;
-    const s = newSession(upcoming.kind, rodada, upcoming.fixtures, lineups, champ.salt);
-    live.start(s);
-    playSound('apito');
-    const mine = s.matches.find((m) => sideOf(m.fixture) !== undefined) ?? s.matches[0];
-    setSelected(mine?.fixture.id ?? null);
-  }
-
-  function changeStance(s: Stance) {
-    onPostura(s);
-    live.setStance(ME, s);
-  }
-
   // Classificação ao vivo: resultados fechados + o placar parcial das lutas em andamento.
-  const partials = running && session.kind === 'liga' ? session.matches.map(partialRecord) : [];
+  const partials = running && session!.kind === 'liga' ? session!.matches.map(partialRecord) : [];
   const table = standings(champ.entrants, [...champ.records, ...partials]);
-  const liveIds = new Set(running ? session.matches.filter((m) => !matchOver(m)).flatMap((m) => [m.fixture.a, m.fixture.b]) : []);
+  const liveIds = new Set(running ? session!.matches.filter((m) => !matchOver(m)).flatMap((m) => [m.fixture.a, m.fixture.b]) : []);
 
   const liveMatch = session?.matches.find((m) => m.fixture.id === selected);
   // Na tabela, só os dois times da luta que você está assistindo ganham destaque.
@@ -98,36 +224,15 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
   const allRecords = [...champ.records, ...(champ.final?.records ?? [])];
   const record = !liveMatch ? allRecords.find((r) => r.fixtureId === selected) : undefined;
 
-  let action: { label: string; run: () => void } | null = null;
-  if (upcoming?.kind === 'liga') action = { label: `Jogar rodada ${champ.rodada} de ${champ.totalRodadas}`, run: play };
-  else if (upcoming?.kind === 'final') action = { label: `Jogar jogo ${champ.final!.records.length + 1} da final`, run: play };
-  else if (leagueOver(champ) && !champ.final) action = { label: 'Ir para a final', run: () => {
-        onChange(startFinal(champ));
-        playSound('final');
-      },
-    };
-
   const heading = running
-    ? session.kind === 'liga'
-      ? `Rodada ${session.rodada} ao vivo`
-      : `Final, jogo ${session.matches[0].fixture.id.split('-')[1]} ao vivo`
+    ? session!.kind === 'liga'
+      ? `Rodada ${session!.rodada} ao vivo`
+      : `Final, jogo ${session!.matches[0].fixture.id.split('-')[1]} ao vivo`
     : champ.campeao
       ? 'Temos campeão'
       : champ.final
         ? 'Final'
         : `Rodada ${Math.min(champ.rodada, champ.totalRodadas)}`;
-
-  const speedControl = (
-    <fieldset className="segmented segmented--small">
-      <legend className="visually-hidden">Velocidade</legend>
-      {SPEEDS.map((s) => (
-        <label key={s.id} className="segmented__option">
-          <input type="radio" name="speed" checked={speed === s.id} onChange={() => setSpeed(s.id)} />
-          <span>{s.label}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
 
   return (
     <div className="champ-live">
@@ -137,24 +242,36 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
       <aside className="champ-live__left">
         <section className="panel" aria-labelledby="classificacao">
           <h2 id="classificacao" className="panel__title">
-            Classificação {running && session.kind === 'liga' && <span className="live-tag">Ao vivo</span>}
+            Classificação {running && session!.kind === 'liga' && <span className="live-tag">Ao vivo</span>}
           </h2>
           <table className="table table--compact">
             <thead>
               <tr>
                 <th scope="col">#</th>
                 <th scope="col">Time</th>
-                <th scope="col" className="num" title="Pontos">P</th>
-                <th scope="col" className="num" title="Jogos">J</th>
-                <th scope="col" className="num" title="Vitórias">V</th>
-                <th scope="col" className="num" title="Empates">E</th>
-                <th scope="col" className="num" title="Derrotas">D</th>
-                <th scope="col" className="num table__viv" title="Lutadores que terminaram de pé">Viv</th>
+                <th scope="col" className="num" title="Pontos">
+                  P
+                </th>
+                <th scope="col" className="num" title="Jogos">
+                  J
+                </th>
+                <th scope="col" className="num" title="Vitórias">
+                  V
+                </th>
+                <th scope="col" className="num" title="Empates">
+                  E
+                </th>
+                <th scope="col" className="num" title="Derrotas">
+                  D
+                </th>
+                <th scope="col" className="num table__viv" title="Lutadores que terminaram de pé">
+                  Viv
+                </th>
               </tr>
             </thead>
             <tbody>
               {table.map((s, i) => (
-                <tr key={s.id} aria-current={s.id === ME ? 'true' : undefined} data-final={i < 2 || undefined} data-watch={watchIds.has(s.id) || undefined}>
+                <tr key={s.id} aria-current={s.id === me ? 'true' : undefined} data-final={i < 2 || undefined} data-watch={watchIds.has(s.id) || undefined}>
                   <td className="num">{i + 1}</td>
                   <th scope="row">
                     <span className="with-avatar">
@@ -185,35 +302,27 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
             {heading}
           </h1>
           <div className="center-bar__actions">
-            {running ? (
-              <>
-                {speedControl}
-                <button type="button" className="btn btn--secondary" onClick={live.finishAll}>
-                  Pular para o fim
-                </button>
-              </>
-            ) : action ? (
-              <button type="button" className="btn" onClick={action.run}>
-                {action.label}
-              </button>
-            ) : (
-              <button type="button" className="btn" onClick={onNewGame}>
-                Nova partida
-              </button>
-            )}
+            {note}
+            {running
+              ? liveControls
+              : action && (
+                  <button type="button" className="btn" onClick={action.run}>
+                    {action.label}
+                  </button>
+                )}
           </div>
         </div>
 
         {champ.campeao && !running && (
           <p className="champion-band" role="status">
-            {champ.campeao === ME ? 'Você' : name(champ.campeao)} leva o título.
+            {champ.campeao === me ? 'Você' : name(champ.campeao)} leva o título.
           </p>
         )}
 
         {liveMatch ? (
           <LiveViewer key={liveMatch.fixture.id} m={liveMatch} running={running} label={matchLabel(liveMatch.fixture, champ)} />
         ) : record ? (
-          <ReplayViewer key={record.fixtureId} record={record} tickMs={SPEEDS.find((s) => s.id === speed)!.ms} label={matchLabel(record, champ)} speedControl={speedControl} />
+          <ReplayViewer key={record.fixtureId} record={record} tickMs={replayMs} label={matchLabel(record, champ)} speedControl={speedControl} />
         ) : (
           <Pregame champ={champ} lineups={lineups} fixtures={upcoming?.fixtures ?? []} name={name} />
         )}
@@ -226,7 +335,16 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
       </section>
 
       <aside className="champ-live__right">
-        <MyTeamPanel champ={champ} lineup={lineups[ME]} postura={postura} onPostura={changeStance} running={running} onEditTeam={onEditTeam} />
+        {me && lineups[me] && onPostura ? (
+          <MyTeamPanel champ={champ} lineup={lineups[me]} postura={postura} onPostura={onPostura} running={running} onEditTeam={onEditTeam} />
+        ) : (
+          <section className="panel" aria-labelledby="assistindo">
+            <h2 id="assistindo" className="panel__title">
+              Assistindo
+            </h2>
+            <p className="panel__note">Você está só assistindo. Toque num jogo da lista para ver a luta.</p>
+          </section>
+        )}
       </aside>
     </div>
   );
@@ -240,7 +358,11 @@ function matchLabel(f: { fixtureId?: string; id?: string }, champ: Champ) {
 }
 
 function LiveViewer({ m, running, label }: { m: LiveMatch; running: boolean; label: string }) {
-  const teams = m.times.map((t, i) => ({ ...t, postura: m.battle.stances[i] })) as [TeamInput, TeamInput];
+  const me = useMe();
+  const teams = m.times.map((t, i) => ({
+    ...t,
+    postura: m.battle.stances[i],
+  })) as [TeamInput, TeamInput];
   return (
     <MatchViewer
       ids={[m.fixture.a, m.fixture.b]}
@@ -250,14 +372,57 @@ function LiveViewer({ m, running, label }: { m: LiveMatch; running: boolean; lab
       step={m.shown}
       done={matchOver(m)}
       live={running}
-      mine={sideOf(m.fixture)}
+      mine={sideFor(m.fixture, me)}
       label={label}
     />
   );
 }
 
+/**
+ * Busca a luta lance a lance de um registro que veio sem ela (no online, a sala só manda quando alguém
+ * abre o replay). No treino os registros já têm a luta e não há busca.
+ */
+export const LutaLoader = createContext<((fixtureId: string) => Promise<MatchRecord['luta'] | null>) | null>(null);
+
+type ReplayProps = {
+  record: MatchRecord;
+  tickMs: number;
+  label: string;
+  speedControl: ReactNode;
+};
+
 /** Uma luta que já acabou, passada de novo do começo. */
-function ReplayViewer({ record, tickMs, label, speedControl }: { record: MatchRecord; tickMs: number; label: string; speedControl: React.ReactNode }) {
+function ReplayViewer(props: ReplayProps) {
+  const load = useContext(LutaLoader);
+  const { record } = props;
+  const [luta, setLuta] = useState<MatchRecord['luta'] | null | 'erro'>(record.luta ?? null);
+  useEffect(() => {
+    if (record.luta || !load) return;
+    let ok = true;
+    load(record.fixtureId).then((l) => ok && setLuta(l ?? 'erro'));
+    return () => {
+      ok = false;
+    };
+  }, [record, load]);
+  // Sem a luta e sem quem busque: refaz pela semente (vale quando a postura não mudou no meio).
+  if (record.luta || !load) return <ReplayPlayer {...props} />;
+  if (luta === 'erro')
+    return (
+      <p className="muted" role="status">
+        Não deu para carregar o replay desta luta.
+      </p>
+    );
+  if (!luta)
+    return (
+      <p className="muted" role="status">
+        Carregando o replay…
+      </p>
+    );
+  return <ReplayPlayer {...props} record={{ ...record, luta }} />;
+}
+
+function ReplayPlayer({ record, tickMs, label, speedControl }: ReplayProps) {
+  const me = useMe();
   const result = replay(record);
   const total = result.eventos.length;
   const [step, setStep] = useState(0);
@@ -278,7 +443,7 @@ function ReplayViewer({ record, tickMs, label, speedControl }: { record: MatchRe
       step={step}
       done={done}
       live={false}
-      mine={sideOf(record)}
+      mine={sideFor(record, me)}
       label={`${label} · replay`}
       controls={
         <div className="viewer__controls">
@@ -292,7 +457,18 @@ function ReplayViewer({ record, tickMs, label, speedControl }: { record: MatchRe
   );
 }
 
-function Pregame({ champ, lineups, fixtures, name }: { champ: Champ; lineups: Record<string, TeamInput>; fixtures: Fixture[]; name: (id: string | null) => string }) {
+function Pregame({
+  champ,
+  lineups,
+  fixtures,
+  name,
+}: {
+  champ: Champ;
+  lineups: Record<string, TeamInput>;
+  fixtures: Fixture[];
+  name: (id: string | null) => string;
+}) {
+  const me = useMe();
   if (!fixtures.length) {
     if (champ.campeao) return null;
     return (
@@ -302,12 +478,12 @@ function Pregame({ champ, lineups, fixtures, name }: { champ: Champ; lineups: Re
       </div>
     );
   }
-  const mine = fixtures.find((f) => sideOf(f) !== undefined);
+  const mine = fixtures.find((f) => sideFor(f, me) !== undefined) ?? (me === null ? fixtures[0] : undefined);
   if (!mine)
     return (
       <div className="pregame">
         <h2 className="pregame__title">Você folga nesta rodada</h2>
-        <p className="muted">Jogue a rodada para assistir os outros jogos ao vivo e ver a tabela mexer.</p>
+        <p className="muted">Quando a rodada começar, você assiste aos outros jogos ao vivo e vê a tabela mexer.</p>
       </div>
     );
   return (
@@ -324,9 +500,16 @@ function Pregame({ champ, lineups, fixtures, name }: { champ: Champ; lineups: Re
             <div key={id} className="next-match__side" data-side={i}>
               <p className="next-match__name with-avatar">
                 <Avatar id={id} nome={name(id)} />
-                {name(id)} {id === ME && <span className="scoreboard__you">você</span>} <span className="muted">{f.nome}</span>
+                {name(id)} {id === me && <span className="scoreboard__you">você</span>} <span className="muted">{f.nome}</span>
               </p>
-              <FormationMap slots={slotsFromChars(f, l.membros.map((m) => m.char))} size="mini" label={`Time de ${name(id)}`} />
+              <FormationMap
+                slots={slotsFromChars(
+                  f,
+                  l.membros.map((m) => m.char),
+                )}
+                size="mini"
+                label={`Time de ${name(id)}`}
+              />
             </div>
           );
         })}
@@ -344,10 +527,15 @@ interface GamesProps {
 }
 
 function GamesPanel({ champ, session, selected, onSelect, name }: GamesProps) {
+  const me = useMe();
   const rounds = Array.from({ length: champ.totalRodadas }, (_, i) => i + 1);
   const finalGames = champ.final
     ? [
-        ...champ.final.records.map((r) => ({ id: r.fixtureId, a: r.a, b: r.b })),
+        ...champ.final.records.map((r) => ({
+          id: r.fixtureId,
+          a: r.a,
+          b: r.b,
+        })),
         ...session.filter((m) => m.fixture.id.startsWith('final-') && !champ.final!.records.some((r) => r.fixtureId === m.fixture.id)).map((m) => m.fixture),
       ]
     : [];
@@ -368,7 +556,7 @@ function GamesPanel({ champ, session, selected, onSelect, name }: GamesProps) {
           type="button"
           className="game"
           data-live={isLive || undefined}
-          data-mine={sideOf(f) !== undefined || undefined}
+          data-mine={sideFor(f, me) !== undefined || undefined}
           aria-pressed={selected === f.id}
           disabled={!clickable}
           onClick={() => onSelect(f.id)}
@@ -424,10 +612,11 @@ interface MyTeamProps {
   postura: Stance;
   onPostura: (s: Stance) => void;
   running: boolean;
-  onEditTeam: () => void;
+  onEditTeam?: () => void;
 }
 
 function MyTeamPanel({ champ, lineup, postura, onPostura, running, onEditTeam }: MyTeamProps) {
+  const me = useMe()!;
   const f = getFormation(lineup.formacao!);
   return (
     <section className="panel" aria-labelledby="meu-time">
@@ -435,9 +624,9 @@ function MyTeamPanel({ champ, lineup, postura, onPostura, running, onEditTeam }:
         Seu time e tática
       </h2>
       <p className="with-avatar my-team__name">
-        <Avatar id={ME} nome={entrantName(champ, ME)} size="md" />
+        <Avatar id={me} nome={entrantName(champ, me)} size="md" />
         <span>
-          {entrantName(champ, ME)} <span className="scoreboard__you">você</span>
+          {entrantName(champ, me)} <span className="scoreboard__you">você</span>
           <span className="my-team__meta">{f.nome}</span>
         </span>
       </p>
@@ -451,12 +640,21 @@ function MyTeamPanel({ champ, lineup, postura, onPostura, running, onEditTeam }:
       </p>
 
       <div className="my-team__map">
-        <FormationMap slots={slotsFromChars(f, lineup.membros.map((m) => m.char))} size="mini" label={`Seu time na formação ${f.nome}`} />
+        <FormationMap
+          slots={slotsFromChars(
+            f,
+            lineup.membros.map((m) => m.char),
+          )}
+          size="mini"
+          label={`Seu time na formação ${f.nome}`}
+        />
       </div>
 
-      <button type="button" className="btn btn--secondary" onClick={onEditTeam} disabled={running || !!champ.campeao}>
-        Mudar formação
-      </button>
+      {onEditTeam && (
+        <button type="button" className="btn btn--secondary" onClick={onEditTeam} disabled={running || !!champ.campeao}>
+          Mudar formação
+        </button>
+      )}
       {running && <p className="panel__note">A formação só muda entre as rodadas.</p>}
     </section>
   );

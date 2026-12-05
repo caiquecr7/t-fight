@@ -6,7 +6,7 @@ import type { Character } from '../engine/characters';
 import { compositionParts, compositionText, placeTeam, type Formation, type Slot } from '../engine/formations';
 import { imageFor } from './images';
 
-function initials(nome: string): string {
+export function initials(nome: string): string {
   const words = nome.split(/\s+/).filter((w) => /\p{L}/u.test(w[0] ?? ''));
   return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)).toUpperCase();
 }
@@ -55,14 +55,14 @@ export interface MapSlot {
   slot: Slot;
   char: Character | null;
   foraDePosicao?: boolean;
-  reserva?: boolean;
+  tirica?: boolean;
   preco?: number;
 }
 
 export function slotsFromOwned(f: Formation, owned: Owned[]): MapSlot[] {
   return f.slots.map((slot, i) => {
     const o = owned.find((x) => x.slot === i);
-    return { slot, char: o?.char ?? null, reserva: o?.reserva, preco: o?.preco, foraDePosicao: !!o && o.char.classe !== slot.classe };
+    return { slot, char: o?.char ?? null, tirica: o?.tirica, preco: o?.preco, foraDePosicao: !!o && o.char.classe !== slot.classe };
   });
 }
 
@@ -132,8 +132,8 @@ function FilledSlot({ s, size }: { s: MapSlot; size: 'full' | 'mini' }) {
           </span>
         </span>
       )}
-      {size === 'full' && (s.foraDePosicao || s.reserva) && (
-        <span className="card__flag">{s.foraDePosicao ? `Fora de posição, OVR ${Math.round(c.ovr * 0.9)}` : 'Reserva'}</span>
+      {size === 'full' && (s.foraDePosicao || s.tirica) && (
+        <span className="card__flag">{s.foraDePosicao ? `Fora de posição, OVR ${Math.round(c.ovr * 0.9)}` : 'Tiriça'}</span>
       )}
     </div>
   );

@@ -1,7 +1,7 @@
 // Classes, níveis e cálculo de atributos a partir do Overall (OVR).
 
 export type ClassId = 'tanque' | 'guerreiro' | 'assassino' | 'mago' | 'curandeiro';
-export type Tier = 'reserva' | 'comum' | 'raro' | 'lendario';
+export type Tier = 'tirica' | 'comum' | 'raro' | 'lendario';
 
 export interface ClassDef {
   id: ClassId;
@@ -28,14 +28,14 @@ export const CLASSES: Record<ClassId, ClassDef> = {
 export const CLASS_IDS: ClassId[] = ['tanque', 'guerreiro', 'assassino', 'mago', 'curandeiro'];
 
 export const TIER_RANGE: Record<Tier, [number, number]> = {
-  reserva: [60, 69],
+  tirica: [60, 69],
   comum: [70, 79],
   raro: [80, 87],
   lendario: [88, 95],
 };
 
 export const TIER_NAME: Record<Tier, string> = {
-  reserva: 'Reserva',
+  tirica: 'Tiriça',
   comum: 'Comum',
   raro: 'Raro',
   lendario: 'Lendário',
@@ -45,7 +45,7 @@ export function tierOf(ovr: number): Tier {
   if (ovr >= 88) return 'lendario';
   if (ovr >= 80) return 'raro';
   if (ovr >= 70) return 'comum';
-  return 'reserva';
+  return 'tirica';
 }
 
 export const OVR_BASE = 80;

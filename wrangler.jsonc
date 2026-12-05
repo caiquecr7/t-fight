@@ -1,0 +1,20 @@
+// Servidor online: um Worker que serve o jogo (pasta dist, gerada pelo `npm run build`)
+// e a API das salas; cada sala vive num Durable Object próprio (worker/sala.ts).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "t-fight",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // /s/CÓDIGO e qualquer outra rota do jogo abrem o index.html.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "SALAS", "class_name": "SalaDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SalaDO"] }],
+  "dev": { "port": 8787 }
+}

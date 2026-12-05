@@ -60,7 +60,7 @@ function plural(nome: string): string {
   return nome.endsWith('o') || nome.endsWith('e') ? `${nome}s` : nome.endsWith('r') ? `${nome}es` : `${nome}s`;
 }
 
-/** Penalidade de quem joga numa vaga de outra classe (só acontece com Reservas ou troca de formação depois do leilão). */
+/** Penalidade de quem joga numa vaga de outra classe (só acontece com Tiriças ou troca de formação depois do leilão). */
 export const OUT_OF_POSITION = 0.9;
 
 export interface Placement {

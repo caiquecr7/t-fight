@@ -1,9 +1,10 @@
 import type { AuctionState } from '../engine/auction';
 import { RULES, type Stance } from '../engine/battle';
 import { formationsFor, getFormation, placeTeam } from '../engine/formations';
-import { ME } from '../game';
 import { Avatar } from './avatar';
 import { FormationMap, FormationPicker, slotsFromChars, slotsFromOwned } from './field';
+import { useMe } from './me';
+import type { ReactNode } from 'react';
 
 interface Props {
   auction: AuctionState;
@@ -12,6 +13,10 @@ interface Props {
   onChange: (formacao: string, postura: Stance) => void;
   started: boolean;
   onContinue: () => void;
+  /** Texto do botão principal (no online: "Estou pronto"). */
+  continueLabel?: string;
+  /** Aviso embaixo do botão (prazo, quem já está pronto). */
+  note?: ReactNode;
 }
 
 const pctText = (m: number) => (m === 1 ? 'normal' : `${m > 1 ? '+' : ''}${Math.round((m - 1) * 100)}%`);
@@ -41,8 +46,9 @@ export function StancePicker({ value, onChange, name, disabled }: { value: Stanc
   );
 }
 
-export function TeamSetup({ auction, formacao, postura, onChange, started, onContinue }: Props) {
-  const me = auction.players.find((p) => p.id === ME)!;
+export function TeamSetup({ auction, formacao, postura, onChange, started, onContinue, continueLabel, note }: Props) {
+  const meId = useMe();
+  const me = auction.players.find((p) => p.id === meId)!;
   const chars = me.time.map((o) => o.char);
   const f = getFormation(formacao);
   const out = (id: string) => placeTeam(chars, getFormation(id)).filter((p) => p.foraDePosicao).length;
@@ -79,15 +85,16 @@ export function TeamSetup({ auction, formacao, postura, onChange, started, onCon
         </fieldset>
 
         <button type="button" className="btn" onClick={onContinue}>
-          {started ? 'Voltar ao campeonato' : 'Começar campeonato'}
+          {continueLabel ?? (started ? 'Voltar ao campeonato' : 'Começar campeonato')}
         </button>
+        {note}
       </section>
 
       <aside className="setup__rivals" aria-labelledby="rivais-titulo">
         <h2 id="rivais-titulo">Rivais</h2>
         <ul className="room-list">
           {auction.players
-            .filter((p) => p.id !== ME)
+            .filter((p) => p.id !== meId)
             .map((p) => {
               const rf = getFormation(p.formacao);
               const avg = Math.round(p.time.reduce((s, o) => s + o.char.ovr, 0) / Math.max(1, p.time.length));

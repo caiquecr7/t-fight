@@ -15,7 +15,10 @@ export type SoundName =
   | 'empate'
   | 'derrota'
   | 'final' // chegou a final
-  | 'campeao';
+  | 'campeao'
+  | 'carta' // carta comum vira na mesa
+  | 'carta-rara'
+  | 'carta-lendaria'; // começa no tremor; o estouro vem ~0,9 s depois
 
 const KEY = 't-fight:som';
 let muted = typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === 'off';
@@ -148,6 +151,25 @@ export function play(name: SoundName, delaySec = 0) {
       );
       melody(t, [[N.C4, 0.36], [N.G3, 0.36], [N.C4, 0.6]], { wave: 'triangle', vol: 0.32 });
       noise(t + 0.72, 0.6, { vol: 0.1, freq: 6000, type: 'highpass' });
+      break;
+    case 'carta':
+      // Carta virando: um "fwip" curto.
+      noise(t, 0.09, { vol: 0.35, freq: 2500, type: 'highpass' });
+      tone(t + 0.04, N.E5, 0.08, { wave: 'triangle', vol: 0.18 });
+      break;
+    case 'carta-rara':
+      noise(t, 0.1, { vol: 0.35, freq: 2500, type: 'highpass' });
+      melody(t + 0.04, [[N.E5, 0.08], [N.B5, 0.26]], { wave: 'triangle', vol: 0.28 });
+      tone(t + 0.12, N.B5 * 2, 0.2, { wave: 'sine', vol: 0.08 });
+      break;
+    case 'carta-lendaria':
+      // Tremor crescendo, depois estouro com arpejo e brilho.
+      tone(t, 55, 0.9, { wave: 'sawtooth', vol: 0.12, slide: 110 });
+      noise(t, 0.9, { vol: 0.08, freq: 400 });
+      noise(t + 0.9, 0.35, { vol: 0.5, freq: 700 });
+      tone(t + 0.9, 90, 0.5, { wave: 'sine', vol: 0.55, slide: 40 });
+      melody(t + 0.92, [[N.C5, 0.07], [N.E5, 0.07], [N.G5, 0.07], [N.C6, 0.45]], { vol: 0.28 });
+      noise(t + 1.0, 0.8, { vol: 0.1, freq: 6000, type: 'highpass' });
       break;
   }
 }
