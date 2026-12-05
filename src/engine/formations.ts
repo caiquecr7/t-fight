@@ -46,14 +46,15 @@ export function getFormation(id: string): Formation {
 
 export const formationsFor = (size: TeamSize) => FORMATIONS.filter((f) => f.size === size);
 
-/** "1 Tanque, 2 Magos, 1 Curandeiro" */
-export function compositionText(f: Formation): string {
+/** [{ classe: 'tanque', label: '1 Tanque' }, { classe: 'mago', label: '2 Magos' }] */
+export function compositionParts(f: Formation): { classe: ClassId; label: string }[] {
   const counts = new Map<ClassId, number>();
   f.slots.forEach((s) => counts.set(s.classe, (counts.get(s.classe) ?? 0) + 1));
-  return [...counts]
-    .map(([c, n]) => `${n} ${n > 1 ? plural(CLASSES[c].nome) : CLASSES[c].nome}`)
-    .join(', ');
+  return [...counts].map(([c, n]) => ({ classe: c, label: `${n} ${n > 1 ? plural(CLASSES[c].nome) : CLASSES[c].nome}` }));
 }
+
+/** "1 Tanque, 2 Magos, 1 Curandeiro" */
+export const compositionText = (f: Formation): string => compositionParts(f).map((p) => p.label).join(', ');
 
 function plural(nome: string): string {
   return nome.endsWith('o') || nome.endsWith('e') ? `${nome}s` : nome.endsWith('r') ? `${nome}es` : `${nome}s`;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { play } from './sound';
 import {
   canStillBid,
   createAuction,
@@ -21,7 +22,8 @@ import { fitsStrictly, formationsFor, getFormation } from '../engine/formations'
 import { hashSeed, mulberry32, shuffle } from '../engine/rng';
 import { ME } from '../game';
 import { money, StatBars } from './common';
-import { ClassTag, FormationMap, Portrait, slotsFromOwned } from './field';
+import { Avatar } from './avatar';
+import { ClassTag, FormationMap, FormationStrip, Portrait, slotsFromOwned } from './field';
 import { Toasts, useToasts } from './fx';
 import type { RoomSetup } from './Lobby';
 
@@ -106,7 +108,9 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
     const sales = state.vendas.slice(seenSales.current);
     seenSales.current = state.vendas.length;
     for (const v of sales) {
+      if (v.playerId && v.playerId !== ME) play('vendido');
       if (v.playerId !== ME) continue;
+      play('compra');
       push('Arrematou!', `${v.char.nome} entrou no seu time por ${money(v.valor)}.`);
       if (tierOf(v.char.ovr) === 'lendario') push('Lendário no time', `${v.char.nome} tem OVR ${v.char.ovr}.`);
       if (v.valor <= 5 && v.char.ovr >= 80) push('Pechincha', `OVR ${v.char.ovr} por ${money(v.valor)}.`);
@@ -118,6 +122,7 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
     if (lastLeader.current === ME && leader && leader !== ME) {
       const who = state.players.find((p) => p.id === leader)!.nome;
       push('Cobriram seu lance', `${who} ofereceu ${money(state.bid!.valor)}.`, 'alerta');
+      play('cobriram');
     }
     lastLeader.current = leader;
   }, [state, push]);
@@ -135,6 +140,7 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
       setErro('');
       setCustom('');
       flash(money(valor));
+      play('lance');
     } else setErro(r.erro);
   }
 
@@ -275,7 +281,7 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
           <div className="bidding__price">
             <dt>Maior lance</dt>
             <dd>
-              <span className="figure figure--pop" key={state.bid?.valor ?? 0}>
+              <span className="figure figure--price figure--pop" key={state.bid?.valor ?? 0}>
                 {state.bid ? money(state.bid.valor) : 'R$0'}
               </span>
               {pops.map((p) => (
@@ -302,9 +308,6 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
               {q.label}
             </button>
           ))}
-          <button type="button" className="btn btn--secondary btn--pass" disabled={!canAct} onClick={pass}>
-            Passar
-          </button>
         </div>
 
         <form className="bidding__custom" onSubmit={submitCustom} noValidate>
@@ -333,22 +336,30 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
         <p id="lance-ajuda" className={erro ? 'field__help field__help--error' : 'field__help'} role={erro ? 'alert' : undefined}>
           {erro || status}
         </p>
-        <p className="field__help">Se todos passarem, o lote fecha na hora para quem estiver levando.</p>
+
+        <div className="bidding__pass">
+          <button type="button" className="btn btn--pass" disabled={!canAct} onClick={pass}>
+            Passar este lote
+          </button>
+        </div>
       </section>
 
       <section className="my-map" aria-labelledby="meu-mapa">
         <div className="my-map__head">
-          <h2 id="meu-mapa">Seu mapa</h2>
-          <label className="inline-select">
-            <span>Formação</span>
-            <select className="input input--small" value={me.formacao} onChange={(e) => changeFormation(e.target.value)}>
-              {formationsFor(state.config.teamSize).map((f) => (
-                <option key={f.id} value={f.id} disabled={!fitsStrictly(me.time.map((o) => o.char), f)}>
-                  {f.nome}
-                </option>
-              ))}
-            </select>
-          </label>
+          <h2 id="meu-mapa" className="with-avatar">
+            <Avatar id={ME} nome={me.nome} />
+            Seu mapa{' '}
+            <span className="muted my-map__formation">
+              {myFormation.nome}, força {teamStrength(me.time) ?? '–'}
+            </span>
+          </h2>
+          <div className="wallet" aria-label={`Seu saldo: ${money(me.saldo)}`}>
+            <span className="wallet__label">Seu saldo</span>
+            <span className="wallet__value num">{money(me.saldo)}</span>
+            <span className="wallet__detail">
+              lance máx. {money(myMax)} · {freeSlots(state, me)} {freeSlots(state, me) === 1 ? 'vaga livre' : 'vagas livres'}
+            </span>
+          </div>
         </div>
         <FormationMap
           slots={slotsFromOwned(myFormation, me.time)}
@@ -356,9 +367,12 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
           highlight={canAct || iLead ? lot.classe : null}
           label="Seu mapa de batalha"
         />
-        <p className="my-map__money">
-          Saldo <span className="num">{money(me.saldo)}</span>, {freeSlots(state, me)} vagas livres
-        </p>
+        <FormationStrip
+          formations={formationsFor(state.config.teamSize)}
+          value={me.formacao}
+          onChange={changeFormation}
+          blocked={(f) => (fitsStrictly(me.time.map((o) => o.char), f) ? null : 'Seus lutadores comprados não cabem nesta formação')}
+        />
       </section>
 
       <section className="room" aria-labelledby="sala-ao-vivo">
@@ -371,15 +385,23 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
               const leading = state.bid?.playerId === p.id;
               const passed = state.passed.includes(p.id);
               const out = !leading && !passed && open && !canStillBid(state, p);
+              const forca = teamStrength(p.time);
               return (
-                <li key={p.id} className="room-list__item" aria-current={leading ? 'true' : undefined}>
+                <li key={p.id} className="room-list__item" aria-current={leading ? 'true' : undefined} data-idle={passed || out || undefined}>
                   <div className="room-list__head">
+                    <Avatar id={p.id} nome={p.nome} />
                     <span className="room-list__name">{p.nome}</span>
                     <span className="room-list__state">
                       {leading ? `levando, ${money(state.bid!.valor)}` : passed ? 'passou' : out ? 'fora deste lote' : ''}
                     </span>
-                    <span className="num muted">
-                      {money(p.saldo)}, {f.nome}
+                    <span className="room-list__stats">
+                      <span className="room-stat room-stat--money num" title="Saldo">
+                        {money(p.saldo)}
+                      </span>
+                      <span className="room-stat num" title="Força média: OVR médio dos lutadores já comprados">
+                        Força {forca ?? '–'}
+                      </span>
+                      <span className="room-list__formation">{f.nome}</span>
                     </span>
                   </div>
                   <FormationMap slots={slotsFromOwned(f, p.time)} size="mini" label={`Mapa de ${p.nome}`} />
@@ -390,6 +412,11 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
       </section>
     </div>
   );
+}
+
+/** Força média do time: OVR médio dos lutadores já comprados (null se ainda não tem nenhum). */
+function teamStrength(time: { char: { ovr: number } }[]): number | null {
+  return time.length ? Math.round(time.reduce((n, o) => n + o.char.ovr, 0) / time.length) : null;
 }
 
 function AuctionOver({ state, onContinue }: { state: AuctionState; onContinue: () => void }) {
@@ -406,6 +433,7 @@ function AuctionOver({ state, onContinue }: { state: AuctionState; onContinue: (
           return (
             <li key={p.id} className="room-list__item">
               <div className="room-list__head">
+                <Avatar id={p.id} nome={p.nome} />
                 <span className="room-list__name">{p.id === ME ? `${p.nome} (você)` : p.nome}</span>
                 <span className="muted">
                   {f.nome}, gastou {money(state.config.budget - p.saldo)}

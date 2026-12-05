@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react';
 import type { AuctionState } from './engine/auction';
 import type { Stance, TeamInput } from './engine/battle';
-import { BOT_NAMES, botFormation } from './engine/bots';
-import type { MatchRecord } from './engine/championship';
+import { autoAuction, BOT_NAMES, botFormation } from './engine/bots';
+import { POOL } from './engine/characters';
 import { formationsFor, getFormation, lineupFrom } from './engine/formations';
 import { hashSeed, mulberry32 } from './engine/rng';
 import { createChamp, ME, type Champ } from './game';
 import { AuctionScreen, type Person } from './ui/AuctionScreen';
-import { BattleView } from './ui/BattleView';
+import { AvatarContext, botAvatars, type AvatarMap } from './ui/avatar';
 import { ChampionshipScreen } from './ui/ChampionshipScreen';
 import { FormationScreen } from './ui/FormationScreen';
 import { Lobby, type RoomSetup } from './ui/Lobby';
+import { setMuted, useMuted } from './ui/sound';
 import { TeamSetup } from './ui/TeamSetup';
 
 type Phase = 'sala' | 'formacao' | 'leilao' | 'time' | 'campeonato';
@@ -31,7 +32,8 @@ export function App() {
   const [myFormation, setMyFormation] = useState('');
   const [myStance, setMyStance] = useState<Stance>('equilibrada');
   const [champ, setChamp] = useState<Champ | null>(null);
-  const [watching, setWatching] = useState<MatchRecord | null>(null);
+  const [avatars, setAvatars] = useState<AvatarMap>({});
+  const muted = useMuted();
 
   const lineups = useMemo(() => {
     const out: Record<string, TeamInput> = {};
@@ -48,10 +50,21 @@ export function App() {
     const rng = mulberry32(hashSeed(`${setup.nome}:${Date.now()}`));
     const bots = BOT_NAMES.slice(0, setup.total - 1).map((nome, i) => ({ id: `bot${i}`, nome, bot: true, formacao: botFormation(setup.teamSize, rng) }));
     const mine = formationsFor(setup.teamSize)[0].id;
+    const icons = botAvatars(bots.length, setup.avatar);
     setRoom(setup);
     setMyFormation(mine);
     setPeople([{ id: ME, nome: setup.nome, bot: false, formacao: mine }, ...bots]);
+    setAvatars(Object.fromEntries([[ME, setup.avatar], ...bots.map((b, i) => [b.id, icons[i]])]));
     setPhase('formacao');
+  }
+
+  /** Modo teste: resolve o leilão na hora (todos jogam como bot) e vai direto para o time. */
+  function skipAuction() {
+    if (!room) return;
+    const final = autoAuction(room.teamSize, people, POOL, hashSeed(`${room.nome}:teste:${Date.now()}`));
+    setAuction(final);
+    setMyFormation(final.players.find((p) => p.id === ME)!.formacao);
+    setPhase('time');
   }
 
   function newGame() {
@@ -60,14 +73,13 @@ export function App() {
     setPeople([]);
     setAuction(null);
     setChamp(null);
-    setWatching(null);
     setMyStance('equilibrada');
   }
 
   const current = STEPS.findIndex((s) => s.id === phase);
 
   return (
-    <>
+    <AvatarContext.Provider value={avatars}>
       <header className="topbar">
         <div className="topbar__inner">
           <button type="button" className="wordmark" onClick={newGame} aria-label="T-Fight, voltar para a sala e começar outra partida">
@@ -80,6 +92,10 @@ export function App() {
               </li>
             ))}
           </ol>
+          <button type="button" className="sound-toggle" aria-pressed={!muted} onClick={() => setMuted(!muted)} title={muted ? 'Ligar o som' : 'Desligar o som'}>
+            <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
+            <span className="visually-hidden">Som</span>
+          </button>
         </div>
       </header>
 
@@ -96,6 +112,7 @@ export function App() {
             }}
             rivals={people.filter((p) => p.id !== ME)}
             onContinue={() => setPhase('leilao')}
+            onSkipAuction={skipAuction}
           />
         )}
         {phase === 'leilao' && room && (
@@ -125,7 +142,7 @@ export function App() {
             }}
           />
         )}
-        {phase === 'campeonato' && champ && !watching && (
+        {phase === 'campeonato' && champ && (
           <ChampionshipScreen
             champ={champ}
             lineups={lineups}
@@ -133,12 +150,10 @@ export function App() {
             postura={myStance}
             onPostura={setMyStance}
             onEditTeam={() => setPhase('time')}
-            onWatch={setWatching}
             onNewGame={newGame}
           />
         )}
-        {phase === 'campeonato' && watching && <BattleView record={watching} onClose={() => setWatching(null)} />}
       </main>
-    </>
+    </AvatarContext.Provider>
   );
 }

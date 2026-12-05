@@ -1,4 +1,6 @@
 import { compositionText, formationsFor, getFormation, type TeamSize } from '../engine/formations';
+import { ME } from '../game';
+import { Avatar } from './avatar';
 import { FormationMap, FormationPicker, slotsFromOwned } from './field';
 
 interface Props {
@@ -8,9 +10,11 @@ interface Props {
   onChange: (id: string) => void;
   rivals: { id: string; nome: string; formacao: string }[];
   onContinue: () => void;
+  /** Modo teste: pula o leilão (resolvido na hora pelos bots). */
+  onSkipAuction: () => void;
 }
 
-export function FormationScreen({ nome, teamSize, value, onChange, rivals, onContinue }: Props) {
+export function FormationScreen({ nome, teamSize, value, onChange, rivals, onContinue, onSkipAuction }: Props) {
   const f = getFormation(value);
   return (
     <div className="formation">
@@ -23,16 +27,22 @@ export function FormationScreen({ nome, teamSize, value, onChange, rivals, onCon
           leilão, se os já comprados couberem.
         </p>
         <FormationPicker formations={formationsFor(teamSize)} value={value} onChange={onChange} name="formacao" />
-        <button type="button" className="btn" onClick={onContinue}>
-          Ir para o leilão
-        </button>
+        <div className="formation__actions">
+          <button type="button" className="btn" onClick={onContinue}>
+            Ir para o leilão
+          </button>
+          <button type="button" className="link-btn" onClick={onSkipAuction}>
+            Modo teste: pular o leilão
+          </button>
+        </div>
       </section>
 
       <section className="formation__map" aria-labelledby="mapa-titulo">
-        <h2 id="mapa-titulo">
+        <h2 id="mapa-titulo" className="with-avatar">
+          <Avatar id={ME} nome={nome} />
           {nome}: {f.nome}
         </h2>
-        <p className="muted">{compositionText(f)}</p>
+        <p className="muted">{compositionText(f)}. Passe o mouse no nome de uma classe para ver o que ela faz.</p>
         <FormationMap slots={slotsFromOwned(f, [])} size="full" label={`Mapa da formação ${f.nome}`} />
       </section>
 
@@ -44,6 +54,7 @@ export function FormationScreen({ nome, teamSize, value, onChange, rivals, onCon
             return (
               <li key={r.id} className="room-list__item">
                 <div className="room-list__head">
+                  <Avatar id={r.id} nome={r.nome} />
                   <span className="room-list__name">{r.nome}</span>
                   <span className="muted">{rf.nome}</span>
                 </div>

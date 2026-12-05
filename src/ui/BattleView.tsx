@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { BattleEvent, Fighter } from '../engine/battle';
-import { replay, type MatchRecord } from '../engine/championship';
+// A partida no centro da tela do campeonato: placar, arena com os lutadores e lance a lance.
+
+import { useEffect, useRef, type ReactNode } from 'react';
+import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
 import { CLASSES } from '../engine/classes';
 import { getFormation } from '../engine/formations';
 import { actorOf, applyEvents, describeEvent } from '../engine/playback';
+import { Avatar } from './avatar';
+import { CrowdLights } from './crowd';
 import { Portrait } from './field';
-import { Confetti } from './fx';
+import { play } from './sound';
 import { STANCES } from './TeamSetup';
 
-const SPEEDS = [
-  { id: 1, label: '1x', ms: 950 },
-  { id: 2, label: '2x', ms: 480 },
-  { id: 4, label: '4x', ms: 220 },
+export const SPEEDS = [
+  { id: 1, label: '1x', ms: 760 },
+  { id: 2, label: '2x', ms: 380 },
+  { id: 4, label: '4x', ms: 160 },
 ];
 
 /** Números que sobem do card no evento atual: dano, cura, golpe forte. */
@@ -26,107 +29,152 @@ function effectsOf(e: BattleEvent | undefined): Map<string, Fx> {
   return fx;
 }
 
-export function BattleView({ record, onClose }: { record: MatchRecord; onClose: () => void }) {
-  const result = useMemo(() => replay(record), [record]);
-  const [step, setStep] = useState(0);
-  const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState(1);
-  const logRef = useRef<HTMLOListElement>(null);
-  const total = result.eventos.length;
-  const done = step >= total;
-
+/** Sons do que acabou de aparecer na luta que você está vendo: K.O. e o fim (vitória, derrota ou apito). */
+function useFightSounds(eventos: BattleEvent[], step: number, mine: 0 | 1 | undefined) {
+  const seen = useRef(step); // ao abrir uma luta no meio, não toca o que já passou
   useEffect(() => {
-    if (!playing || done) return;
-    const ms = SPEEDS.find((s) => s.id === speed)!.ms;
-    const id = window.setTimeout(() => setStep((s) => Math.min(total, s + 1)), step === 0 ? 700 : ms);
-    return () => window.clearTimeout(id);
-  }, [playing, done, step, speed, total]);
+    const fresh = eventos.slice(seen.current, step);
+    seen.current = step;
+    const fim = fresh.find((e) => e.tipo === 'fim');
+    if (fim && fim.tipo === 'fim') {
+      if (mine === undefined) play('fim');
+      else play(fim.vencedor === null ? 'empate' : fim.vencedor === mine ? 'vitoria' : 'derrota');
+    } else if (fresh.some((e) => e.tipo === 'ko')) play('ko');
+  }, [eventos, step, mine]);
+}
 
-  useEffect(() => {
-    const el = logRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [step]);
+/** Placar de uma luta: quantos adversários cada lado já derrubou (começa 0 x 0, como gols). */
+export function knockouts(fighters: Fighter[]): [number, number] {
+  const down = (side: 0 | 1) => fighters.filter((f) => f.team === side && f.pv === 0).length;
+  return [down(1), down(0)];
+}
 
-  const fighters = applyEvents(result.inicial, result.eventos, step);
-  const names = new Map(result.inicial.map((f) => [f.uid, f.nome]));
+export interface ViewerProps {
+  ids: [string, string];
+  teams: [TeamInput, TeamInput];
+  inicial: Fighter[];
+  /** Eventos já gerados (podem ir além do que já foi mostrado). */
+  eventos: BattleEvent[];
+  /** Quantos eventos já foram mostrados. */
+  step: number;
+  done: boolean;
+  live: boolean;
+  /** Lado do jogador nesta luta, se ele joga. */
+  mine?: 0 | 1;
+  label: string;
+  controls?: ReactNode;
+}
+
+export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mine, label, controls }: ViewerProps) {
+  const fighters = applyEvents(inicial, eventos, step);
+  const names = new Map(inicial.map((f) => [f.uid, f.nome]));
   const nameOf = (uid: string) => names.get(uid) ?? uid;
-  const teamName = (side: 0 | 1) => record.times[side].nome;
-  const current = step > 0 ? result.eventos[step - 1] : undefined;
+  const teamName = (side: 0 | 1) => teams[side].nome;
+  const shown = eventos.slice(0, step);
+  const current = step > 0 ? eventos[step - 1] : undefined;
   const acting = actorOf(current);
   const fx = effectsOf(current);
-  const round = [...result.eventos.slice(0, step)].reverse().find((e) => e.tipo === 'rodada') as Extract<BattleEvent, { tipo: 'rodada' }> | undefined;
-  const shown = result.eventos.slice(0, step);
-  const winner = result.vencedor;
+  const round = [...shown].reverse().find((e) => e.tipo === 'rodada') as Extract<BattleEvent, { tipo: 'rodada' }> | undefined;
+  const fim = shown.find((e) => e.tipo === 'fim') as Extract<BattleEvent, { tipo: 'fim' }> | undefined;
+  const placar = knockouts(fighters);
+  const pv = ([0, 1] as const).map((s) => fighters.filter((f) => f.team === s).reduce((t, f) => t + f.pv, 0));
+  const pvMax = ([0, 1] as const).map((s) => fighters.filter((f) => f.team === s).reduce((t, f) => t + f.pvMax, 0));
+  const vivos = ([0, 1] as const).map((s) => fighters.filter((f) => f.team === s && f.pv > 0).length);
+  const pvPct = pv.map((v, i) => Math.round((100 * v) / Math.max(1, pvMax[i])));
+  const lances = shown.filter((e) => e.tipo !== 'rodada').slice(-9).reverse();
+  useFightSounds(eventos, step, mine);
 
   return (
-    <div className="battle">
-      {done && winner !== null && <Confetti count={40} />}
-      <div className="battle__head">
-        <h1 className="display">
-          {teamName(0)} x {teamName(1)}
-        </h1>
-        <div className="battle__controls" role="group" aria-label="Controles da luta">
-          <button type="button" className="btn btn--secondary" onClick={() => setPlaying((p) => !p)} disabled={done}>
-            {playing && !done ? 'Pausar' : 'Continuar'}
-          </button>
-          <button type="button" className="btn btn--secondary" onClick={() => setStep(total)} disabled={done}>
-            Pular para o fim
-          </button>
-          <button
-            type="button"
-            className="btn btn--secondary"
-            onClick={() => {
-              setStep(0);
-              setPlaying(true);
-            }}
-            disabled={step === 0}
-          >
-            Rever
-          </button>
-          <fieldset className="segmented segmented--small">
-            <legend className="visually-hidden">Velocidade</legend>
-            {SPEEDS.map((s) => (
-              <label key={s.id} className="segmented__option">
-                <input type="radio" name="speed" checked={speed === s.id} onChange={() => setSpeed(s.id)} />
-                <span>{s.label}</span>
-              </label>
-            ))}
-          </fieldset>
-          <button type="button" className="btn" onClick={onClose}>
-            Voltar ao campeonato
-          </button>
-        </div>
+    <section className="viewer" aria-label={`${teamName(0)} x ${teamName(1)}`}>
+      <CrowdLights eventos={eventos} step={step} sizes={[teams[0].membros.length, teams[1].membros.length]} />
+      <div className="viewer__top">
+        <span className="viewer__label">{label}</span>
+        <span className="viewer__clock" data-live={(live && !done) || undefined}>
+          {done ? 'Encerrada' : step === 0 ? 'Vai começar' : `Turno ${round?.n ?? 1}`}
+          {!done && round && round.fadiga > 1 && <span className="viewer__fatigue"> · fadiga +{Math.round((round.fadiga - 1) * 100)}%</span>}
+        </span>
+        {controls}
       </div>
 
-      <div className="arena crt">
-        <Side side={0} fighters={fighters} acting={acting} fx={fx} step={step} record={record} />
-        <div className="arena__center" aria-live="off">
-          <span className="arena__label">Rodada</span>
+      <div className="scoreboard">
+        {([0, 1] as const).map((s) => (
+          <div key={s} className="scoreboard__team" data-side={s}>
+            <Avatar id={ids[s]} nome={teams[s].nome} size="md" />
+            <span className="scoreboard__name">
+              {teams[s].nome}
+              {mine === s && <span className="scoreboard__you"> você</span>}
+            </span>
+            <span className="scoreboard__meta">
+              {teams[s].formacao ? `${getFormation(teams[s].formacao!).nome} · ` : ''}
+              {stanceName(teams[s].postura)}
+            </span>
+          </div>
+        ))}
+        <p className="scoreboard__score" aria-label={`Placar ${placar[0]} a ${placar[1]}`}>
+          <span className="figure" key={`a${placar[0]}`}>
+            {placar[0]}
+          </span>
+          <span className="scoreboard__x">x</span>
+          <span className="figure figure--acid" key={`b${placar[1]}`}>
+            {placar[1]}
+          </span>
+        </p>
+      </div>
+
+      <div className="arena arena--compact crt">
+        <Side side={0} fighters={fighters} acting={acting} fx={fx} step={step} team={teams[0]} />
+        <div className="arena__center" aria-hidden="true">
+          <span className="arena__label">Turno</span>
           <span className="figure figure--acid arena__round" key={round?.n ?? 0}>
             {String(round?.n ?? 0).padStart(2, '0')}
           </span>
-          {round && round.fadiga > 1 && <span className="arena__fatigue">Fadiga +{Math.round((round.fadiga - 1) * 100)}%</span>}
         </div>
-        <Side side={1} fighters={fighters} acting={acting} fx={fx} step={step} record={record} />
-        {done && (
+        <Side side={1} fighters={fighters} acting={acting} fx={fx} step={step} team={teams[1]} />
+        {fim && (
           <div className="stamp stamp--arena" role="status">
-            <span className="stamp__word">{winner === null ? 'Empate' : 'Vitória'}</span>
-            <span className="stamp__detail">{winner === null ? '20 rodadas sem vencedor' : teamName(winner)}</span>
+            <span className="stamp__word">{fim.vencedor === null ? 'Empate' : 'Vitória'}</span>
+            <span className="stamp__detail">{fim.vencedor === null ? 'Ninguém venceu em 20 turnos' : teamName(fim.vencedor)}</span>
           </div>
         )}
       </div>
 
-      <section className="log-wrap" aria-labelledby="log-titulo">
-        <h2 id="log-titulo">Lance a lance</h2>
-        <ol className="log" ref={logRef} aria-live="polite">
-          {shown.length === 0 && <li className="log__row muted">A luta vai começar.</li>}
-          {shown.map((e, i) => (
-            <li key={i} className={e.tipo === 'rodada' ? 'log__round' : e.tipo === 'fim' ? 'log__end' : e.tipo === 'ko' ? 'log__ko' : 'log__row'}>
-              {describeEvent(e, nameOf, teamName)}
-            </li>
-          ))}
-        </ol>
-      </section>
+      <dl className="duel-stats">
+        <StatRow label="De pé" a={vivos[0]} b={vivos[1]} />
+        <StatRow label="Vida total" a={pvPct[0]} b={pvPct[1]} unit="%" />
+      </dl>
+
+      <ol className="feed" aria-live="polite" aria-label="Lance a lance">
+        {lances.length === 0 && <li className="feed__row muted">A luta vai começar.</li>}
+        {lances.map((e, i) => (
+          <li key={shown.length - i} className="feed__row" data-tipo={e.tipo} data-latest={i === 0 || undefined}>
+            {describeEvent(e, nameOf, teamName)}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function stanceName(s: Stance) {
+  return STANCES.find((x) => x.id === s)!.nome;
+}
+
+function StatRow({ label, a, b, unit = '' }: { label: string; a: number; b: number; unit?: string }) {
+  const total = Math.max(1, a + b);
+  return (
+    <div className="duel-stats__row">
+      <dd className="num">
+        {a}
+        {unit}
+      </dd>
+      <dt>{label}</dt>
+      <dd className="num">
+        {b}
+        {unit}
+      </dd>
+      <span className="duel-stats__bar" aria-hidden="true">
+        <span style={{ width: `${(100 * a) / total}%` }} />
+      </span>
     </div>
   );
 }
@@ -137,24 +185,16 @@ interface SideProps {
   acting: string | null;
   fx: Map<string, Fx>;
   step: number;
-  record: MatchRecord;
+  team: TeamInput;
 }
 
 /** Um time no campo: trás e frente em colunas, com a frente virada para o centro. */
-function Side({ side, fighters, acting, fx, step, record }: SideProps) {
-  const team = record.times[side];
-  const f = team.formacao ? getFormation(team.formacao) : null;
+function Side({ side, fighters, acting, fx, step, team }: SideProps) {
   const mine = fighters.filter((x) => x.team === side);
   const cols = (['tras', 'frente'] as const).map((linha) => ({ linha, items: mine.filter((x) => x.linha === linha) }));
   const ordered = side === 0 ? cols : [...cols].reverse();
   return (
     <section className="arena__side" data-side={side} aria-label={`Time de ${team.nome}`}>
-      <div className="arena__team">
-        <span className="arena__team-name">{team.nome}</span>
-        <span className="muted">
-          {f ? `${f.nome}, ` : ''}postura {STANCES.find((s) => s.id === team.postura)!.nome.toLowerCase()}
-        </span>
-      </div>
       <div className="arena__cols">
         {ordered.map((col) => (
           <div key={col.linha} className="arena__col" data-linha={col.linha}>
@@ -182,17 +222,16 @@ function FighterCard({ f, acting, fx, step }: { f: Fighter; acting: boolean; fx?
       data-ko={f.pv === 0 || undefined}
       key={fx ? `hit-${step}` : 'idle'}
     >
-      <Portrait char={char} size="sm" />
+      <Portrait char={char} size="xs" />
       <div className="fighter-card__body">
         <span className="card__name">{f.nome}</span>
         <span className="card__meta">
           <span>{CLASSES[f.classe].nome}</span>
-          <span className="num">OVR {f.ovr}</span>
+          <span className="num">{f.ovr}</span>
         </span>
         <span className="hp" role="meter" aria-valuemin={0} aria-valuemax={f.pvMax} aria-valuenow={f.pv} aria-label={`Vida de ${f.nome}`}>
           <span className="hp__fill" style={{ transform: `scaleX(${ratio})` }} />
         </span>
-        <span className="num fighter-card__pv">{f.pv === 0 ? 'Caiu' : `${f.pv}/${f.pvMax}`}</span>
       </div>
       {fx && (
         <span className="float-up float-up--battle" data-kind={fx.kind} key={`fx-${step}`} aria-hidden="true">
@@ -203,4 +242,3 @@ function FighterCard({ f, acting, fx, step }: { f: Fighter; acting: boolean; fx?
     </div>
   );
 }
-

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canStillBid, createAuction, currentLot, type AuctionState, finish, lotCount, maxBid, passLot, placeBid, setFormation, tick } from './auction';
 import { getFormation } from './formations';
-import { defaultLines, simulateBattle, type TeamInput } from './battle';
+import { createBattle, defaultLines, simulateBattle, type TeamInput } from './battle';
 import { POOL } from './characters';
 import { roundRobin, standings, type MatchRecord } from './championship';
 import { tierOf } from './classes';
@@ -146,6 +146,20 @@ describe('batalha', () => {
     const x = simulateBattle(team(0), team(5), 42);
     const y = simulateBattle(team(0), team(5), 42);
     expect(x).toEqual(y);
+  });
+
+  it('ao vivo, rodada a rodada, dá a mesma luta; trocar a postura no meio muda o resto', () => {
+    const live = createBattle(team(0), team(5), 42);
+    const eventos = [];
+    while (!live.done) eventos.push(...live.step());
+    expect(eventos).toEqual(simulateBattle(team(0), team(5), 42).eventos);
+
+    const changed = createBattle(team(0), team(5), 42);
+    const first = changed.step();
+    changed.stances[0] = 'agressiva';
+    while (!changed.done) changed.step();
+    expect(changed.result().eventos.slice(0, first.length)).toEqual(eventos.slice(0, first.length));
+    expect(changed.result().eventos).not.toEqual(eventos);
   });
 
   it('termina com vencedor ou empate em até 20 rodadas', () => {

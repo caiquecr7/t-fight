@@ -114,7 +114,26 @@ function lowestRatio(list: Fighter[]): Fighter | undefined {
   return list.reduce<Fighter | undefined>((best, f) => (!best || hpRatio(f) < hpRatio(best) ? f : best), undefined);
 }
 
+/**
+ * Luta que avança uma rodada por vez. A postura de cada time pode mudar entre rodadas
+ * (`stances[lado] = ...`) e vale a partir da próxima rodada gerada.
+ */
+export interface LiveBattle {
+  readonly stances: [Stance, Stance];
+  readonly inicial: Fighter[];
+  readonly done: boolean;
+  /** Joga a próxima rodada e devolve os eventos dela (vazio se a luta já acabou). */
+  step(): BattleEvent[];
+  result(): BattleResult;
+}
+
 export function simulateBattle(a: TeamInput, b: TeamInput, seed: number): BattleResult {
+  const battle = createBattle(a, b, seed);
+  while (!battle.done) battle.step();
+  return battle.result();
+}
+
+export function createBattle(a: TeamInput, b: TeamInput, seed: number): LiveBattle {
   const rng: Rng = mulberry32(seed);
   const fighters = [...buildFighters(a, 0), ...buildFighters(b, 1)];
   const inicial = fighters.map((f) => ({ ...f }));
@@ -192,7 +211,11 @@ export function simulateBattle(a: TeamInput, b: TeamInput, seed: number): Battle
   }
 
   let vencedor: 0 | 1 | null = null;
-  while (rodada < RULES.maxRounds) {
+  let done = false;
+
+  function step(): BattleEvent[] {
+    if (done) return [];
+    const start = eventos.length;
     rodada++;
     eventos.push({ tipo: 'rodada', n: rodada, fadiga: fatigue() });
     const order = fighters
@@ -207,21 +230,30 @@ export function simulateBattle(a: TeamInput, b: TeamInput, seed: number): Battle
     }
     const v0 = teamOf(0).length;
     const v1 = teamOf(1).length;
-    if (!v0 || !v1) {
-      vencedor = v0 ? 0 : v1 ? 1 : null;
-      break;
+    if (!v0 || !v1 || rodada >= RULES.maxRounds) {
+      vencedor = !v0 || !v1 ? (v0 ? 0 : v1 ? 1 : null) : null;
+      done = true;
+      eventos.push({ tipo: 'fim', vencedor });
     }
+    return eventos.slice(start);
   }
-  eventos.push({ tipo: 'fim', vencedor });
 
   const sumHp = (side: 0 | 1) => teamOf(side).reduce((s, f) => s + f.pv, 0);
   return {
-    vencedor,
-    rodadas: rodada,
-    vivos: [teamOf(0).length, teamOf(1).length],
-    pvRestante: [sumHp(0), sumHp(1)],
+    stances,
     inicial,
-    eventos,
+    get done() {
+      return done;
+    },
+    step,
+    result: () => ({
+      vencedor,
+      rodadas: rodada,
+      vivos: [teamOf(0).length, teamOf(1).length],
+      pvRestante: [sumHp(0), sumHp(1)],
+      inicial,
+      eventos: [...eventos],
+    }),
   };
 }
 

@@ -25,7 +25,7 @@ export function applyEvents(initial: Fighter[], events: BattleEvent[], upTo: num
 export function describeEvent(e: BattleEvent, nameOf: (uid: string) => string, teamName: (side: 0 | 1) => string): string {
   switch (e.tipo) {
     case 'rodada':
-      return e.fadiga > 1 ? `Rodada ${e.n}: fadiga, dano +${Math.round((e.fadiga - 1) * 100)}% e cura pela metade` : `Rodada ${e.n}`;
+      return e.fadiga > 1 ? `Turno ${e.n}: fadiga, dano +${Math.round((e.fadiga - 1) * 100)}% e cura pela metade` : `Turno ${e.n}`;
     case 'ataque': {
       const extras = [e.golpeForte && 'golpe forte', e.vantagem && 'vantagem', e.guarda && 'guarda'].filter(Boolean);
       return `${nameOf(e.ator)} acerta ${nameOf(e.alvo)}: ${e.dano} de dano${extras.length ? ` (${extras.join(', ')})` : ''}`;
@@ -37,7 +37,7 @@ export function describeEvent(e: BattleEvent, nameOf: (uid: string) => string, t
     case 'ko':
       return `${nameOf(e.alvo)} caiu`;
     case 'fim':
-      return e.vencedor === null ? 'Empate: 20 rodadas sem vencedor' : `Vitória de ${teamName(e.vencedor)}`;
+      return e.vencedor === null ? 'Empate: 20 turnos sem vencedor' : `Vitória de ${teamName(e.vencedor)}`;
   }
 }
 

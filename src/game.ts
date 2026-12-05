@@ -37,6 +37,28 @@ export function playRound(c: Champ, lineups: Record<string, TeamInput>): Champ {
   return { ...c, records: [...c.records, ...records], rodada: c.rodada + 1 };
 }
 
+/** Fecha a rodada com as lutas jogadas ao vivo. */
+export function applyRound(c: Champ, records: MatchRecord[]): Champ {
+  return { ...c, records: [...c.records, ...records], rodada: c.rodada + 1 };
+}
+
+/** Registra um jogo da final jogado ao vivo. */
+export function applyFinalGame(c: Champ, record: MatchRecord): Champ {
+  if (!c.final || c.campeao) return c;
+  const records = [...c.final.records, record];
+  return { ...c, final: { ...c.final, records }, campeao: finalWinner(records, c.final.a, c.final.b) };
+}
+
+/** Próximas lutas a jogar: a rodada atual da liga ou o próximo jogo da final. */
+export function nextFixtures(c: Champ): { kind: 'liga' | 'final'; fixtures: Fixture[] } | null {
+  if (!leagueOver(c)) return { kind: 'liga', fixtures: c.fixtures.filter((f) => f.rodada === c.rodada) };
+  if (c.final && !c.campeao) {
+    const n = c.final.records.length + 1;
+    return { kind: 'final', fixtures: [{ id: `final-${n}`, rodada: c.totalRodadas + n, a: c.final.a, b: c.final.b }] };
+  }
+  return null;
+}
+
 export const leagueOver = (c: Champ) => c.rodada > c.totalRodadas;
 
 export function startFinal(c: Champ): Champ {

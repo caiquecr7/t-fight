@@ -12,15 +12,17 @@ export interface ClassDef {
   velocidade: number;
   habilidade: string;
   descricao: string;
+  /** Explicação curta, para quem nunca jogou (dica ao passar o mouse). */
+  resumo: string;
 }
 
 // Base de cada classe (soma 20), válida para OVR 80.
 export const CLASSES: Record<ClassId, ClassDef> = {
-  tanque: { id: 'tanque', nome: 'Tanque', vida: 8, ataque: 4, defesa: 6, velocidade: 2, habilidade: 'Guarda', descricao: 'Enquanto vivo, o aliado mais ferido recebe 40% menos dano' },
-  guerreiro: { id: 'guerreiro', nome: 'Guerreiro', vida: 6, ataque: 6, defesa: 5, velocidade: 3, habilidade: 'Golpe forte', descricao: 'A cada 3ª ação, causa dano x1,8' },
-  assassino: { id: 'assassino', nome: 'Assassino', vida: 4, ataque: 7, defesa: 2, velocidade: 7, habilidade: 'Furtivo', descricao: 'Ataca qualquer linha, sempre o inimigo com menos PV, com 85% do dano' },
-  mago: { id: 'mago', nome: 'Mago', vida: 4, ataque: 8, defesa: 2, velocidade: 6, habilidade: 'Explosão', descricao: 'Atinge todos os inimigos: 140% do dano dividido entre eles, no máximo 60% em cada' },
-  curandeiro: { id: 'curandeiro', nome: 'Curandeiro', vida: 6, ataque: 3, defesa: 5, velocidade: 6, habilidade: 'Cura', descricao: 'Cura o aliado mais ferido abaixo de 70% do PV (Ataque x6 + 1d6); senão, ataca' },
+  tanque: { id: 'tanque', nome: 'Tanque', vida: 8, ataque: 4, defesa: 6, velocidade: 2, habilidade: 'Guarda', descricao: 'Enquanto vivo, o aliado mais ferido recebe 40% menos dano', resumo: 'Muita vida e defesa. Segura a frente e protege o aliado mais ferido.' },
+  guerreiro: { id: 'guerreiro', nome: 'Guerreiro', vida: 6, ataque: 6, defesa: 5, velocidade: 3, habilidade: 'Golpe forte', descricao: 'A cada 3ª ação, causa dano x1,8', resumo: 'Equilibrado: bate e aguenta. A cada 3 ações solta um golpe forte.' },
+  assassino: { id: 'assassino', nome: 'Assassino', vida: 4, ataque: 7, defesa: 2, velocidade: 7, habilidade: 'Furtivo', descricao: 'Ataca qualquer linha, sempre o inimigo com menos PV, com 85% do dano', resumo: 'Rápido e frágil. Pula a linha da frente e caça o inimigo com menos vida.' },
+  mago: { id: 'mago', nome: 'Mago', vida: 4, ataque: 8, defesa: 2, velocidade: 6, habilidade: 'Explosão', descricao: 'Atinge todos os inimigos: 140% do dano dividido entre eles, no máximo 60% em cada', resumo: 'Dano em área: acerta todos os inimigos de uma vez, mas cai fácil.' },
+  curandeiro: { id: 'curandeiro', nome: 'Curandeiro', vida: 6, ataque: 3, defesa: 5, velocidade: 6, habilidade: 'Cura', descricao: 'Cura o aliado mais ferido abaixo de 70% do PV (Ataque x6 + 1d6); senão, ataca', resumo: 'Suporte: cura o aliado mais ferido. Quando ninguém precisa, ataca.' },
 };
 
 export const CLASS_IDS: ClassId[] = ['tanque', 'guerreiro', 'assassino', 'mago', 'curandeiro'];

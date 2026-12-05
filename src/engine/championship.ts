@@ -1,6 +1,6 @@
 // Campeonato: todos contra todos (3 pts vitória, 1 empate), depois final em melhor de 3.
 
-import { simulateBattle, type BattleResult, type TeamInput } from './battle';
+import { simulateBattle, type BattleEvent, type BattleResult, type Fighter, type TeamInput } from './battle';
 import { hashSeed } from './rng';
 
 export interface Entrant {
@@ -25,6 +25,8 @@ export interface MatchRecord {
   vivos: [number, number];
   pvRestante: [number, number];
   rodadas: number;
+  /** A luta como foi jogada (a postura pode ter mudado no meio, então a semente sozinha não basta). */
+  luta?: { inicial: Fighter[]; eventos: BattleEvent[] };
 }
 
 export interface Standing {
@@ -55,27 +57,35 @@ export function roundRobin(ids: string[]): Fixture[] {
   return fixtures;
 }
 
+export const matchSeed = (salt: string, fixtureId: string) => hashSeed(`${salt}:${fixtureId}`);
+
 export function playMatch(fixtureId: string, a: string, b: string, times: [TeamInput, TeamInput], salt: string): { record: MatchRecord; result: BattleResult } {
-  const seed = hashSeed(`${salt}:${fixtureId}`);
+  const seed = matchSeed(salt, fixtureId);
   const result = simulateBattle(times[0], times[1], seed);
+  return { result, record: recordOf(fixtureId, a, b, seed, times, result) };
+}
+
+export function recordOf(fixtureId: string, a: string, b: string, seed: number, times: [TeamInput, TeamInput], result: BattleResult): MatchRecord {
   return {
-    result,
-    record: {
-      fixtureId,
-      a,
-      b,
-      seed,
-      times: [structuredClone(times[0]), structuredClone(times[1])],
-      vencedor: result.vencedor === null ? null : result.vencedor === 0 ? a : b,
-      vivos: result.vivos,
-      pvRestante: result.pvRestante,
-      rodadas: result.rodadas,
-    },
+    fixtureId,
+    a,
+    b,
+    seed,
+    times: [structuredClone(times[0]), structuredClone(times[1])],
+    vencedor: result.vencedor === null ? null : result.vencedor === 0 ? a : b,
+    vivos: result.vivos,
+    pvRestante: result.pvRestante,
+    rodadas: result.rodadas,
+    luta: { inicial: result.inicial, eventos: result.eventos },
   };
 }
 
-/** Reproduz a luta a partir do registro (mesma semente = mesmos eventos). */
+/** Reproduz a luta a partir do registro. */
 export function replay(record: MatchRecord): BattleResult {
+  if (record.luta) {
+    const { vencedor, rodadas, vivos, pvRestante } = record;
+    return { vencedor: vencedor === null ? null : vencedor === record.a ? 0 : 1, rodadas, vivos, pvRestante, ...record.luta };
+  }
   return simulateBattle(record.times[0], record.times[1], record.seed);
 }
 

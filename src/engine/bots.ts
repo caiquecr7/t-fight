@@ -1,8 +1,9 @@
 // Bots do leilão: cada um calcula quanto um lote vale para ele e dá lances até esse limite.
 
-import { canStillBid, currentLot, freeSlots, maxBid, minBid, openSlot, player, type AuctionState } from './auction';
+import { canStillBid, createAuction, currentLot, freeSlots, maxBid, minBid, openSlot, passLot, placeBid, player, tick, type AuctionState } from './auction';
+import type { Character } from './characters';
 import { formationsFor, getFormation, type TeamSize } from './formations';
-import { pick, type Rng } from './rng';
+import { mulberry32, pick, shuffle, type Rng } from './rng';
 
 export const BOT_NAMES = ['Bot Pirolla', 'Bot Fresh', 'Bot Discord', 'Bot Barbearia', 'Bot Develop', 'Bot Ônibus', 'Bot VAR'];
 
@@ -54,4 +55,36 @@ export function botDecide(s: AuctionState, botId: string, limit: number, rng: Rn
   if (roll < 0.6) return Math.min(limit, min + 4);
   const jump = Math.round((limit - min) * (0.3 + rng() * 0.3));
   return Math.min(limit, min + jump);
+}
+
+/**
+ * Roda o leilão inteiro na hora, em tempo falso, com todo mundo (inclusive o humano) jogando como bot.
+ * Serve para testar as telas depois do leilão sem esperar os lotes.
+ */
+export function autoAuction(teamSize: TeamSize, people: { id: string; nome: string; bot: boolean; formacao: string }[], pool: Character[], seed: number): AuctionState {
+  const rng = mulberry32(seed ^ 0x7e57);
+  const TICK = 200;
+  let now = 0;
+  let s = createAuction(teamSize, people, pool, seed, now);
+  let limitsLot = -1;
+  let limits: Record<string, number> = {};
+  while (s.status === 'rodando') {
+    now += TICK;
+    s = tick(s, now);
+    if (s.status !== 'rodando') break;
+    if (limitsLot !== s.lotIndex) {
+      limits = Object.fromEntries(s.players.map((p) => [p.id, botValuation(s, p.id, rng)]));
+      limitsLot = s.lotIndex;
+    }
+    for (const p of shuffle(rng, s.players)) {
+      const move = botDecide(s, p.id, limits[p.id], rng, now);
+      if (move === null) continue;
+      const r = move === 'passar' ? passLot(s, p.id, now) : placeBid(s, p.id, move, now);
+      if (r.ok) {
+        s = r.state;
+        break;
+      }
+    }
+  }
+  return s;
 }

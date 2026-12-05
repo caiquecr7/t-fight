@@ -1,0 +1,170 @@
+// Efeitos sonoros sintetizados na hora (Web Audio), no estilo 8 bits do jogo: nenhum arquivo de áudio.
+// O som pode ser desligado no topo da tela; a escolha fica salva no navegador.
+
+import { useSyncExternalStore } from 'react';
+
+export type SoundName =
+  | 'lance' // você deu um lance
+  | 'cobriram' // cobriram seu lance
+  | 'compra' // você arrematou
+  | 'vendido' // outro arrematou
+  | 'apito' // começa a rodada
+  | 'ko' // lutador caiu
+  | 'fim' // acabou uma luta que não é sua
+  | 'vitoria'
+  | 'empate'
+  | 'derrota'
+  | 'final' // chegou a final
+  | 'campeao';
+
+const KEY = 't-fight:som';
+let muted = typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === 'off';
+const listeners = new Set<() => void>();
+
+let ctx: AudioContext | null = null;
+let master: GainNode | null = null;
+
+function audio(): { c: AudioContext; out: GainNode } {
+  if (!ctx) {
+    ctx = new AudioContext();
+    master = ctx.createGain();
+    master.gain.value = 0.22;
+    master.connect(ctx.destination);
+  }
+  if (ctx.state === 'suspended') void ctx.resume();
+  return { c: ctx, out: master! };
+}
+
+// O navegador só libera áudio depois de um clique: aproveita o primeiro.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', () => !muted && audio(), { passive: true });
+}
+
+type Wave = OscillatorType;
+
+function tone(at: number, freq: number, dur: number, opts: { wave?: Wave; vol?: number; slide?: number } = {}) {
+  const { c, out } = audio();
+  const osc = c.createOscillator();
+  const g = c.createGain();
+  osc.type = opts.wave ?? 'square';
+  osc.frequency.setValueAtTime(freq, at);
+  if (opts.slide) osc.frequency.exponentialRampToValueAtTime(opts.slide, at + dur);
+  const vol = opts.vol ?? 0.5;
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(vol, at + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  osc.connect(g).connect(out);
+  osc.start(at);
+  osc.stop(at + dur + 0.02);
+}
+
+function noise(at: number, dur: number, opts: { vol?: number; freq?: number; type?: BiquadFilterType } = {}) {
+  const { c, out } = audio();
+  const len = Math.ceil(c.sampleRate * dur);
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  const filter = c.createBiquadFilter();
+  filter.type = opts.type ?? 'lowpass';
+  filter.frequency.value = opts.freq ?? 1200;
+  const g = c.createGain();
+  g.gain.setValueAtTime(opts.vol ?? 0.5, at);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  src.connect(filter).connect(g).connect(out);
+  src.start(at);
+}
+
+/** Notas em sequência: [frequência, duração]. */
+function melody(at: number, notes: [number, number][], opts: { wave?: Wave; vol?: number } = {}) {
+  let t = at;
+  for (const [f, d] of notes) {
+    if (f > 0) tone(t, f, d * 0.95, opts);
+    t += d;
+  }
+}
+
+const N = { C4: 262, E4: 330, G4: 392, A4: 440, B4: 494, C5: 523, D5: 587, E5: 659, F5: 698, G5: 784, A5: 880, B5: 988, C6: 1047, E6: 1319, G3: 196, Eb4: 311, D4: 294, Bb3: 233 };
+
+export function play(name: SoundName, delaySec = 0) {
+  if (muted) return;
+  let t: number;
+  try {
+    t = audio().c.currentTime + 0.01 + delaySec;
+  } catch {
+    return;
+  }
+  switch (name) {
+    case 'lance':
+      tone(t, N.A5, 0.07, { vol: 0.3 });
+      break;
+    case 'cobriram':
+      melody(t, [[N.E5, 0.08], [N.C5, 0.12]], { vol: 0.3 });
+      break;
+    case 'compra':
+      // Moeda: duas notas rápidas e um brilho.
+      melody(t, [[N.B5, 0.07], [N.E6, 0.22]], { vol: 0.35 });
+      tone(t + 0.07, N.E6 * 2, 0.18, { wave: 'triangle', vol: 0.12 });
+      break;
+    case 'vendido':
+      // Martelo do leiloeiro.
+      noise(t, 0.08, { vol: 0.6, freq: 900 });
+      tone(t, 140, 0.12, { wave: 'triangle', vol: 0.5, slide: 70 });
+      break;
+    case 'apito':
+      for (let i = 0; i < 3; i++) tone(t + i * 0.05, 2100 + (i % 2) * 180, 0.05, { wave: 'sine', vol: 0.18 });
+      tone(t + 0.15, 2200, 0.35, { wave: 'sine', vol: 0.2 });
+      break;
+    case 'ko':
+      noise(t, 0.18, { vol: 0.45, freq: 700 });
+      tone(t, 330, 0.28, { vol: 0.28, slide: 60 });
+      break;
+    case 'fim':
+      tone(t, 2200, 0.18, { wave: 'sine', vol: 0.16 });
+      tone(t + 0.22, 2200, 0.4, { wave: 'sine', vol: 0.16 });
+      break;
+    case 'vitoria':
+      melody(t, [[N.C5, 0.1], [N.E5, 0.1], [N.G5, 0.1], [N.C6, 0.32]], { vol: 0.32 });
+      melody(t, [[N.C4, 0.3], [N.G4, 0.32]], { wave: 'triangle', vol: 0.3 });
+      break;
+    case 'empate':
+      melody(t, [[N.G4, 0.14], [N.G4, 0.24]], { vol: 0.25 });
+      break;
+    case 'derrota':
+      melody(t, [[N.G4, 0.16], [N.Eb4, 0.16], [N.D4, 0.16], [N.Bb3, 0.42]], { wave: 'triangle', vol: 0.4 });
+      break;
+    case 'final':
+      // Gongo dourado: grave com brilho por cima.
+      tone(t, 110, 1.4, { wave: 'sine', vol: 0.5 });
+      tone(t, 220 * 1.5, 1.1, { wave: 'triangle', vol: 0.12 });
+      noise(t, 0.3, { vol: 0.15, freq: 3000, type: 'highpass' });
+      break;
+    case 'campeao':
+      melody(
+        t,
+        [[N.G4, 0.12], [N.C5, 0.12], [N.E5, 0.12], [N.G5, 0.24], [N.E5, 0.12], [N.G5, 0.5]],
+        { vol: 0.32 },
+      );
+      melody(t, [[N.C4, 0.36], [N.G3, 0.36], [N.C4, 0.6]], { wave: 'triangle', vol: 0.32 });
+      noise(t + 0.72, 0.6, { vol: 0.1, freq: 6000, type: 'highpass' });
+      break;
+  }
+}
+
+export function setMuted(m: boolean) {
+  muted = m;
+  localStorage.setItem(KEY, m ? 'off' : 'on');
+  if (!m) play('lance');
+  listeners.forEach((l) => l());
+}
+
+export function useMuted(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => muted,
+  );
+}

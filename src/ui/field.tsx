@@ -3,7 +3,7 @@
 import type { Owned } from '../engine/auction';
 import { CLASSES, type ClassId } from '../engine/classes';
 import type { Character } from '../engine/characters';
-import { compositionText, placeTeam, type Formation, type Slot } from '../engine/formations';
+import { compositionParts, compositionText, placeTeam, type Formation, type Slot } from '../engine/formations';
 import { imageFor } from './images';
 
 function initials(nome: string): string {
@@ -24,6 +24,19 @@ export function Portrait({ char, size }: { char: Character; size: PortraitSize }
           {initials(char.nome)}
         </span>
       )}
+    </span>
+  );
+}
+
+/** Nome da classe com uma dica curta do que ela faz (aparece ao passar o mouse ou focar). */
+export function ClassName({ classe, className, label, focusable = true }: { classe: ClassId; className?: string; label?: string; focusable?: boolean }) {
+  const c = CLASSES[classe];
+  return (
+    <span className={`class-tip ${className ?? ''}`} data-classe={classe} tabIndex={focusable ? 0 : undefined}>
+      {label ?? c.nome}
+      <span className="class-tip__bubble" role="tooltip">
+        <strong>{c.nome}.</strong> {c.resumo}
+      </span>
     </span>
   );
 }
@@ -88,7 +101,7 @@ export function FormationMap({ slots, size, highlight, label }: MapProps) {
                   data-classe={s.slot.classe}
                   data-eligible={highlight === s.slot.classe || undefined}
                 >
-                  <span className="slot__class">{CLASSES[s.slot.classe].nome}</span>
+                  <ClassName classe={s.slot.classe} className="slot__class" />
                   {size === 'full' && <span className="slot__hint">vaga livre</span>}
                 </div>
               ),
@@ -106,10 +119,17 @@ function FilledSlot({ s, size }: { s: MapSlot; size: 'full' | 'mini' }) {
     <div className="slot slot--filled card" data-classe={c.classe} data-out={s.foraDePosicao || undefined}>
       <Portrait char={c} size={size === 'full' ? 'md' : 'xs'} />
       <span className="card__name">{c.nome}</span>
+      {size === 'mini' && (
+        <span className="card__ovr-badge num" title={`OVR ${c.ovr}`} aria-label={`OVR ${c.ovr}`}>
+          {c.ovr}
+        </span>
+      )}
       {size === 'full' && (
         <span className="card__meta">
-          <span>{CLASSES[c.classe].nome}</span>
-          <span className="num">OVR {c.ovr}</span>
+          <ClassName classe={c.classe} className="card__class" />
+          <span className="card__ovr num" title={`OVR ${c.ovr}`} aria-label={`OVR ${c.ovr}`}>
+            {c.ovr}
+          </span>
         </span>
       )}
       {size === 'full' && (s.foraDePosicao || s.reserva) && (
@@ -139,12 +159,51 @@ export function FormationPicker({ formations, value, onChange, blocked, name }: 
             <span className="picker__name">{f.nome}</span>
             <span className="picker__chips">
               {f.slots.map((sl, i) => (
-                <span key={i} className="chip" data-classe={sl.classe} title={`${CLASSES[sl.classe].nome}, ${LINE_NAME[sl.linha].toLowerCase()}`}>
+                <span key={i} className="chip" data-classe={sl.classe} title={`${CLASSES[sl.classe].nome} (${LINE_NAME[sl.linha].toLowerCase()}): ${CLASSES[sl.classe].resumo}`}>
                   {CLASSES[sl.classe].nome.slice(0, 1)}
                 </span>
               ))}
             </span>
-            <span className="picker__comp">{reason ?? compositionText(f)}</span>
+            <span className="picker__comp">
+              {reason ??
+                compositionParts(f).map((p, i) => (
+                  <span key={p.classe}>
+                    {i > 0 && ', '}
+                    <ClassName classe={p.classe} label={p.label} focusable={false} />
+                  </span>
+                ))}
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+interface StripProps {
+  formations: Formation[];
+  value: string;
+  onChange: (id: string) => void;
+  /** Motivo para não poder escolher (ou null). */
+  blocked?: (f: Formation) => string | null;
+}
+
+/** Troca rápida de formação: uma linha de opções compactas, embaixo do mapa. */
+export function FormationStrip({ formations, value, onChange, blocked }: StripProps) {
+  return (
+    <div className="strip" role="radiogroup" aria-label="Trocar formação">
+      {formations.map((f) => {
+        const reason = blocked?.(f) ?? null;
+        const checked = value === f.id;
+        return (
+          <label key={f.id} className="strip__option" data-blocked={reason ? true : undefined} title={reason ?? compositionText(f)}>
+            <input type="radio" name="formacao-rapida" value={f.id} checked={checked} disabled={!!reason} onChange={() => onChange(f.id)} />
+            <span className="strip__name">{f.nome}</span>
+            <span className="strip__dots" aria-hidden="true">
+              {f.slots.map((sl, i) => (
+                <span key={i} className="strip__dot" data-classe={sl.classe} data-linha={sl.linha} />
+              ))}
+            </span>
           </label>
         );
       })}

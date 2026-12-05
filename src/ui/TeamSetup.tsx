@@ -2,6 +2,7 @@ import type { AuctionState } from '../engine/auction';
 import { RULES, type Stance } from '../engine/battle';
 import { formationsFor, getFormation, placeTeam } from '../engine/formations';
 import { ME } from '../game';
+import { Avatar } from './avatar';
 import { FormationMap, FormationPicker, slotsFromChars, slotsFromOwned } from './field';
 
 interface Props {
@@ -93,6 +94,7 @@ export function TeamSetup({ auction, formacao, postura, onChange, started, onCon
               return (
                 <li key={p.id} className="room-list__item">
                   <div className="room-list__head">
+                    <Avatar id={p.id} nome={p.nome} />
                     <span className="room-list__name">{p.nome}</span>
                     <span className="muted">
                       {rf.nome}, OVR médio {avg}

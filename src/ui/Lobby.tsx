@@ -2,12 +2,14 @@ import { useState, type FormEvent } from 'react';
 import { lotCount, type TeamSize } from '../engine/auction';
 import { BOT_NAMES } from '../engine/bots';
 import { POOL } from '../engine/characters';
+import { AVATAR_ICONS, AvatarFace, AvatarPicker, botAvatars, type AvatarValue } from './avatar';
 
 export interface RoomSetup {
   nome: string;
   total: number;
   teamSize: TeamSize;
   lotMs: number;
+  avatar: AvatarValue;
 }
 
 const FAST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('rapido');
@@ -18,10 +20,12 @@ export function Lobby({ onStart }: { onStart: (s: RoomSetup) => void }) {
   const [teamSize, setTeamSize] = useState<TeamSize>(5);
   const [lotSeconds, setLotSeconds] = useState(10);
   const [erro, setErro] = useState('');
+  const [avatar, setAvatar] = useState<AvatarValue>(AVATAR_ICONS[0]);
 
   const lots = lotCount(teamSize, total);
   const minutes = Math.max(1, Math.round((lots * (lotSeconds + 2)) / 60));
   const bots = BOT_NAMES.slice(0, total - 1);
+  const botIcons = botAvatars(bots.length, avatar);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -31,7 +35,7 @@ export function Lobby({ onStart }: { onStart: (s: RoomSetup) => void }) {
       document.getElementById('nome')?.focus();
       return;
     }
-    onStart({ nome: clean, total, teamSize, lotMs: FAST ? 1500 : lotSeconds * 1000 });
+    onStart({ nome: clean, total, teamSize, lotMs: FAST ? 1500 : lotSeconds * 1000, avatar });
   }
 
   return (
@@ -61,6 +65,8 @@ export function Lobby({ onStart }: { onStart: (s: RoomSetup) => void }) {
               {erro || 'Aparece no placar e na tabela.'}
             </p>
           </div>
+
+          <AvatarPicker value={avatar} onChange={setAvatar} nome={nome} />
 
           <div className="field">
             <label htmlFor="total">Participantes</label>
@@ -107,12 +113,18 @@ export function Lobby({ onStart }: { onStart: (s: RoomSetup) => void }) {
         <h2 id="mesa-titulo">Na sala</h2>
         <ol className="roster">
           <li className="roster__row roster__row--me">
-            <span>{nome.trim() || 'Você'}</span>
+            <span className="roster__who">
+              <AvatarFace value={avatar} size="sm" nome={nome.trim() || 'Você'} />
+              {nome.trim() || 'Você'}
+            </span>
             <span className="muted">dono da sala</span>
           </li>
-          {bots.map((b) => (
+          {bots.map((b, i) => (
             <li key={b} className="roster__row">
-              <span>{b}</span>
+              <span className="roster__who">
+                <AvatarFace value={botIcons[i]} size="sm" nome={b} />
+                {b}
+              </span>
               <span className="muted">bot</span>
             </li>
           ))}
