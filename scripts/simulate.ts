@@ -1,7 +1,10 @@
 // Simula milhares de batalhas para checar o equilíbrio.
 // Uso: npm run simulate            (20000 batalhas por cenário)
 //      npm run simulate -- 50000
+//      npm run simulate -- 20000 formacoes   (só formações, com postura equilibrada)
+//      npm run simulate -- 20000 posturas    (só formação x postura)
 
+import { AMPLITUDE_MAX, OVR_RANGE, amplitudes, mostLopsided, outOfMeta, runBalance } from '../src/engine/balance';
 import { defaultLines, simulateBattle, type Stance, type TeamInput } from '../src/engine/battle';
 import { CLASS_IDS, CLASSES, type ClassId } from '../src/engine/classes';
 import type { Character } from '../src/engine/characters';
@@ -105,6 +108,35 @@ function formationTeam(f: Formation, rng: Rng, ovr: () => number): TeamInput {
   return lineupFrom(f.nome, chars, f, 'equilibrada');
 }
 
+/** Formação x postura: cada combinação contra todas as outras (o mesmo cálculo da tela /balance). */
+function formationStanceBalance(size: 3 | 5) {
+  const games = Math.max(200, Math.floor(N / 40));
+  const r = runBalance(size, games);
+  const { variants, win, avg } = r;
+  const n = variants.length;
+
+  console.log(`\nFormação x postura, time de ${size} (OVR ${OVR_RANGE.min} a ${OVR_RANGE.max}; média contra as outras ${n - 1} combinações, ${games} lutas por par)`);
+  const ranking = variants.map((v, i) => ({ label: v.label, wr: avg[i] })).sort((x, y) => y.wr - x.wr);
+  for (const x of ranking) console.log(`  ${pct(x.wr)}  ${x.label}${outOfMeta(x.wr) ? '  <-- fora da meta' : ''}`);
+
+  console.log(`  Amplitude entre as posturas de cada formação:`);
+  for (const a of amplitudes(r)) {
+    const flag = a.spread > AMPLITUDE_MAX ? '  <-- a postura decide' : '';
+    console.log(`    ${a.formation.nome.padEnd(18)} ${(a.spread * 100).toFixed(1).padStart(5)} pontos${flag}`);
+  }
+
+  console.log(`  Matriz: cada linha é a % de vitórias contra cada coluna (média = média da linha)`);
+  const code = (v: (typeof variants)[number]) => `${v.formation.nome.slice(0, 3)}${v.stance[0].toUpperCase()}`;
+  console.log(`  ${''.padEnd(31)}${variants.map((v) => code(v).padStart(6)).join('')}${'média'.padStart(7)}`);
+  variants.forEach((v, i) => {
+    const cells = variants.map((_, j) => (i === j ? '-' : (win[i][j] * 100).toFixed(1)).toString().padStart(6));
+    console.log(`  ${v.label.padEnd(31)}${cells.join('')}${(avg[i] * 100).toFixed(1).padStart(7)}`);
+  });
+
+  console.log(`  Pares mais desequilibrados:`);
+  for (const p of mostLopsided(r)) console.log(`    ${pct(p.wr)}  ${variants[p.i].label}  x  ${variants[p.j].label}`);
+}
+
 function formationBalance(size: 3 | 5) {
   const list = formationsFor(size);
   const rng = mulberry32(size * 77);
@@ -133,6 +165,9 @@ const only = process.argv[3];
 if (only === 'formacoes') {
   formationBalance(3);
   formationBalance(5);
+} else if (only === 'posturas') {
+  formationStanceBalance(3);
+  formationStanceBalance(5);
 } else {
   for (const size of [5, 3]) classBalance(size);
   mono(5);
@@ -140,5 +175,7 @@ if (only === 'formacoes') {
   stances(5);
   formationBalance(3);
   formationBalance(5);
+  formationStanceBalance(3);
+  formationStanceBalance(5);
 }
 void FORMATIONS;

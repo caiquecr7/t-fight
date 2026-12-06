@@ -32,9 +32,9 @@ export const RULES = {
   fatigueStep: 0.35,
   fatigueHeal: 0.5,
   stance: {
-    agressiva: { dealt: 1.2, taken: 1.2 },
+    agressiva: { dealt: 1.1, taken: 1.1 },
     equilibrada: { dealt: 1, taken: 1 },
-    defensiva: { dealt: 0.8, taken: 0.8 },
+    defensiva: { dealt: 0.9, taken: 0.9 },
   } as Record<Stance, { dealt: number; taken: number }>,
 };
 

@@ -1,13 +1,15 @@
-// Rotas do jogo, sem biblioteca: "/" (início), "/s/CÓDIGO" (sala) e "/bots" (treino contra bots).
+// Rotas do jogo, sem biblioteca: "/" (início), "/s/CÓDIGO" (sala), "/bots" (treino contra bots)
+// e "/balance" (painel de equilíbrio entre formações e posturas).
 
 import { useEffect, useState } from 'react';
 import { normalizeCode } from '../shared/protocol';
 
-export type Route = { name: 'inicio' } | { name: 'sala'; code: string } | { name: 'bots' } | { name: 'sala-invalida'; text: string };
+export type Route = { name: 'inicio' } | { name: 'sala'; code: string } | { name: 'bots' } | { name: 'balance' } | { name: 'sala-invalida'; text: string };
 
 export function parseRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'inicio' };
   if (path.replace(/\/$/, '') === '/bots') return { name: 'bots' };
+  if (path.replace(/\/$/, '') === '/balance') return { name: 'balance' };
   const m = path.match(/^\/s\/([^/]+)\/?$/);
   if (m) {
     const code = normalizeCode(decodeURIComponent(m[1]));

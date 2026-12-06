@@ -70,7 +70,7 @@ Time de 3:
 | Lâminas | 2 Guerreiros | 1 Mago |
 | Duelo | 2 Guerreiros | 1 Curandeiro |
 | Faísca | 1 Guerreiro | 2 Magos |
-| Emboscada | 1 Tanque | 1 Assassino, 1 Curandeiro |
+| Emboscada | 1 Tanque | 2 Assassinos |
 
 Time de 5:
 

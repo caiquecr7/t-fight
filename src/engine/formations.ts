@@ -29,7 +29,7 @@ export const FORMATIONS: Formation[] = [
   { id: 'laminas', nome: 'Lâminas', size: 3, slots: [F('guerreiro'), F('guerreiro'), T('mago')] },
   { id: 'duelo', nome: 'Duelo', size: 3, slots: [F('guerreiro'), F('guerreiro'), T('curandeiro')] },
   { id: 'faisca', nome: 'Faísca', size: 3, slots: [F('guerreiro'), T('mago'), T('mago')] },
-  { id: 'emboscada', nome: 'Emboscada', size: 3, slots: [F('tanque'), T('assassino'), T('curandeiro')] },
+  { id: 'emboscada', nome: 'Emboscada', size: 3, slots: [F('tanque'), T('assassino'), T('assassino')] },
   // Time de 5
   { id: 'ferro', nome: 'Muralha de ferro', size: 5, slots: [F('tanque'), F('tanque'), F('tanque'), F('guerreiro'), F('guerreiro')] },
   { id: 'vanguarda', nome: 'Vanguarda', size: 5, slots: [F('tanque'), F('tanque'), F('guerreiro'), F('guerreiro'), T('assassino')] },

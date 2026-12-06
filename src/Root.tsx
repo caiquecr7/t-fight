@@ -2,6 +2,7 @@
 
 import { App } from './App';
 import { useRoute } from './online/route';
+import { BalancePage } from './ui/BalancePage';
 import { Home } from './ui/online/Home';
 import { RoomPage } from './ui/online/RoomPage';
 
@@ -10,6 +11,8 @@ export function Root() {
   switch (route.name) {
     case 'bots':
       return <App />;
+    case 'balance':
+      return <BalancePage />;
     case 'sala':
       return <RoomPage key={route.code} code={route.code} />;
     case 'sala-invalida':
