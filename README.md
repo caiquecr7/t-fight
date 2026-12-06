@@ -24,16 +24,21 @@ Abra http://localhost:5173, crie uma sala e mande o link. Para treinar sozinho c
 - Equilíbrio das batalhas: `npm run simulate`
 - Leilão com bots: `npm run simulate:auction`
 
-## Hospedar com Docker (VPS)
+## Hospedar com Docker / Coolify
 
-O mesmo jogo roda fora da Cloudflare: `server/node.ts` faz o papel do Worker + Durable Object (API, WebSocket, relógio das salas) e serve o `dist`. As salas em andamento ficam em `/data` (volume).
+O mesmo jogo roda fora da Cloudflare: `server/node.ts` faz o papel do Worker + Durable Object (API, WebSocket, relógio das salas) e serve o `dist`. As salas em andamento ficam em `/data` (JSON).
+
+**Coolify** (a partir do repositório Git):
+
+1. New Resource → o repositório → Build Pack **Dockerfile** (ou **Docker Compose**, usando o `docker-compose.yml`).
+2. Em Dockerfile: **Ports Exposes = 3000** e o domínio em *Domains* (https; o Coolify emite o certificado e repassa o WebSocket).
+3. **Persistent Storage:** um *Volume* (não bind mount) com destino `/data`, para as salas sobreviverem a redeploys. Em Compose o volume já está declarado.
+4. Opcional: variável `MAX_SALAS` (500). O healthcheck (`/healthz`) já vem no Dockerfile.
+
+**Local:**
 
 ```powershell
-docker compose up -d --build   # sobe em http://localhost:3000
-docker compose logs -f
+docker compose -f docker-compose.yml -f docker-compose.local.yml up --build   # http://localhost:3000
 ```
 
-- **Hostinger:** precisa de uma **VPS** (hospedagem compartilhada não roda Docker nem Node com WebSocket). No Docker Manager da VPS, ou por SSH, clone o repositório e rode o comando acima.
-- **HTTPS:** o `docker-compose.yml` traz um serviço Caddy comentado; com um domínio apontando para a VPS ele emite o certificado sozinho.
-- **Variáveis:** `PORT` (porta publicada, 3000), `MAX_SALAS` (500). Dentro do container: `DATA_DIR`, `STATIC_DIR`.
-- **Sem Docker:** `npm run build && npm run build:server && npm start`.
+Sem Docker: `npm run build && npm run build:server && npm start`.

@@ -327,7 +327,13 @@ function novaSala(room: Room) {
 /** Lê as salas salvas. Quem estava conectado antes de o servidor parar volta como desconectado. */
 async function carregarSalas() {
   const dir = path.join(DATA_DIR, 'salas');
-  await mkdir(dir, { recursive: true });
+  try {
+    await mkdir(dir, { recursive: true });
+  } catch (e) {
+    // Ex.: volume montado como root. O jogo funciona, mas as salas se perdem se o servidor reiniciar.
+    log(`ATENÇÃO: sem permissão para gravar em ${DATA_DIR}; as salas ficam só na memória.`, e);
+    return;
+  }
   const now = Date.now();
   let carregadas = 0;
   for (const nome of await readdir(dir)) {

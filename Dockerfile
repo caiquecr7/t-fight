@@ -23,9 +23,9 @@ WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-server ./dist-server
 
-# As salas em andamento ficam em /data (JSON): monte um volume aqui para sobreviver a reinícios.
+# As salas em andamento ficam em /data (JSON): monte um volume aqui (no Coolify: Persistent Storage)
+# para sobreviver a reinícios e redeploys. Sem VOLUME de propósito: o volume é definido por quem hospeda.
 RUN mkdir -p /data && chown node:node /data
-VOLUME /data
 USER node
 
 EXPOSE 3000

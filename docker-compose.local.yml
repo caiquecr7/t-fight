@@ -1,0 +1,5 @@
+# Só para testar na sua máquina: publica a porta 3000 (use junto com docker-compose.yml).
+services:
+  t-fight:
+    ports:
+      - "${PORT:-3000}:3000"
