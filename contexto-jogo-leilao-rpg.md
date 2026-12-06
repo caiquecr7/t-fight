@@ -188,90 +188,111 @@ Antes, o favorito quase nunca perdia: um time de Comuns ganhava de um de Lendár
 - O que mudou em relação à proposta: PV de Vida x 10 para x 15, Defesa x 1,5 na fórmula, Explosão dividida entre os alvos (140%), Furtivo 85% do dano, Guarda 40%, Cura Ataque x 6, Defensiva recebe -20% (era -25%), fadiga a partir da rodada 8
 
 ## Lista de personagens
-77 de ~100. Já basta para a maior sala (8 jogadores, time de 5 = 64 lotes).
-Classe, OVR e piada da habilidade a definir. Enquanto estiverem em branco, o protótipo sorteia classe e OVR com semente fixa.
+98 de ~100. Já basta para a maior sala (8 jogadores, time de 5 = 64 lotes).
+Classe e nível definidos na planilha "Jogadores RPG"; o OVR de cada um foi sorteado dentro da faixa do nível (Tiriça 60–69, Comum 70–79, Raro 80–87, Lendário 88–95) e está fixo em OVERRIDES (src/engine/characters.ts). Piada da habilidade a definir.
 
 Imagens: coloque o arquivo em src/assets/personagens/ com o Id da tabela no nome (ex.: juan-sem-acucar.png). Formatos png, jpg, webp, gif ou avif; quadradas ficam melhor. `npm run imagens` lista quem ainda está sem imagem.
 
 | # | Nome | Id (nome da imagem) | Classe | OVR |
 |---|---|---|---|---|
-| 1 | Badcalloto | badcalloto | | |
-| 2 | Juan sem açúcar | juan-sem-acucar | | |
-| 3 | Destruidor de Carolinas | destruidor-de-carolinas | | |
-| 4 | Judeu Ditador | judeu-ditador | | |
-| 5 | Moto | moto | | |
-| 6 | Levanto | levanto | | |
-| 7 | Caio | caio | | |
-| 8 | Henrique | henrique | | |
-| 9 | Wendel | wendel | | |
-| 10 | Juan | juan | | |
-| 11 | Lucas | lucas | | |
-| 12 | Caique | caique | | |
-| 13 | Germano | germano | | |
-| 14 | Adilson | adilson | | |
-| 15 | Adilson Z | adilson-z | | |
-| 16 | João | joao | | |
-| 17 | João Corintiano | joao-corintiano | | |
-| 18 | João Red Dead | joao-red-dead | | |
-| 19 | Batman | batman | | |
-| 20 | Edu | edu | | |
-| 21 | Fabio | fabio | | |
-| 22 | Caique Roacutan | caique-roacutan | | |
-| 23 | Destruidor de Develop | destruidor-de-develop | | |
-| 24 | Caio Neymarzete | caio-neymarzete | | |
-| 25 | Caique Palmeirense | caique-palmeirense | | |
-| 26 | Germano Tarado | germano-tarado | | |
-| 27 | Lucas Racista | lucas-racista | | |
-| 28 | Malavazi | malavazi | | |
-| 29 | Malavazi mutado discord | malavazi-mutado-discord | | |
-| 30 | Dark Fabio | dark-fabio | | |
-| 31 | Adilson Mestre Pokemon | adilson-mestre-pokemon | | |
-| 32 | Juan Tiriça | juan-tirica | | |
-| 33 | Queijadinha do Pirolla | queijadinha-do-pirolla | | |
-| 34 | Ai que susto | ai-que-susto | | |
-| 35 | Engenheira | engenheira | | |
-| 36 | Magro Front ou Back? | magro-front-ou-back | | |
-| 37 | Henrique Rebaixado | henrique-rebaixado | | |
-| 38 | Magro Costela Quebrada | magro-costela-quebrada | | |
-| 39 | Fabio Debaixo do Ônibus | fabio-debaixo-do-onibus | | |
-| 40 | IBM | ibm | | |
-| 41 | Negão | negao | | |
-| 42 | Dark Adilson | dark-adilson | | |
-| 43 | Adilson Tomando Cerveja | adilson-tomando-cerveja | | |
-| 44 | Guerreiro VR | guerreiro-vr | | |
-| 45 | Joao Obeso | joao-obeso | | |
-| 46 | Adilson Na Globo | adilson-na-globo | | |
-| 47 | Apple João | apple-joao | | |
-| 48 | Teams Barbearia | teams-barbearia | | |
-| 49 | Dal Bello Gorosei | dal-bello-gorosei | | |
-| 50 | Japonês do pau grande | japones-do-pau-grande | | |
-| 51 | PH Legendários | ph-legendarios | | |
-| 52 | Fresh Woman 3 | fresh-woman-3 | | |
-| 53 | Yuiti no Fresh Woman | yuiti-no-fresh-woman | | |
-| 54 | Germana Gostosa | germana-gostosa | | |
-| 55 | VAR pinto | var-pinto | | |
-| 56 | Enfermeira Joyce | enfermeira-joyce | | |
-| 57 | Caio Traficante | caio-traficante | | |
-| 58 | Jojo João | jojo-joao | | |
-| 59 | GerQuico | gerquico | | |
-| 60 | Germagro | germagro | | |
-| 61 | Caique Cracudo | caique-cracudo | | |
-| 62 | Fabio Banguela | fabio-banguela | | |
-| 63 | Lucas Obeso | lucas-obeso | | |
-| 64 | Juan ??? | juan-2 | | |
-| 65 | Fabio Moisés | fabio-moises | | |
-| 66 | Lucas morto | lucas-morto | | |
-| 67 | Eu comi sua mãe | eu-comi-sua-mae | | |
-| 68 | Germano Cafetão | germano-cafetao | | |
-| 69 | Germano Orebas | germano-orebas | | |
-| 70 | Fabio Sleep | fabio-sleep | | |
-| 71 | Edu banguela | edu-banguela | | |
-| 72 | Ventilador de Mesa do Edu | ventilador-de-mesa-do-edu | | |
-| 73 | Fapeixe | fapeixe | | |
-| 74 | Carlos HAHAHA | carlos-hahaha | | |
-| 75 | Caique Curintia | caique-curintia | | |
-| 76 | Juan Petista | juan-petista | | |
-| 77 | Pedrão Absolute Cinema | pedrao-absolute-cinema | | |
+| 1 | Badcalloto | badcalloto | Tanque | 91 |
+| 2 | Juan sem açúcar | juan-sem-acucar | Guerreiro | 64 |
+| 3 | Destruidor de Carolinas | destruidor-de-carolinas | Assassino | 86 |
+| 4 | Judeu Ditador | judeu-ditador | Mago | 81 |
+| 5 | Moto | moto | Tanque | 89 |
+| 6 | Levanto | levanto | Curandeiro | 81 |
+| 7 | Caio | caio | Curandeiro | 75 |
+| 8 | Henrique | henrique | Mago | 76 |
+| 9 | Wendel | wendel | Guerreiro | 72 |
+| 10 | Juan | juan | Assassino | 78 |
+| 11 | Lucas | lucas | Tanque | 79 |
+| 12 | Caique | caique | Assassino | 78 |
+| 13 | Germano | germano | Mago | 78 |
+| 14 | Adilson | adilson | Guerreiro | 73 |
+| 15 | Adilson Z | adilson-z | Tanque | 88 |
+| 16 | João | joao | Curandeiro | 71 |
+| 17 | João Corintiano | joao-corintiano | Curandeiro | 84 |
+| 18 | João Red Dead | joao-red-dead | Curandeiro | 76 |
+| 19 | Batman | batman | Assassino | 74 |
+| 20 | Edu | edu | Mago | 78 |
+| 21 | Fabio | fabio | Tanque | 79 |
+| 22 | Caique Roacutan | caique-roacutan | Guerreiro | 82 |
+| 23 | Destruidor de Develop | destruidor-de-develop | Guerreiro | 86 |
+| 24 | Caio Neymarzete | caio-neymarzete | Tanque | 84 |
+| 25 | Caique Palmeirense | caique-palmeirense | Curandeiro | 62 |
+| 26 | Germano Tarado | germano-tarado | Assassino | 80 |
+| 27 | Lucas Racista | lucas-racista | Tanque | 81 |
+| 28 | Malavazi | malavazi | Mago | 75 |
+| 29 | Malavazi mutado discord | malavazi-mutado-discord | Mago | 69 |
+| 30 | Dark Fabio | dark-fabio | Assassino | 95 |
+| 31 | Adilson Mestre Pokemon | adilson-mestre-pokemon | Guerreiro | 71 |
+| 32 | Juan Tiriça | juan-tirica | Guerreiro | 87 |
+| 33 | Queijadinha do Pirolla | queijadinha-do-pirolla | Assassino | 83 |
+| 34 | Ai que susto | ai-que-susto | Guerreiro | 63 |
+| 35 | Engenheira | engenheira | Curandeiro | 72 |
+| 36 | Magro Front ou Back? | magro-front-ou-back | Guerreiro | 81 |
+| 37 | Henrique Rebaixado | henrique-rebaixado | Mago | 80 |
+| 38 | Magro Costela Quebrada | magro-costela-quebrada | Guerreiro | 64 |
+| 39 | Fabio Debaixo do Ônibus | fabio-debaixo-do-onibus | Tanque | 68 |
+| 40 | IBM | ibm | Assassino | 69 |
+| 41 | Negão | negao | Curandeiro | 81 |
+| 42 | Dark Adilson | dark-adilson | Curandeiro | 85 |
+| 43 | Adilson Tomando Cerveja | adilson-tomando-cerveja | Mago | 87 |
+| 44 | Guerreiro VR | guerreiro-vr | Guerreiro | 82 |
+| 45 | Joao Obeso | joao-obeso | Curandeiro | 66 |
+| 46 | Adilson Na Globo | adilson-na-globo | Tanque | 85 |
+| 47 | Apple João | apple-joao | Mago | 80 |
+| 48 | Teams Barbearia | teams-barbearia | Mago | 78 |
+| 49 | Dal Bello Gorosei | dal-bello-gorosei | Mago | 71 |
+| 50 | Japonês do pau grande | japones-do-pau-grande | Assassino | 82 |
+| 51 | PH Legendários | ph-legendarios | Curandeiro | 69 |
+| 52 | Fresh Woman 3 | fresh-woman-3 | Assassino | 77 |
+| 53 | Yuiti no Fresh Woman | yuiti-no-fresh-woman | Tanque | 83 |
+| 54 | Germana Gostosa | germana-gostosa | Mago | 73 |
+| 55 | VAR pinto | var-pinto | Assassino | 88 |
+| 56 | Enfermeira Joyce | enfermeira-joyce | Curandeiro | 84 |
+| 57 | Caio Traficante | caio-traficante | Curandeiro | 82 |
+| 58 | Jojo João | jojo-joao | Curandeiro | 71 |
+| 59 | GerQuico | gerquico | Assassino | 73 |
+| 60 | Germagro | germagro | Tanque | 60 |
+| 61 | Caique Cracudo | caique-cracudo | Mago | 63 |
+| 62 | Fabio Banguela | fabio-banguela | Tanque | 66 |
+| 63 | Lucas Obeso | lucas-obeso | Tanque | 69 |
+| 64 | Juan ??? | juan-2 | Assassino | 75 |
+| 65 | Fabio Moisés | fabio-moises | Tanque | 80 |
+| 66 | Lucas morto | lucas-morto | Tanque | 68 |
+| 67 | Eu comi sua mãe | eu-comi-sua-mae | Mago | 82 |
+| 68 | Germano Cafetão | germano-cafetao | Assassino | 69 |
+| 69 | Germano Orebas | germano-orebas | Assassino | 78 |
+| 70 | Fabio Sleep | fabio-sleep | Tanque | 64 |
+| 71 | Edu banguela | edu-banguela | Mago | 68 |
+| 72 | Ventilador de Mesa do Edu | ventilador-de-mesa-do-edu | Curandeiro | 71 |
+| 73 | Fapeixe | fapeixe | Guerreiro | 81 |
+| 74 | Carlos HAHAHA | carlos-hahaha | Guerreiro | 78 |
+| 75 | Caique Curintia | caique-curintia | Guerreiro | 80 |
+| 76 | Juan Petista | juan-petista | Guerreiro | 71 |
+| 77 | Pedrão Absolute Cinema | pedrao-absolute-cinema | Guerreiro | 72 |
+| 78 | Fabio Hospitalizado | fabio-hospitalizado | Tanque | 71 |
+| 79 | Monitor em Chinês com Tela Verde | monitor-em-chines-com-tela-verde | Tanque | 63 |
+| 80 | PETER Parker | peter-parker | Assassino | 64 |
+| 81 | Inha da Galera | inha-da-galera | Curandeiro | 64 |
+| 82 | Coldeneimes | coldeneimes | Mago | 82 |
+| 83 | Julio | julio | Guerreiro | 76 |
+| 84 | Peak | peak | Curandeiro | 88 |
+| 85 | Carolina Doce de Leite | carolina-doce-de-leite | Assassino | 80 |
+| 86 | Corinthians | corinthians | Guerreiro | 93 |
+| 87 | Markin | markin | Guerreiro | 67 |
+| 88 | Zelda | zelda | Mago | 68 |
+| 89 | GTA 6 | gta-6 | Mago | 91 |
+| 90 | Germano Superchoque | germano-superchoque | Mago | 84 |
+| 91 | Henrique Motoca | henrique-motoca | Assassino | 80 |
+| 92 | Henrique Pescas | henrique-pescas | Assassino | 76 |
+| 93 | Henrique Roger | henrique-roger | Tanque | 79 |
+| 94 | Caio Filé de Frango | caio-file-de-frango | Curandeiro | 80 |
+| 95 | Adilson Toninho | adilson-toninho | Tanque | 74 |
+| 96 | Germano Kid | germano-kid | Assassino | 73 |
+| 97 | Caio Sono | caio-sono | Mago | 74 |
+| 98 | Milla | milla | Assassino | 74 |
 
 ## Campeonato
 - Todos contra todos (8 jogadores = 28 partidas, 7 por jogador)
@@ -309,10 +330,10 @@ Usada só como referência de mecânica. Usar código, nome e arte próprios.
 - WebSocket com HTTP de reserva, estado versionado
 
 ## Em aberto
-- Faltam ~28 nomes para chegar a 100
-- Classe e OVR de cada personagem (até lá, sorteio com semente fixa)
+- Faltam ~2 nomes para chegar a 100
+- Rever o OVR de cada personagem (hoje sorteado dentro da faixa do nível; ajustar à mão em OVERRIDES e na planilha)
 - OVR decide muito (5 pontos de média = ~75% a 80% de vitória). Erro e crítico já deram zebra; falta decidir se reduz o peso do OVR (afeta o preço no leilão)
-- Imagens dos personagens (nenhuma ainda)
+- Imagens dos personagens: 55 de 98 (`npm run imagens` lista quem falta)
 - Mais formações? Hoje são 5 por tamanho de time; toda nova precisa passar pela simulação
 
 ## Próximos passos

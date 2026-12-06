@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cabeNaEscalacao, canStillBid, chooseSwap, createAuction, currentLot, type AuctionState, finish, freeSlots, lotCount, lotInfo, maxBid, type Owned, passLot, placeBid, placeReserve, reservaDe, setFormation, tick } from './auction';
 import { fitsStrictly, formationsFor, getFormation } from './formations';
 import { createBattle, defaultLines, simulateBattle, type TeamInput } from './battle';
-import { POOL, type Character } from './characters';
+import { OVERRIDES, POOL, type Character } from './characters';
 import { roundRobin, standings, type MatchRecord } from './championship';
 import { tierOf } from './classes';
 
@@ -34,10 +34,18 @@ function posiciona(s0: AuctionState, id: string): AuctionState {
 }
 
 describe('pool', () => {
-  it('tem todos os nomes, ids únicos e nenhum Tiriça', () => {
-    expect(POOL.length).toBe(77);
+  it('tem todos os nomes, ids únicos e OVR de 60 a 95 definido à mão', () => {
+    expect(POOL.length).toBe(98);
     expect(new Set(POOL.map((c) => c.id)).size).toBe(POOL.length);
-    expect(POOL.every((c) => tierOf(c.ovr) !== 'tirica' && c.ovr <= 95)).toBe(true);
+    expect(POOL.every((c) => c.ovr >= 60 && c.ovr <= 95)).toBe(true);
+    expect(POOL.every((c) => OVERRIDES[c.nome]?.classe === c.classe && OVERRIDES[c.nome]?.ovr === c.ovr)).toBe(true);
+  });
+
+  it('mantém os ids que já tinham foto, mesmo com nomes repetidos', () => {
+    const id = (nome: string) => POOL.find((c) => c.nome === nome)?.id;
+    expect(id('Juan')).toBe('juan');
+    expect(id('Juan ???')).toBe('juan-2');
+    expect(id('GTA 6')).toBe('gta-6');
   });
 });
 
@@ -277,7 +285,7 @@ describe('leilão', () => {
   });
 
   it('no leilão normal time completo não dá lance; no Chorinho dá, trocando o pior da classe', () => {
-    let s = createAuction(3, [{ ...people[0], formacao: 'muralha' }, { ...people[1], formacao: 'muralha' }], POOL, 21, 0);
+    let s = createAuction(3, [{ ...people[0], formacao: 'muralha' }, { ...people[1], formacao: 'muralha' }], POOL, 23, 0);
     let completoNoNormal = false;
     while (s.fase === 'leilao') {
       const eu = s.players[0];
