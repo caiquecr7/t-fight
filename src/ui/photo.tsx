@@ -1,5 +1,5 @@
 // Foto do personagem dentro de uma moldura: aparece inteira (sem cortar), sobre a própria foto desfocada,
-// e o botão de lupa abre a foto em tela cheia. O visualizador é um só, montado uma vez no main.tsx.
+// e dois cliques na foto (ou Enter, com o teclado) abrem em tela cheia. O visualizador é um só, montado uma vez no main.tsx.
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
@@ -23,14 +23,30 @@ export function Photo({ src, nome, zoom = true, priority = false }: { src: strin
   return (
     <>
       <img className="photo-bg" src={src} alt="" aria-hidden="true" {...load} />
-      <img className="photo-main" src={src} alt="" width="240" height="240" {...load} />
-      {zoom && (
-        <button type="button" className="photo-zoom" aria-label={`Ver a foto de ${nome} em tela cheia`} onClick={() => show({ src, nome })}>
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" aria-hidden="true">
-            <circle cx="10" cy="10" r="6" />
-            <path d="M15 15l6 6M10 7.5v5M7.5 10h5" />
-          </svg>
-        </button>
+      {zoom ? (
+        <img
+          className="photo-main"
+          data-zoom
+          src={src}
+          alt=""
+          width="240"
+          height="240"
+          draggable={false}
+          role="button"
+          tabIndex={0}
+          aria-label={`Ver a foto de ${nome} em tela cheia`}
+          title="Dois cliques para ampliar"
+          onDoubleClick={() => show({ src, nome })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              show({ src, nome });
+            }
+          }}
+          {...load}
+        />
+      ) : (
+        <img className="photo-main" src={src} alt="" width="240" height="240" {...load} />
       )}
     </>
   );

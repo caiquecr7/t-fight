@@ -43,7 +43,7 @@ export function ListPlayersPage() {
       <main className="screen listplayers">
         <h1 className="display">Jogadores</h1>
         <p className="lead">
-          As {POOL.length} cartas do leilão, da maior para a menor OVR. Passe o mouse para inclinar; a lupa na foto abre em tela cheia.
+          As {POOL.length} cartas do leilão, da maior para a menor OVR. Passe o mouse para inclinar; dois cliques na foto abrem em tela cheia.
         </p>
 
         <ul className="listplayers__summary" aria-label="Resumo">

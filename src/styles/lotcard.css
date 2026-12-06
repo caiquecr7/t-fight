@@ -50,7 +50,6 @@
   font-family: var(--font-display); font-size: 7rem; color: var(--color-ink);
   background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--cls) 24%, var(--color-paper-3)) 0 8px, color-mix(in oklab, var(--cls) 14%, var(--color-paper-3)) 8px 16px); }
 .lotcard__art .photo-main { object-position: 50% 14%; }
-.lotcard__art .photo-zoom { top: 46px; right: 14px; }
 .lotcard__art::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(to bottom, rgb(0 0 0 / 0.55) 0, transparent 14%, transparent 56%, color-mix(in oklab, var(--color-paper) 78%, transparent) 76%, var(--color-paper) 94%); }
 .lotcard__in > :not(.lotcard__art) { position: relative; z-index: 1; }

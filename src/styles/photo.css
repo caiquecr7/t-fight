@@ -1,17 +1,13 @@
 /* Foto dentro da moldura das cartas: inteira por cima, a mesma foto desfocada embaixo (sem faixa vazia).
-   O botão de lupa aparece ao passar o mouse (sempre visível em tela de toque) e abre a foto em tela cheia. */
+   Dois cliques na foto (ou Enter, com o teclado) abrem em tela cheia. */
 
 .fcard__art, .lotcard__art, .portrait { position: relative; }
 .photo-bg { position: absolute; inset: -12px; width: calc(100% + 24px); height: calc(100% + 24px); max-width: none; object-fit: cover; filter: blur(9px) brightness(0.55); pointer-events: none; }
 /* absoluta: com height:100% numa grade de linha automática a foto crescia além da moldura e era cortada */
 .photo-main { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 
-.photo-zoom { position: absolute; top: 4px; right: 4px; z-index: 2; display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
-  border: var(--rule-bar) solid var(--color-ink); border-radius: var(--radius-card); background: oklch(14% 0.04 312 / 0.85); color: var(--color-ink);
-  cursor: zoom-in; opacity: 0; transition: opacity var(--dur-micro) var(--ease-out); }
-.fcard__art:hover .photo-zoom, .lotcard__art:hover .photo-zoom, .photo-zoom:focus-visible { opacity: 1; }
-.photo-zoom:hover { background: var(--color-accent-2); color: var(--color-accent-ink); border-color: var(--color-accent-2); }
-@media (hover: none) { .photo-zoom { opacity: 0.9; } }
+.photo-main[data-zoom] { cursor: zoom-in; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.photo-main[data-zoom]:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
 
 /* Tela cheia */
 .photo-viewer { box-sizing: border-box; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: var(--space-lg); border: 0;
