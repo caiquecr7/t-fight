@@ -5,6 +5,7 @@ import { lotCount, type TeamSize } from '../../engine/auction';
 import { BOT_NAMES } from '../../engine/bots';
 import { inviteMessage, inviteUrl, LIMITES, type Command, type CommandResult, type MemberView, type RoomView } from '../../shared/protocol';
 import { Avatar, AvatarFace, botAvatars } from '../avatar';
+import { copyText } from '../clipboard';
 import { SPEEDS } from '../BattleView';
 
 interface Props {
@@ -213,12 +214,7 @@ function Invite({ code, hostName }: { code: string; hostName: string }) {
   const canShare = typeof navigator.share === 'function';
 
   async function copy(value: string, what: 'link' | 'codigo') {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(what);
-    } catch {
-      setCopied('erro');
-    }
+    setCopied((await copyText(value)) ? what : 'erro');
     setTimeout(() => setCopied(''), 2500);
   }
 
