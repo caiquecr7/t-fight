@@ -30,6 +30,7 @@ export const NAMES: string[] = [
   'Germano Superchoque', 'Henrique Motoca', 'Henrique Pescas', 'Henrique Roger', 'Caio Filé de Frango', 'Adilson Toninho', 'Germano Kid', 'Caio Sono', 'Milla',
   'Adilson Xande', 'Vibrador de Açúcar do Juan',
   'Caio Luigi', 'Murilo Halloween',
+  'Linkedisney',
 ];
 
 /** Classe e OVR definidos à mão (mesmos valores da planilha "Jogadores RPG"). */
@@ -136,6 +137,7 @@ export const OVERRIDES: Record<string, Partial<Pick<Character, 'classe' | 'ovr'>
   'Vibrador de Açúcar do Juan': { classe: 'curandeiro', ovr: 65 },
   'Caio Luigi': { classe: 'curandeiro', ovr: 67 },
   'Murilo Halloween': { classe: 'assassino', ovr: 82 },
+  'Linkedisney': { classe: 'tanque', ovr: 61 },
 };
 
 const POOL_SEED = hashSeed('t-fight-pool-v1');
