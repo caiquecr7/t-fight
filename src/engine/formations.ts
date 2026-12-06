@@ -91,7 +91,31 @@ export function placeTeam(chars: Character[], f: Formation): Placement[] {
   return placed;
 }
 
-export const fitsStrictly = (chars: Character[], f: Formation) => placeTeam(chars, f).every((p) => !p.foraDePosicao);
+function contagem(classes: ClassId[]): Map<ClassId, number> {
+  const m = new Map<ClassId, number>();
+  for (const c of classes) m.set(c, (m.get(c) ?? 0) + 1);
+  return m;
+}
+
+/** Cabe todo mundo na vaga da própria classe? Basta contar: cada classe precisa de vagas suficientes. */
+export function fitsClasses(classes: ClassId[], f: Formation): boolean {
+  const vagas = contagem(f.slots.map((sl) => sl.classe));
+  return [...contagem(classes)].every(([c, n]) => n <= (vagas.get(c) ?? 0));
+}
+
+export const fitsStrictly = (chars: Character[], f: Formation) => fitsClasses(chars.map((c) => c.classe), f);
+
+/** Primeiro personagem sem vaga da própria classe nesta formação (ou undefined se todos cabem). */
+export function semVaga(chars: Character[], f: Formation): Character | undefined {
+  const vagas = contagem(f.slots.map((sl) => sl.classe));
+  const usadas = new Map<ClassId, number>();
+  for (const c of chars) {
+    const n = (usadas.get(c.classe) ?? 0) + 1;
+    usadas.set(c.classe, n);
+    if (n > (vagas.get(c.classe) ?? 0)) return c;
+  }
+  return undefined;
+}
 
 /** Monta o time da batalha a partir da formação. Fora de posição luta com 90% do OVR. */
 export function lineupFrom(nome: string, chars: Character[], f: Formation, postura: Stance): TeamInput {

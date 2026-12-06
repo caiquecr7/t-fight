@@ -13,16 +13,20 @@ import {
   maxBid,
   minBid,
   replacedBy,
-  targetSlot,
+  cabeNaEscalacao,
   passLot,
   placeBid,
+  placeReserve,
+  reservaDe,
   setFormation,
   tick,
   type ActionResult,
+  type AuctionPlayer,
   type AuctionState,
+  type Owned,
 } from '../engine/auction';
 import { botDecide, botValuation } from '../engine/bots';
-import { CLASSES, tierOf, TIER_NAME } from '../engine/classes';
+import { CLASSES, tierOf, TIER_NAME, type ClassId } from '../engine/classes';
 import { POOL } from '../engine/characters';
 import { fitsStrictly, formationsFor, getFormation } from '../engine/formations';
 import { hashSeed, mulberry32, shuffle } from '../engine/rng';
@@ -59,6 +63,8 @@ export interface AuctionActions {
   bid: (valor: number) => Promise<string | null>;
   pass: () => Promise<string | null>;
   pickOut: (slot: number) => Promise<string | null>;
+  /** Põe o lutador ganho (reserva) na vaga escolhida da formação atual. */
+  placeSlot: (slot: number) => Promise<string | null>;
   changeFormation: (id: string) => Promise<string | null>;
 }
 
@@ -127,6 +133,7 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
     bid: (valor) => apply(placeBid(ref.current, ME, valor, Date.now())),
     pass: () => apply(passLot(ref.current, ME, Date.now())),
     pickOut: (slot) => apply(chooseSwap(ref.current, ME, slot, Date.now())),
+    placeSlot: (slot) => apply(placeReserve(ref.current, ME, slot)),
     changeFormation: (id) => apply(setFormation(ref.current, ME, id)),
   };
 
@@ -161,7 +168,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
       if (!meId || v.playerId !== meId) continue;
       play('compra');
       if (v.substituiu) push('Trocou!', `${v.char.nome} entrou no lugar de ${v.substituiu.nome} por ${money(v.valor)}.`);
-      else push('Arrematou!', `${v.char.nome} entrou no seu time por ${money(v.valor)}.`);
+      else push('Arrematou!', `${v.char.nome} é seu por ${money(v.valor)}. Escolha a vaga dele no mapa.`);
       if (tierOf(v.char.ovr) === 'lendario') push('Lendário no time', `${v.char.nome} tem OVR ${v.char.ovr}.`);
       if (v.valor <= 5 && v.char.ovr >= 80) push('Pechincha', `OVR ${v.char.ovr} por ${money(v.valor)}.`);
       if (v.lanceRestante !== null && v.lanceRestante < 1500) push('No último segundo', 'Lance dado com o relógio quase zerado.');
@@ -208,7 +215,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
 
   if (state.status === 'encerrado') return <AuctionOver state={state} onContinue={onContinue} />;
   const lot = currentLot(state);
-  if (!lot) return null;
+  if (!lot) return <AguardaVaga state={state} meId={meId} actions={actions} />;
 
   const me = meId ? state.players.find((p) => p.id === meId) : undefined;
   const open = lotOpen(state, now);
@@ -355,6 +362,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
           onPass={() => run(actions.pass)}
           myTrocaClasse={myTroca ? myTroca.char.classe : null}
           onChangeFormation={(id) => run(() => actions.changeFormation(id))}
+          onPlace={(slot) => run(() => actions.placeSlot(slot))}
         />
       ) : (
         <section className="bidding" aria-label="Lances">
@@ -442,6 +450,8 @@ interface BiddingProps {
   onPass: () => void;
   myTrocaClasse: AuctionState['lots'][number]['classe'] | null;
   onChangeFormation: (id: string) => void;
+  /** Põe o lutador da reserva na vaga clicada. */
+  onPlace: (slot: number) => void;
 }
 
 /** Lances e o mapa do jogador (só para quem joga). */
@@ -453,7 +463,8 @@ function BiddingPanel(p: BiddingProps) {
   const iLead = state.bid?.playerId === me.id;
   const iPassed = state.passed.includes(me.id);
   const chorinho = state.fase === 'chorinho';
-  const mySlot = targetSlot(state, me, lot.classe);
+  const reserva = reservaDe(me);
+  const cabe = cabeNaEscalacao(state, me, lot.classe);
   const wouldLeave = replacedBy(state, me, lot.classe);
   const canAct = open && canStillBid(state, me);
 
@@ -471,15 +482,18 @@ function BiddingPanel(p: BiddingProps) {
       ? ` Se ganhar, você escolhe qual ${CLASSES[lot.classe].nome} sai do seu time.`
       : ` Se ganhar, ${wouldLeave.char.nome} (${wouldLeave.tirica ? 'Tiriça, ' : ''}OVR ${wouldLeave.char.ovr}) sai do seu time.`;
   let status: string;
-  if (!chorinho && freeSlots(state, me) === 0) status = 'Seu time está completo.';
-  else if (mySlot < 0)
-    status = `Sua formação não tem vaga${chorinho ? '' : ' livre'} de ${CLASSES[lot.classe].nome}: este lote não é para você.`;
+  if (reserva)
+    status = `Escolha a vaga de ${reserva.char.nome} no seu mapa: troque a formação se precisar e clique numa vaga de ${CLASSES[reserva.char.classe].nome} destacada.`;
+  else if (!chorinho && freeSlots(state, me) === 0) status = 'Seu time está completo.';
+  else if (!cabe)
+    status = chorinho
+      ? `Sua formação não tem vaga de ${CLASSES[lot.classe].nome}: este lote não é para você.`
+      : `Nenhuma das suas formações tem vaga livre de ${CLASSES[lot.classe].nome}: este lote não é para você.`;
   else if (iPassed) status = 'Você passou neste lote.';
   else if (iLead) status = `Você está levando. Segure!${swap}`;
   else if (myMin > myMax) status = `Sem saldo para cobrir: seu máximo é ${money(myMax)}.`;
   else if (chorinho) status = `Seu máximo: ${money(myMax)}.${swap}`;
-  else
-    status = `Entra na vaga de ${CLASSES[lot.classe].nome} (${myFormation.slots[mySlot].linha === 'frente' ? 'frente' : 'trás'}). Seu máximo: ${money(myMax)}.`;
+  else status = `Seu máximo: ${money(myMax)}. Se ganhar, você escolhe a formação e a vaga dele.`;
 
   return (
     <>
@@ -566,43 +580,115 @@ function BiddingPanel(p: BiddingProps) {
         </div>
       </section>
 
-      <section className="my-map" aria-labelledby="meu-mapa">
-        <div className="my-map__head">
-          <h2 id="meu-mapa" className="with-avatar">
-            <Avatar id={me.id} nome={me.nome} />
-            Seu mapa{' '}
-            <span className="muted my-map__formation">
-              {myFormation.nome}, força {teamStrength(me.time) ?? '–'}
-            </span>
-          </h2>
-          <div className="wallet" aria-label={`Seu saldo: ${money(me.saldo)}`}>
-            <span className="wallet__label">Seu saldo</span>
-            <span className="wallet__value num">{money(me.saldo)}</span>
-            <span className="wallet__detail">
-              lance máx. {money(myMax)} · {freeSlots(state, me)} {freeSlots(state, me) === 1 ? 'vaga livre' : 'vagas livres'}
-            </span>
-          </div>
-        </div>
-        <FormationMap
-          slots={slotsFromOwned(myFormation, me.time)}
-          size="full"
-          highlight={p.myTrocaClasse ?? (canAct || iLead ? lot.classe : null)}
-          label="Seu mapa de batalha"
-        />
-        <FormationStrip
-          formations={formationsFor(state.config.teamSize)}
-          value={me.formacao}
-          onChange={p.onChangeFormation}
-          blocked={(f) =>
-            chorinho
-              ? 'No Chorinho a formação fica travada'
-              : fitsStrictly(me.time.map((o) => o.char), f)
-                ? null
-                : 'Seus lutadores comprados não cabem nesta formação'
-          }
-        />
-      </section>
+      <MyMap
+        state={state}
+        me={me}
+        highlight={reserva ? reserva.char.classe : (p.myTrocaClasse ?? (canAct || iLead ? lot.classe : null))}
+        onPick={reserva ? p.onPlace : undefined}
+        onChangeFormation={p.onChangeFormation}
+        reserva={reserva}
+      />
     </>
+  );
+}
+
+interface MyMapProps {
+  state: AuctionState;
+  me: AuctionPlayer;
+  /** Vagas destacadas (onde o lance ou a reserva pode entrar). */
+  highlight: ClassId | null;
+  /** Com lutador na reserva, clicar numa vaga destacada põe ele ali. */
+  onPick?: (slot: number) => void;
+  onChangeFormation: (id: string) => void;
+  reserva: Owned | undefined;
+}
+
+/** Seu mapa de batalha, a troca de formação e o lutador que espera vaga. Formação que não comporta o time fica travada. */
+function MyMap({ state, me, highlight, onPick, onChangeFormation, reserva }: MyMapProps) {
+  const myFormation = getFormation(me.formacao);
+  const chorinho = state.fase === 'chorinho';
+  return (
+    <section className="my-map" aria-labelledby="meu-mapa">
+      <div className="my-map__head">
+        <h2 id="meu-mapa" className="with-avatar">
+          <Avatar id={me.id} nome={me.nome} />
+          Seu mapa{' '}
+          <span className="muted my-map__formation">
+            {myFormation.nome}, força {teamStrength(me.time) ?? '–'}
+          </span>
+        </h2>
+        <div className="wallet" aria-label={`Seu saldo: ${money(me.saldo)}`}>
+          <span className="wallet__label">Seu saldo</span>
+          <span className="wallet__value num">{money(me.saldo)}</span>
+          <span className="wallet__detail">
+            lance máx. {money(maxBid(state, me.id))} · {freeSlots(state, me)} {freeSlots(state, me) === 1 ? 'vaga livre' : 'vagas livres'}
+          </span>
+        </div>
+      </div>
+      <FormationMap slots={slotsFromOwned(myFormation, me.time)} size="full" highlight={highlight} onPick={onPick} label="Seu mapa de batalha" />
+      {reserva && (
+        <p className="field__help" role="status">
+          {reserva.char.nome} ({CLASSES[reserva.char.classe].nome}) ainda não tem vaga: clique numa vaga de {CLASSES[reserva.char.classe].nome} destacada
+          no mapa, ou troque a formação antes.
+        </p>
+      )}
+      <FormationStrip
+        formations={formationsFor(state.config.teamSize)}
+        value={me.formacao}
+        onChange={onChangeFormation}
+        blocked={(f) =>
+          chorinho
+            ? 'No Chorinho a formação fica travada'
+            : fitsStrictly(me.time.map((o) => o.char), f)
+              ? null
+              : 'Seus lutadores comprados não cabem nesta formação'
+        }
+      />
+    </section>
+  );
+}
+
+/**
+ * Os lotes acabaram, mas quem ganhou um lutador ainda não escolheu a vaga dele: o leilão espera por
+ * isso. Quem está só assistindo vê quem falta.
+ */
+function AguardaVaga({ state, meId, actions }: { state: AuctionState; meId: string | null; actions: AuctionActions }) {
+  const [erro, setErro] = useState('');
+  const me = meId ? state.players.find((p) => p.id === meId) : undefined;
+  const reserva = me ? reservaDe(me) : undefined;
+  const esperando = state.players.filter((p) => p.id !== meId && reservaDe(p)).map((p) => p.nome);
+  return (
+    <div className="auction">
+      <section className="lot" aria-labelledby="aguarda-titulo">
+        <div className="stamp" role="status">
+          <span id="aguarda-titulo" className="stamp__word">
+            Quase lá
+          </span>
+          <span className="stamp__detail">
+            {reserva
+              ? `${reserva.char.nome} ganhou o último lote. Escolha a vaga dele no seu mapa para o leilão acabar.`
+              : `Esperando ${esperando.join(' e ')} escolher a vaga do lutador que ganhou.`}
+          </span>
+        </div>
+      </section>
+      {me && (
+        <>
+          <MyMap
+            state={state}
+            me={me}
+            highlight={reserva ? reserva.char.classe : null}
+            onPick={(slot) => void actions.placeSlot(slot).then((e) => setErro(e ?? ''))}
+            onChangeFormation={(id) => void actions.changeFormation(id).then((e) => setErro(e ?? ''))}
+            reserva={reserva}
+          />
+          {erro && (
+            <p className="field__help field__help--error" role="alert">
+              {erro}
+            </p>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

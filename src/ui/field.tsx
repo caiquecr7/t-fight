@@ -75,11 +75,13 @@ interface MapProps {
   size: 'full' | 'mini';
   /** Destaca as vagas livres dessa classe (onde o lote atual pode entrar). */
   highlight?: ClassId | null;
+  /** Vagas destacadas viram botões: clicar numa delas escolhe o lugar (índice da vaga). */
+  onPick?: (slot: number) => void;
   label: string;
 }
 
 /** O campo: a linha da frente em cima (mais perto do inimigo), a de trás embaixo. */
-export function FormationMap({ slots, size, highlight, label }: MapProps) {
+export function FormationMap({ slots, size, highlight, onPick, label }: MapProps) {
   const lanes = (['frente', 'tras'] as const).map((linha) => ({
     linha,
     items: slots.map((s, i) => ({ ...s, i })).filter((s) => s.slot.linha === linha),
@@ -94,6 +96,11 @@ export function FormationMap({ slots, size, highlight, label }: MapProps) {
             {lane.items.map((s) =>
               s.char ? (
                 <FilledSlot key={s.i} s={s} size={size} />
+              ) : onPick && highlight === s.slot.classe ? (
+                <button key={s.i} type="button" className="slot slot--empty slot--pick" data-classe={s.slot.classe} data-eligible onClick={() => onPick(s.i)}>
+                  <ClassName classe={s.slot.classe} className="slot__class" focusable={false} />
+                  {size === 'full' && <span className="slot__hint">clique para colocar</span>}
+                </button>
               ) : (
                 <div
                   key={s.i}

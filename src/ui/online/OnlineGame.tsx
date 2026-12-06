@@ -119,6 +119,7 @@ function OnlineAuction({ view, send, serverNow }: PhaseProps) {
     bid: async (valor) => errOf(await send({ t: 'lance', valor, lote: state.lotIndex })),
     pass: async () => errOf(await send({ t: 'passar', lote: state.lotIndex })),
     pickOut: async (slot) => errOf(await send({ t: 'trocar', slot })),
+    placeSlot: async (slot) => errOf(await send({ t: 'posicionar', slot })),
     changeFormation: async (id) => errOf(await send({ t: 'formacao', id })),
   };
   return <AuctionBoard state={state} now={serverNow()} actions={actions} />;

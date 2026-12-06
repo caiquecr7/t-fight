@@ -21,7 +21,7 @@ Status: jogo completo no navegador (escolha de formação no mapa, leilão com p
 | Tema | Piadas internas do time (lista parcial na seção Lista de personagens) |
 | Força do personagem | Overall (OVR) de 0 a 100, comprimido: fracos entre 70 e 79, bons entre 88 e 95 |
 | Design do frontend | Feito com a skill `hallmark` |
-| Formação | Antes do leilão cada um escolhe uma formação pronta no mapa (ex.: 1 Guerreiro na frente, 2 Magos atrás). Só dá lance em lote da classe que tem vaga livre na formação |
+| Formação | Antes do leilão cada um escolhe uma formação pronta no mapa (ex.: 1 Guerreiro na frente, 2 Magos atrás). Só dá lance em lote da classe que alguma formação comporta (não precisa ser a atual) |
 | Passar | Botão Passar em cada lote. Se todos os outros passarem (ou não puderem comprar), o lote fecha na hora para quem está levando |
 | Cor por classe | Cada classe tem uma cor de card, usada no card, no mapa e nas vagas: Tanque azul, Guerreiro vermelho, Assassino roxo, Mago amarelo, Curandeiro verde |
 | Imagem do personagem | Uma imagem por personagem, em destaque no lote, no mapa e na arena. Sem imagem, aparecem as iniciais na cor da classe |
@@ -43,7 +43,7 @@ Com formações e Passar, o leilão anda mais rápido: lote que ninguém pode co
 - Reserva de R$1 por vaga vazia: lance máximo = saldo - (vagasLivres - 1)
 - Lotes sorteados do pool de ~100 personagens, sem repetir; cada lote mostra nome, classe, OVR, nível e atributos
 - Botões +1, +5, +10, tudo, Passar e valor livre; lote que passou não volta
-- Só dá lance quem tem vaga livre da classe do lote na própria formação; o lutador comprado entra nessa vaga
+- Dá lance quem tem uma formação que comporta o time inteiro mais o lutador do lote, mesmo que a formação atual não tenha vaga da classe. O lutador comprado não entra sozinho: fica na reserva até o jogador escolher uma formação que comporte o time (só essas aparecem disponíveis) e clicar na vaga dele. Enquanto espera, não dá lance; se os lotes acabarem antes, o leilão espera essa escolha. Bots escolhem sozinhos
 - Passar: quem está levando não pode passar. Quando nenhum outro jogador pode mais dar lance (passou, não tem vaga ou não tem saldo), o lote fecha na hora
 - Lote que ninguém pode comprar é pulado sem abrir; o leilão normal acaba quando os lotes acabam ou todos os times estão completos
 - Intervalo de 2,2 s entre lotes, com o carimbo do resultado (É seu!, Vendido, Sem dono) e o nome do próximo lote
@@ -51,7 +51,7 @@ Com formações e Passar, o leilão anda mais rápido: lote que ninguém pode co
 - Quando os lotes normais acabam (ou todos completam o time), quem tiver vaga vazia recebe de graça personagens de nível **Tiriça** (o pior, OVR 60 a 69), sorteados entre os personagens do pool que não foram vendidos, da classe da vaga na formação que o time está usando naquele momento (de outra classe só se aquela acabou). Cada um vê quais Tiriças recebeu antes do Chorinho, como motivação
 - **Chorinho**: depois dos Tiriças vêm rodadas extras. Cada rodada leiloa um lutador de cada classe que aparece em alguma formação, sorteado entre os que sobraram, com níveis altos raros de propósito (comum 80%, raro 16%, lendário 4%; no leilão normal é a proporção do pool, ~60/30/10). Há tantas rodadas quanto o maior número de Tiriças de uma mesma classe num time (no mínimo uma)
 - No Chorinho todos podem dar lance, mesmo com o time completo, usando o saldo inteiro. Quem ganha escolhe qual lutador daquela classe sai do próprio time (pode manter um de OVR mais baixo, se gostar dele); o que sai deixa o jogo. O próximo lote espera a escolha; se o tempo acabar (12 s), sai o de menor OVR. Bots e quem só tem uma vaga da classe trocam na hora. Só paga quando a troca fecha. Dá para usar só para atrapalhar quem precisa. A formação fica travada durante o Chorinho. No leilão normal continua impossível comprar além das vagas ou substituir quem já foi comprado
-- Durante o leilão dá para trocar de formação, desde que os lutadores já comprados caibam nas vagas da própria classe
+- Durante o leilão dá para trocar de formação, desde que todos os lutadores (inclusive o da reserva) caibam nas vagas da própria classe
 
 Validação do lance (no servidor):
 - rejeitar se lote errado ou encerrado, sem vaga, valor não inteiro ou <= lance atual, ou acima do máximo

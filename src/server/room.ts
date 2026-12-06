@@ -2,7 +2,7 @@
 // funções que recebem o "agora" de fora. Não sabe nada de rede: quem cuida das conexões chama
 // join/connect/disconnect/command/tick e manda `viewFor` para cada navegador.
 
-import { chooseSwap, createAuction, passLot, placeBid, setFormation, tick as auctionTick, type AuctionState } from '../engine/auction';
+import { autoPlace, chooseSwap, createAuction, passLot, placeBid, placeReserve, reservaDe, setFormation, tick as auctionTick, type AuctionState } from '../engine/auction';
 import { createBattle, type BattleEvent, type LiveBattle, type Stance, type TeamInput } from '../engine/battle';
 import { botDecide, botFormation, botValuation, BOT_NAMES } from '../engine/bots';
 import { POOL } from '../engine/characters';
@@ -490,6 +490,15 @@ export class Room {
         s.auction = r.state;
         return OK;
       }
+      case 'posicionar': {
+        if (!jogador) return fail('Quem assiste não escolhe vaga.');
+        if (s.fase !== 'leilao' || !s.auction) return fail('O leilão não está rolando.');
+        const r = placeReserve(s.auction, m.id, Number(cmd.slot));
+        if (!r.ok) return fail(r.erro);
+        s.auction = r.state;
+        this.bump();
+        return OK;
+      }
       default:
         return fail('Comando desconhecido.');
     }
@@ -600,6 +609,8 @@ export class Room {
     if (!s.auction) return;
     let a = auctionTick(s.auction, t);
     if (a.status === 'rodando') {
+      // Quem caiu da partida não escolhe vaga: a reserva dele é encaixada no automático.
+      for (const m of this.autopilots(t)) if (a.players.some((p) => p.id === m.id && reservaDe(p))) a = autoPlace(a, m.id);
       const rng = this.rng();
       if (s.botLimits.lot !== a.lotIndex) {
         s.botLimits = {

@@ -76,7 +76,9 @@ export type Command =
   | { t: 'lance'; valor: number; lote: number }
   | { t: 'passar'; lote: number }
   /** Chorinho: quem ganhou o lote escolhe qual lutador da classe sai do time (vaga da formação). */
-  | { t: 'trocar'; slot: number };
+  | { t: 'trocar'; slot: number }
+  /** Quem ganhou um lutador põe ele na vaga escolhida da formação atual (a reserva espera por isso). */
+  | { t: 'posicionar'; slot: number };
 
 export type CommandResult = { ok: true } | { ok: false; erro: string };
 
