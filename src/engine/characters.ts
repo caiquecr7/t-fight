@@ -32,6 +32,7 @@ export const NAMES: string[] = [
   'Caio Luigi', 'Murilo Halloween',
   'Linkedisney',
   'ed', 'Murilo Sleep',
+  'Toma Capgemini',
 ];
 
 /** Classe e OVR definidos à mão (mesmos valores da planilha "Jogadores RPG"). */
@@ -140,6 +141,7 @@ export const OVERRIDES: Record<string, Partial<Pick<Character, 'classe' | 'ovr'>
   'Linkedisney': { classe: 'tanque', ovr: 61 },
   'ed': { classe: 'guerreiro', ovr: 76 },
   'Murilo Sleep': { classe: 'mago', ovr: 61 },
+  'Toma Capgemini': { classe: 'guerreiro', ovr: 88 },
 };
 
 const POOL_SEED = hashSeed('t-fight-pool-v1');
