@@ -1,0 +1,26 @@
+# Gerado no build (dentro da imagem) ou local
+node_modules
+dist
+dist-server
+data
+.wrangler
+*.tsbuildinfo
+
+# Controle de versão, editor e ferramentas
+.git
+.gitignore
+.claude
+.design-canvas
+.hallmark
+.env
+.env.*
+
+# Documentos e planilhas que não entram no jogo
+*.md
+*.csv
+*.xlsx
+
+# Docker
+Dockerfile
+docker-compose*.yml
+.dockerignore

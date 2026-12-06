@@ -1,0 +1,50 @@
+# T-Fight em Docker (VPS da Hostinger ou qualquer máquina com Docker).
+#
+#   docker compose up -d --build        sobe (a primeira vez demora: faz o build)
+#   docker compose logs -f              acompanha o servidor
+#   docker compose down                 desliga (as salas ficam no volume)
+#
+# O jogo abre em http://IP-DO-SERVIDOR:3000 (troque a porta com PORT=8080 num arquivo .env).
+
+services:
+  t-fight:
+    build: .
+    image: t-fight:latest
+    container_name: t-fight
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      # Máximo de salas ao mesmo tempo (cada uma fica na memória e em /data).
+      MAX_SALAS: ${MAX_SALAS:-500}
+    volumes:
+      # Salas em andamento: sem isso, reiniciar o container apaga as partidas.
+      - t-fight-data:/data
+
+volumes:
+  t-fight-data:
+
+# ---------------------------------------------------------------------------
+# HTTPS com domínio (recomendado: o navegador só abre WebSocket seguro em site https).
+# 1) Aponte o DNS do domínio (registro A) para o IP da VPS.
+# 2) Defina DOMAIN=jogo.seudominio.com.br num arquivo .env ao lado deste.
+# 3) Descomente o serviço abaixo e, no serviço t-fight, troque `ports:` por `expose: ["3000"]`.
+#    O Caddy tira e renova o certificado sozinho e já repassa o WebSocket.
+#
+#  caddy:
+#    image: caddy:2-alpine
+#    container_name: t-fight-caddy
+#    restart: unless-stopped
+#    depends_on:
+#      - t-fight
+#    ports:
+#      - "80:80"
+#      - "443:443"
+#      - "443:443/udp"
+#    command: caddy reverse-proxy --from ${DOMAIN:?defina DOMAIN no .env} --to t-fight:3000
+#    volumes:
+#      - caddy-data:/data
+#      - caddy-config:/config
+#
+# E acrescente em `volumes:` lá em cima:  caddy-data:  e  caddy-config:
+# ---------------------------------------------------------------------------
