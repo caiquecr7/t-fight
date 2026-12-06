@@ -1,6 +1,6 @@
 // Tela do leilão: meu time | carta grande + lances | amigos. Guia curto e trilha de lotes no topo.
 import type { ReactNode } from 'react';
-import { canStillBid, cabeNaEscalacao, freeSlots, maxBid, minBid, replacedBy, reservaDe, type AuctionPlayer, type AuctionState, type PendingSwap } from '../engine/auction';
+import { canStillBid, cabeNaEscalacao, maxBid, minBid, replacedBy, reservaDe, type AuctionPlayer, type AuctionState, type PendingSwap } from '../engine/auction';
 import type { Character } from '../engine/characters';
 import { CLASSES } from '../engine/classes';
 import { getFormation } from '../engine/formations';
