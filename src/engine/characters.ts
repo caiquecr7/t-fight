@@ -20,7 +20,7 @@ export const NAMES: string[] = [
   'Magro Front ou Back?', 'Henrique Rebaixado', 'Magro Costela Quebrada', 'Fabio Debaixo do Ônibus', 'IBM',
   'Negão', 'Dark Adilson', 'Adilson Tomando Cerveja', 'Guerreiro VR', 'Joao Obeso', 'Adilson Na Globo',
   'Apple João', 'Teams Barbearia', 'Dal Bello Gorosei', 'Japonês do pau grande', 'PH Legendários',
-  'Fresh Woman 3', 'Yuiti no Fresh Woman', 'Germana Gostosa', 'VAR pinto', 'Enfermeira Joyce', 'Caio Traficante',
+  'Fresh Woman 3', 'Yuiti no Fresh Woman', 'VAR pinto', 'Enfermeira Joyce', 'Caio Traficante',
   'Jojo João', 'GerQuico', 'Germagro', 'Caique Cracudo', 'Fabio Banguela', 'Lucas Obeso', 'Juan ???',
   'Fabio Moisés', 'Lucas morto', 'Eu comi sua mãe', 'Germano Cafetão', 'Germano Orebas', 'Fabio Sleep',
   'Edu banguela', 'Ventilador de Mesa do Edu', 'Fapeixe', 'Carlos HAHAHA', 'Caique Curintia', 'Juan Petista',
@@ -31,6 +31,7 @@ export const NAMES: string[] = [
   'Adilson Xande', 'Vibrador de Açúcar do Juan',
   'Caio Luigi', 'Murilo Halloween',
   'Linkedisney',
+  'ed', 'Murilo Sleep',
 ];
 
 /** Classe e OVR definidos à mão (mesmos valores da planilha "Jogadores RPG"). */
@@ -71,7 +72,6 @@ export const OVERRIDES: Record<string, Partial<Pick<Character, 'classe' | 'ovr'>
   'Fapeixe': { classe: 'guerreiro', ovr: 81 },
   'Fresh Woman 3': { classe: 'assassino', ovr: 77 },
   'Germagro': { classe: 'tanque', ovr: 60 },
-  'Germana Gostosa': { classe: 'mago', ovr: 73 },
   'Germano': { classe: 'mago', ovr: 78 },
   'Germano Cafetão': { classe: 'assassino', ovr: 69 },
   'Germano Orebas': { classe: 'assassino', ovr: 78 },
@@ -138,6 +138,8 @@ export const OVERRIDES: Record<string, Partial<Pick<Character, 'classe' | 'ovr'>
   'Caio Luigi': { classe: 'curandeiro', ovr: 67 },
   'Murilo Halloween': { classe: 'assassino', ovr: 82 },
   'Linkedisney': { classe: 'tanque', ovr: 61 },
+  'ed': { classe: 'guerreiro', ovr: 76 },
+  'Murilo Sleep': { classe: 'mago', ovr: 61 },
 };
 
 const POOL_SEED = hashSeed('t-fight-pool-v1');

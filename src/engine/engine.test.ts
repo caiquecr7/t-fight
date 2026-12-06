@@ -36,7 +36,7 @@ function posiciona(s0: AuctionState, id: string): AuctionState {
 
 describe('pool', () => {
   it('tem todos os nomes, ids únicos e OVR de 60 a 95 definido à mão', () => {
-    expect(POOL.length).toBe(103);
+    expect(POOL.length).toBe(104);
     expect(new Set(POOL.map((c) => c.id)).size).toBe(POOL.length);
     expect(POOL.every((c) => c.ovr >= 60 && c.ovr <= 95)).toBe(true);
     expect(POOL.every((c) => OVERRIDES[c.nome]?.classe === c.classe && OVERRIDES[c.nome]?.ovr === c.ovr)).toBe(true);

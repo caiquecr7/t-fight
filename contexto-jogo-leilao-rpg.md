@@ -188,7 +188,7 @@ Antes, o favorito quase nunca perdia: um time de Comuns ganhava de um de Lendár
 - O que mudou em relação à proposta: PV de Vida x 10 para x 15, Defesa x 1,5 na fórmula, Explosão dividida entre os alvos (140%), Furtivo 85% do dano, Guarda 40%, Cura Ataque x 6, Defensiva recebe -20% (era -25%), fadiga a partir da rodada 8
 
 ## Lista de personagens
-103 de ~100. Já basta para a maior sala (8 jogadores, time de 5 = 64 lotes).
+104 de ~100. Já basta para a maior sala (8 jogadores, time de 5 = 64 lotes).
 Classe e nível definidos na planilha "Jogadores RPG"; o OVR de cada um foi sorteado dentro da faixa do nível (Tiriça 60–69, Comum 70–79, Raro 80–87, Lendário 88–95) e está fixo em OVERRIDES (src/engine/characters.ts). Piada da habilidade a definir.
 
 Imagens: coloque o arquivo em src/assets/personagens/ com o Id da tabela no nome (ex.: juan-sem-acucar.png). Formatos png, jpg, webp, gif ou avif; quadradas ficam melhor. `npm run imagens` lista quem ainda está sem imagem.
@@ -248,56 +248,57 @@ Imagens: coloque o arquivo em src/assets/personagens/ com o Id da tabela no nome
 | 51 | PH Legendários | ph-legendarios | Curandeiro | 69 |
 | 52 | Fresh Woman 3 | fresh-woman-3 | Assassino | 77 |
 | 53 | Yuiti no Fresh Woman | yuiti-no-fresh-woman | Tanque | 83 |
-| 54 | Germana Gostosa | germana-gostosa | Mago | 73 |
-| 55 | VAR pinto | var-pinto | Assassino | 88 |
-| 56 | Enfermeira Joyce | enfermeira-joyce | Curandeiro | 84 |
-| 57 | Caio Traficante | caio-traficante | Curandeiro | 82 |
-| 58 | Jojo João | jojo-joao | Curandeiro | 71 |
-| 59 | GerQuico | gerquico | Assassino | 73 |
-| 60 | Germagro | germagro | Tanque | 60 |
-| 61 | Caique Cracudo | caique-cracudo | Mago | 63 |
-| 62 | Fabio Banguela | fabio-banguela | Tanque | 66 |
-| 63 | Lucas Obeso | lucas-obeso | Tanque | 69 |
-| 64 | Juan ??? | juan-2 | Assassino | 75 |
-| 65 | Fabio Moisés | fabio-moises | Tanque | 80 |
-| 66 | Lucas morto | lucas-morto | Tanque | 68 |
-| 67 | Eu comi sua mãe | eu-comi-sua-mae | Mago | 82 |
-| 68 | Germano Cafetão | germano-cafetao | Assassino | 69 |
-| 69 | Germano Orebas | germano-orebas | Assassino | 78 |
-| 70 | Fabio Sleep | fabio-sleep | Tanque | 64 |
-| 71 | Edu banguela | edu-banguela | Mago | 68 |
-| 72 | Ventilador de Mesa do Edu | ventilador-de-mesa-do-edu | Curandeiro | 71 |
-| 73 | Fapeixe | fapeixe | Guerreiro | 81 |
-| 74 | Carlos HAHAHA | carlos-hahaha | Guerreiro | 78 |
-| 75 | Caique Curintia | caique-curintia | Guerreiro | 80 |
-| 76 | Juan Petista | juan-petista | Guerreiro | 71 |
-| 77 | Pedrão Absolute Cinema | pedrao-absolute-cinema | Guerreiro | 72 |
-| 78 | Fabio Hospitalizado | fabio-hospitalizado | Tanque | 71 |
-| 79 | Monitor em Chinês com Tela Verde | monitor-em-chines-com-tela-verde | Tanque | 63 |
-| 80 | PETER Parker | peter-parker | Assassino | 64 |
-| 81 | Inha da Galera | inha-da-galera | Curandeiro | 64 |
-| 82 | Coldeneimes | coldeneimes | Mago | 82 |
-| 83 | Julio | julio | Guerreiro | 76 |
-| 84 | Peak | peak | Curandeiro | 88 |
-| 85 | Carolina Doce de Leite | carolina-doce-de-leite | Assassino | 80 |
-| 86 | Corinthians | corinthians | Guerreiro | 93 |
-| 87 | Markin | markin | Guerreiro | 67 |
-| 88 | Zelda | zelda | Mago | 68 |
-| 89 | GTA 6 | gta-6 | Mago | 91 |
-| 90 | Germano Superchoque | germano-superchoque | Mago | 84 |
-| 91 | Henrique Motoca | henrique-motoca | Assassino | 80 |
-| 92 | Henrique Pescas | henrique-pescas | Assassino | 76 |
-| 93 | Henrique Roger | henrique-roger | Tanque | 79 |
-| 94 | Caio Filé de Frango | caio-file-de-frango | Curandeiro | 80 |
-| 95 | Adilson Toninho | adilson-toninho | Tanque | 74 |
-| 96 | Germano Kid | germano-kid | Assassino | 73 |
-| 97 | Caio Sono | caio-sono | Mago | 74 |
-| 98 | Milla | milla | Assassino | 74 |
-| 99 | Adilson Xande | adilson-xande | Guerreiro | 71 |
-| 100 | Vibrador de Açúcar do Juan | vibrador-de-acucar-do-juan | Curandeiro | 65 |
-| 101 | Caio Luigi | caio-luigi | Curandeiro | 67 |
-| 102 | Murilo Halloween | murilo-halloween | Assassino | 82 |
-| 103 | Linkedisney | linkedisney | Tanque | 61 |
+| 54 | VAR pinto | var-pinto | Assassino | 88 |
+| 55 | Enfermeira Joyce | enfermeira-joyce | Curandeiro | 84 |
+| 56 | Caio Traficante | caio-traficante | Curandeiro | 82 |
+| 57 | Jojo João | jojo-joao | Curandeiro | 71 |
+| 58 | GerQuico | gerquico | Assassino | 73 |
+| 59 | Germagro | germagro | Tanque | 60 |
+| 60 | Caique Cracudo | caique-cracudo | Mago | 63 |
+| 61 | Fabio Banguela | fabio-banguela | Tanque | 66 |
+| 62 | Lucas Obeso | lucas-obeso | Tanque | 69 |
+| 63 | Juan ??? | juan-2 | Assassino | 75 |
+| 64 | Fabio Moisés | fabio-moises | Tanque | 80 |
+| 65 | Lucas morto | lucas-morto | Tanque | 68 |
+| 66 | Eu comi sua mãe | eu-comi-sua-mae | Mago | 82 |
+| 67 | Germano Cafetão | germano-cafetao | Assassino | 69 |
+| 68 | Germano Orebas | germano-orebas | Assassino | 78 |
+| 69 | Fabio Sleep | fabio-sleep | Tanque | 64 |
+| 70 | Edu banguela | edu-banguela | Mago | 68 |
+| 71 | Ventilador de Mesa do Edu | ventilador-de-mesa-do-edu | Curandeiro | 71 |
+| 72 | Fapeixe | fapeixe | Guerreiro | 81 |
+| 73 | Carlos HAHAHA | carlos-hahaha | Guerreiro | 78 |
+| 74 | Caique Curintia | caique-curintia | Guerreiro | 80 |
+| 75 | Juan Petista | juan-petista | Guerreiro | 71 |
+| 76 | Pedrão Absolute Cinema | pedrao-absolute-cinema | Guerreiro | 72 |
+| 77 | Fabio Hospitalizado | fabio-hospitalizado | Tanque | 71 |
+| 78 | Monitor em Chinês com Tela Verde | monitor-em-chines-com-tela-verde | Tanque | 63 |
+| 79 | PETER Parker | peter-parker | Assassino | 64 |
+| 80 | Inha da Galera | inha-da-galera | Curandeiro | 64 |
+| 81 | Coldeneimes | coldeneimes | Mago | 82 |
+| 82 | Julio | julio | Guerreiro | 76 |
+| 83 | Peak | peak | Curandeiro | 88 |
+| 84 | Carolina Doce de Leite | carolina-doce-de-leite | Assassino | 80 |
+| 85 | Corinthians | corinthians | Guerreiro | 93 |
+| 86 | Markin | markin | Guerreiro | 67 |
+| 87 | Zelda | zelda | Mago | 68 |
+| 88 | GTA 6 | gta-6 | Mago | 91 |
+| 89 | Germano Superchoque | germano-superchoque | Mago | 84 |
+| 90 | Henrique Motoca | henrique-motoca | Assassino | 80 |
+| 91 | Henrique Pescas | henrique-pescas | Assassino | 76 |
+| 92 | Henrique Roger | henrique-roger | Tanque | 79 |
+| 93 | Caio Filé de Frango | caio-file-de-frango | Curandeiro | 80 |
+| 94 | Adilson Toninho | adilson-toninho | Tanque | 74 |
+| 95 | Germano Kid | germano-kid | Assassino | 73 |
+| 96 | Caio Sono | caio-sono | Mago | 74 |
+| 97 | Milla | milla | Assassino | 74 |
+| 98 | Adilson Xande | adilson-xande | Guerreiro | 71 |
+| 99 | Vibrador de Açúcar do Juan | vibrador-de-acucar-do-juan | Curandeiro | 65 |
+| 100 | Caio Luigi | caio-luigi | Curandeiro | 67 |
+| 101 | Murilo Halloween | murilo-halloween | Assassino | 82 |
+| 102 | Linkedisney | linkedisney | Tanque | 61 |
+| 103 | ed | ed | Guerreiro | 76 |
+| 104 | Murilo Sleep | murilo-sleep | Mago | 61 |
 
 ## Campeonato
 - Todos contra todos (8 jogadores = 28 partidas, 7 por jogador)
@@ -335,10 +336,10 @@ Usada só como referência de mecânica. Usar código, nome e arte próprios.
 - WebSocket com HTTP de reserva, estado versionado
 
 ## Em aberto
-- Lista de 103 nomes completa (acrescentar só se o time quiser mais)
+- Lista de 104 nomes completa (acrescentar só se o time quiser mais)
 - Rever o OVR de cada personagem (hoje sorteado dentro da faixa do nível; ajustar à mão em OVERRIDES e na planilha)
 - OVR decide muito (5 pontos de média = ~75% a 80% de vitória). Erro e crítico já deram zebra; falta decidir se reduz o peso do OVR (afeta o preço no leilão)
-- Imagens dos personagens: 98 de 103 (`npm run imagens` lista quem falta)
+- Imagens dos personagens: 104 de 104 (`npm run imagens` lista quem falta)
 - Mais formações? Hoje são 5 por tamanho de time; toda nova precisa passar pela simulação
 
 ## Próximos passos
