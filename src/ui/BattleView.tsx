@@ -9,6 +9,7 @@ import { Avatar } from './avatar';
 import { CrowdLights } from './crowd';
 import { initials } from './field';
 import { imageFor } from './images';
+import { Photo } from './photo';
 import { play } from './sound';
 import { STANCES } from './TeamSetup';
 import '../styles/fightercard.css';
@@ -244,7 +245,7 @@ function FighterCard({ f, acting, fx, step }: { f: Fighter; acting: boolean; fx?
       <div className="fcard__card">
         <div className="fcard__in">
           <span className="fcard__art">
-            {src ? <img src={src} alt="" width="240" height="240" loading="lazy" /> : <span aria-hidden="true">{initials(f.nome)}</span>}
+            {src ? <Photo src={src} nome={f.nome} /> :<span aria-hidden="true">{initials(f.nome)}</span>}
           </span>
           {PIPS[tier] && (
             <span className="fcard__pips" aria-hidden="true">

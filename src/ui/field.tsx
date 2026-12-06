@@ -5,6 +5,7 @@ import { CLASSES, type ClassId } from '../engine/classes';
 import type { Character } from '../engine/characters';
 import { compositionParts, compositionText, placeTeam, type Formation, type Slot } from '../engine/formations';
 import { imageFor } from './images';
+import { Photo } from './photo';
 
 export function initials(nome: string): string {
   const words = nome.split(/\s+/).filter((w) => /\p{L}/u.test(w[0] ?? ''));
@@ -18,7 +19,7 @@ export function Portrait({ char, size }: { char: Character; size: PortraitSize }
   return (
     <span className={`portrait portrait--${size}`} data-classe={char.classe}>
       {src ? (
-        <img src={src} alt="" width="240" height="240" loading={size === 'xl' ? 'eager' : 'lazy'} fetchPriority={size === 'xl' ? 'high' : 'auto'} />
+        <Photo src={src} nome={char.nome} zoom={false} priority={size === 'xl'} />
       ) : (
         <span className="portrait__mono" aria-hidden="true">
           {initials(char.nome)}

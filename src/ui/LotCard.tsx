@@ -7,6 +7,7 @@ import { CLASSES, displayStats, tierOf, TIER_NAME, type Tier } from '../engine/c
 import type { Character } from '../engine/characters';
 import { ClassTag, initials } from './field';
 import { imageFor } from './images';
+import { Photo } from './photo';
 import { play } from './sound';
 import '../styles/lotcard.css';
 
@@ -161,7 +162,7 @@ export function LotCard({ char, faceDown = false, titleId }: Props) {
                       <span className="lotcard__tier">◆ {TIER_NAME[tier]}</span>
                     </div>
                     <div className="lotcard__art">
-                      {src ? <img src={src} alt="" width="240" height="240" fetchPriority="high" /> : <span aria-hidden="true">{initials(char.nome)}</span>}
+                      {src ? <Photo src={src} nome={char.nome} priority /> :<span aria-hidden="true">{initials(char.nome)}</span>}
                     </div>
                     <h1 id={titleId} className="lotcard__name">
                       {char.nome}

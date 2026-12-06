@@ -135,7 +135,6 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
 /* Portraits: the picture of the character, or the initials in the class ink */
 .portrait { position: relative; display: grid; place-items: center; flex-shrink: 0; overflow: hidden; aspect-ratio: 1; border: var(--rule-bar) solid var(--cls);
   background: color-mix(in oklab, var(--cls) 32%, var(--color-paper-2)); border-radius: var(--radius-card); }
-.portrait img { width: 100%; height: 100%; object-fit: cover; }
 .portrait__mono { font-family: var(--font-display); color: var(--color-ink); line-height: 1; }
 .portrait--xl { width: 220px; }
 .portrait--xl .portrait__mono { font-size: var(--text-stamp); }
