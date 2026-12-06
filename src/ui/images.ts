@@ -11,3 +11,6 @@ const byId = new Map(
 );
 
 export const imageFor = (id: string): string | undefined => byId.get(id);
+
+/** Ids de todos os arquivos de foto, para conferir se alguma foto ficou sem personagem no pool. */
+export const imageIds = (): string[] => [...byId.keys()];

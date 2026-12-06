@@ -3,6 +3,7 @@
 import { App } from './App';
 import { useRoute } from './online/route';
 import { BalancePage } from './ui/BalancePage';
+import { ListPlayersPage } from './ui/ListPlayersPage';
 import { Home } from './ui/online/Home';
 import { RoomPage } from './ui/online/RoomPage';
 
@@ -13,6 +14,8 @@ export function Root() {
       return <App />;
     case 'balance':
       return <BalancePage />;
+    case 'list-players':
+      return <ListPlayersPage />;
     case 'sala':
       return <RoomPage key={route.code} code={route.code} />;
     case 'sala-invalida':

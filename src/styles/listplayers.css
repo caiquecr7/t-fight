@@ -1,0 +1,23 @@
+/* /list-players: conferência das cartas do pool. Mesmos tokens do app.css; as cartas são as do leilão (lotcard.css, modo still). */
+
+.listplayers { display: grid; gap: var(--space-lg); align-content: start; }
+.listplayers .lead { max-width: 60ch; }
+
+.listplayers__summary { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); font-size: var(--text-sm); font-weight: 700; color: var(--color-ink-2); }
+.listplayers__summary strong { color: var(--color-ink); }
+.listplayers__summary [data-warn] strong { color: var(--color-accent); }
+
+.listplayers__alert { padding: var(--space-md); border: var(--rule-bar) solid var(--color-accent); border-radius: var(--radius-card); background: var(--color-paper-2); }
+.listplayers__alert h2 { margin: 0 0 var(--space-2xs); font-size: var(--text-base); }
+.listplayers__alert p { margin: 0; max-width: none; font-size: var(--text-sm); }
+
+.listplayers__group { display: grid; gap: var(--space-md); }
+.listplayers__tier { margin: 0; padding-bottom: var(--space-2xs); border-bottom: var(--rule-bar) solid var(--color-rule); font-family: var(--font-outlier); font-size: var(--text-lg); text-transform: uppercase; }
+.listplayers__tier[data-tier="lendario"] { color: var(--color-accent-2); }
+.listplayers__tier[data-tier="raro"] { color: var(--color-accent); }
+
+.listplayers__grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(296px, 1fr)); gap: var(--space-lg) var(--space-md); justify-items: center; }
+.listplayers__item { display: grid; gap: var(--space-xs); justify-items: center; }
+.listplayers__caption { display: flex; align-items: baseline; gap: var(--space-xs); margin: 0; font-size: var(--text-xs); color: var(--color-muted); }
+.listplayers__caption code { font-size: inherit; }
+.listplayers__caption strong { color: var(--color-accent); text-transform: uppercase; }

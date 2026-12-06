@@ -152,3 +152,11 @@
 @media (max-width: 40rem) {
   .lot__table { height: 29rem; }
 }
+
+/* Carta parada (still): já virada, no tamanho da carta, sem voo, tremor, brilho que se move nem efeitos de mesa. A inclinação do mouse continua. */
+.lotcard[data-still] { position: relative; inset: auto; display: block; width: 296px; height: 416px; }
+.lotcard[data-still], .lotcard[data-still] * { animation: none !important; }
+.lotcard[data-still]:hover { z-index: 1; }
+.lotcard[data-still] .lotcard__trem { padding: 0; }
+.lotcard[data-still] .lotcard__flip { transform: none; }
+.lotcard[data-still] .lotcard__fx { display: none; }

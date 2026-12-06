@@ -92,10 +92,12 @@ interface Props {
   faceDown?: boolean;
   /** id do nome, para o aria-labelledby da seção do lote. */
   titleId?: string;
+  /** Carta parada, já virada e sem efeitos de mesa nem som: para mostrar várias de uma vez (/list-players). */
+  still?: boolean;
 }
 
 /** Remonte com `key` diferente a cada lote para a carta entrar de novo. */
-export function LotCard({ char, faceDown = false, titleId }: Props) {
+export function LotCard({ char, faceDown = false, titleId, still = false }: Props) {
   const tier = tierOf(char.ovr);
   const fx = fxOf(tier);
   const tilt = useRef<HTMLDivElement>(null);
@@ -105,11 +107,11 @@ export function LotCard({ char, faceDown = false, titleId }: Props) {
   const cls = CLASSES[char.classe];
 
   useEffect(() => {
-    if (faceDown || played.current) return;
+    if (faceDown || still || played.current) return;
     played.current = true;
     const [name, at] = SOUND[fx];
     play(name, at);
-  }, [faceDown, fx]);
+  }, [faceDown, still, fx]);
 
   function onMove(e: PointerEvent<HTMLDivElement>) {
     if (e.pointerType !== 'mouse' || !tilt.current) return;
@@ -125,9 +127,10 @@ export function LotCard({ char, faceDown = false, titleId }: Props) {
     delete tilt.current.dataset.hover;
   }
 
-  const lendario = fx === 'lendario' && !faceDown;
+  const lendario = fx === 'lendario' && !faceDown && !still;
+  const Name = still ? 'h3' : 'h1';
   return (
-    <div className="lotcard" data-tier={fx} data-down={faceDown || undefined}>
+    <div className="lotcard" data-tier={fx} data-down={faceDown || undefined} data-still={still || undefined}>
       <div className="lotcard__fx" aria-hidden="true">
         {lendario && (
           <>
@@ -135,7 +138,7 @@ export function LotCard({ char, faceDown = false, titleId }: Props) {
             <span className="lotcard__rays" />
           </>
         )}
-        {!faceDown &&
+        {!faceDown && !still &&
           RINGS[fx].map((r, i) => (
             <span
               key={i}
@@ -144,7 +147,7 @@ export function LotCard({ char, faceDown = false, titleId }: Props) {
               style={{ borderColor: r.cor, animationDelay: `${r.dl}ms` }}
             />
           ))}
-        {!faceDown &&
+        {!faceDown && !still &&
           PARTICLES[fx].map((p, i) => <span key={i} className="lotcard__spark" data-dust={p.dust || undefined} style={p.style} />)}
       </div>
 
@@ -162,11 +165,11 @@ export function LotCard({ char, faceDown = false, titleId }: Props) {
                       <span className="lotcard__tier">◆ {TIER_NAME[tier]}</span>
                     </div>
                     <div className="lotcard__art">
-                      {src ? <Photo src={src} nome={char.nome} priority /> :<span aria-hidden="true">{initials(char.nome)}</span>}
+                      {src ? <Photo src={src} nome={char.nome} priority={!still} /> : <span aria-hidden="true">{initials(char.nome)}</span>}
                     </div>
-                    <h1 id={titleId} className="lotcard__name">
+                    <Name id={titleId} className="lotcard__name">
                       {char.nome}
-                    </h1>
+                    </Name>
                     <div className="lotcard__class">
                       <ClassTag classe={char.classe} />
                       <span className="lotcard__skill">{cls.habilidade}</span>
