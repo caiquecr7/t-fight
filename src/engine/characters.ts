@@ -29,6 +29,7 @@ export const NAMES: string[] = [
   'Julio', 'Peak', 'Carolina Doce de Leite', 'Corinthians', 'Markin', 'Zelda', 'GTA 6',
   'Germano Superchoque', 'Henrique Motoca', 'Henrique Pescas', 'Henrique Roger', 'Caio Filé de Frango', 'Adilson Toninho', 'Germano Kid', 'Caio Sono', 'Milla',
   'Adilson Xande', 'Vibrador de Açúcar do Juan',
+  'Caio Luigi', 'Murilo Halloween',
 ];
 
 /** Classe e OVR definidos à mão (mesmos valores da planilha "Jogadores RPG"). */
@@ -53,9 +54,9 @@ export const OVERRIDES: Record<string, Partial<Pick<Character, 'classe' | 'ovr'>
   'Carlos HAHAHA': { classe: 'guerreiro', ovr: 78 },
   'Dal Bello Gorosei': { classe: 'mago', ovr: 71 },
   'Dark Adilson': { classe: 'curandeiro', ovr: 85 },
-  'Dark Fabio': { classe: 'assassino', ovr: 95 },
+  'Dark Fabio': { classe: 'assassino', ovr: 86 },
   'Destruidor de Carolinas': { classe: 'assassino', ovr: 86 },
-  'Destruidor de Develop': { classe: 'guerreiro', ovr: 86 },
+  'Destruidor de Develop': { classe: 'guerreiro', ovr: 90 },
   'Edu': { classe: 'mago', ovr: 78 },
   'Edu banguela': { classe: 'mago', ovr: 68 },
   'Enfermeira Joyce': { classe: 'curandeiro', ovr: 84 },
@@ -104,7 +105,7 @@ export const OVERRIDES: Record<string, Partial<Pick<Character, 'classe' | 'ovr'>
   'Negão': { classe: 'curandeiro', ovr: 81 },
   'Pedrão Absolute Cinema': { classe: 'guerreiro', ovr: 72 },
   'PH Legendários': { classe: 'curandeiro', ovr: 69 },
-  'Queijadinha do Pirolla': { classe: 'assassino', ovr: 83 },
+  'Queijadinha do Pirolla': { classe: 'assassino', ovr: 90 },
   'Teams Barbearia': { classe: 'mago', ovr: 78 },
   'VAR pinto': { classe: 'assassino', ovr: 88 },
   'Ventilador de Mesa do Edu': { classe: 'curandeiro', ovr: 71 },
@@ -133,6 +134,8 @@ export const OVERRIDES: Record<string, Partial<Pick<Character, 'classe' | 'ovr'>
   'Milla': { classe: 'assassino', ovr: 74 },
   'Adilson Xande': { classe: 'guerreiro', ovr: 71 },
   'Vibrador de Açúcar do Juan': { classe: 'curandeiro', ovr: 65 },
+  'Caio Luigi': { classe: 'curandeiro', ovr: 67 },
+  'Murilo Halloween': { classe: 'assassino', ovr: 82 },
 };
 
 const POOL_SEED = hashSeed('t-fight-pool-v1');

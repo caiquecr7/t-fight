@@ -188,7 +188,7 @@ Antes, o favorito quase nunca perdia: um time de Comuns ganhava de um de Lendár
 - O que mudou em relação à proposta: PV de Vida x 10 para x 15, Defesa x 1,5 na fórmula, Explosão dividida entre os alvos (140%), Furtivo 85% do dano, Guarda 40%, Cura Ataque x 6, Defensiva recebe -20% (era -25%), fadiga a partir da rodada 8
 
 ## Lista de personagens
-100 de ~100. Já basta para a maior sala (8 jogadores, time de 5 = 64 lotes).
+102 de ~100. Já basta para a maior sala (8 jogadores, time de 5 = 64 lotes).
 Classe e nível definidos na planilha "Jogadores RPG"; o OVR de cada um foi sorteado dentro da faixa do nível (Tiriça 60–69, Comum 70–79, Raro 80–87, Lendário 88–95) e está fixo em OVERRIDES (src/engine/characters.ts). Piada da habilidade a definir.
 
 Imagens: coloque o arquivo em src/assets/personagens/ com o Id da tabela no nome (ex.: juan-sem-acucar.png). Formatos png, jpg, webp, gif ou avif; quadradas ficam melhor. `npm run imagens` lista quem ainda está sem imagem.
@@ -217,17 +217,17 @@ Imagens: coloque o arquivo em src/assets/personagens/ com o Id da tabela no nome
 | 20 | Edu | edu | Mago | 78 |
 | 21 | Fabio | fabio | Tanque | 79 |
 | 22 | Caique Roacutan | caique-roacutan | Guerreiro | 82 |
-| 23 | Destruidor de Develop | destruidor-de-develop | Guerreiro | 86 |
+| 23 | Destruidor de Develop | destruidor-de-develop | Guerreiro | 90 |
 | 24 | Caio Neymarzete | caio-neymarzete | Tanque | 84 |
 | 25 | Caique Palmeirense | caique-palmeirense | Curandeiro | 62 |
 | 26 | Germano Tarado | germano-tarado | Assassino | 80 |
 | 27 | Lucas Racista | lucas-racista | Tanque | 81 |
 | 28 | Malavazi | malavazi | Mago | 75 |
 | 29 | Malavazi mutado discord | malavazi-mutado-discord | Mago | 69 |
-| 30 | Dark Fabio | dark-fabio | Assassino | 95 |
+| 30 | Dark Fabio | dark-fabio | Assassino | 86 |
 | 31 | Adilson Mestre Pokemon | adilson-mestre-pokemon | Guerreiro | 71 |
 | 32 | Juan Tiriça | juan-tirica | Guerreiro | 87 |
-| 33 | Queijadinha do Pirolla | queijadinha-do-pirolla | Assassino | 83 |
+| 33 | Queijadinha do Pirolla | queijadinha-do-pirolla | Assassino | 90 |
 | 34 | Ai que susto | ai-que-susto | Guerreiro | 63 |
 | 35 | Engenheira | engenheira | Curandeiro | 72 |
 | 36 | Magro Front ou Back? | magro-front-ou-back | Guerreiro | 81 |
@@ -295,6 +295,8 @@ Imagens: coloque o arquivo em src/assets/personagens/ com o Id da tabela no nome
 | 98 | Milla | milla | Assassino | 74 |
 | 99 | Adilson Xande | adilson-xande | Guerreiro | 71 |
 | 100 | Vibrador de Açúcar do Juan | vibrador-de-acucar-do-juan | Curandeiro | 65 |
+| 101 | Caio Luigi | caio-luigi | Curandeiro | 67 |
+| 102 | Murilo Halloween | murilo-halloween | Assassino | 82 |
 
 ## Campeonato
 - Todos contra todos (8 jogadores = 28 partidas, 7 por jogador)
@@ -332,10 +334,10 @@ Usada só como referência de mecânica. Usar código, nome e arte próprios.
 - WebSocket com HTTP de reserva, estado versionado
 
 ## Em aberto
-- Lista dos 100 nomes completa (acrescentar só se o time quiser mais)
+- Lista de 102 nomes completa (acrescentar só se o time quiser mais)
 - Rever o OVR de cada personagem (hoje sorteado dentro da faixa do nível; ajustar à mão em OVERRIDES e na planilha)
 - OVR decide muito (5 pontos de média = ~75% a 80% de vitória). Erro e crítico já deram zebra; falta decidir se reduz o peso do OVR (afeta o preço no leilão)
-- Imagens dos personagens: 67 de 100 (`npm run imagens` lista quem falta)
+- Imagens dos personagens: 81 de 102 (`npm run imagens` lista quem falta)
 - Mais formações? Hoje são 5 por tamanho de time; toda nova precisa passar pela simulação
 
 ## Próximos passos

@@ -36,7 +36,7 @@ function posiciona(s0: AuctionState, id: string): AuctionState {
 
 describe('pool', () => {
   it('tem todos os nomes, ids únicos e OVR de 60 a 95 definido à mão', () => {
-    expect(POOL.length).toBe(100);
+    expect(POOL.length).toBe(102);
     expect(new Set(POOL.map((c) => c.id)).size).toBe(POOL.length);
     expect(POOL.every((c) => c.ovr >= 60 && c.ovr <= 95)).toBe(true);
     expect(POOL.every((c) => OVERRIDES[c.nome]?.classe === c.classe && OVERRIDES[c.nome]?.ovr === c.ovr)).toBe(true);
@@ -325,7 +325,7 @@ describe('leilão', () => {
   });
 
   it('no leilão normal time completo não dá lance; no Chorinho dá, trocando o pior da classe', () => {
-    let s = createAuction(3, [{ ...people[0], formacao: 'muralha' }, { ...people[1], formacao: 'muralha' }], POOL, 23, 0);
+    let s = createAuction(3, [{ ...people[0], formacao: 'muralha' }, { ...people[1], formacao: 'muralha' }], POOL, 24, 0);
     let completoNoNormal = false;
     while (s.fase === 'leilao') {
       const eu = s.players[0];
