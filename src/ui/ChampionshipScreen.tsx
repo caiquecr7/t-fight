@@ -14,7 +14,7 @@ import { Confetti, Toasts, useToasts, type Toast } from './fx';
 import { liveRecord, matchOver, newSession, partialRecord, useLiveSession, type LiveMatch, type LiveSession } from './live';
 import { sideOf as sideFor, useMe } from './me';
 import { play as playSound } from './sound';
-import { StancePicker } from './TeamSetup';
+import { StancePicker } from './Stance';
 
 interface Props {
   champ: Champ;
@@ -22,14 +22,13 @@ interface Props {
   onChange: (c: Champ) => void;
   postura: Stance;
   onPostura: (p: Stance) => void;
-  onEditTeam: () => void;
   onNewGame: () => void;
 }
 
 const sideOf = (f: { a: string; b: string }) => sideFor(f, ME);
 
 /** Treino contra bots: as lutas rodam aqui, na velocidade que o jogador escolher. */
-export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostura, onEditTeam, onNewGame }: Props) {
+export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostura, onNewGame }: Props) {
   const { toasts, push } = useToasts();
   const [speed, setSpeed] = useState(2);
   const champRef = useRef(champ);
@@ -102,7 +101,6 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
       toasts={toasts}
       postura={postura}
       onPostura={changeStance}
-      onEditTeam={onEditTeam}
       action={action}
       liveControls={
         <>
@@ -159,7 +157,6 @@ interface BoardProps {
   postura: Stance;
   /** Ausente para quem só assiste. */
   onPostura?: (s: Stance) => void;
-  onEditTeam?: () => void;
   /** Botão da barra central quando não há luta rolando (jogar rodada, ir para a final, nova partida). */
   action: { label: string; run: () => void } | null;
   /** Controles da barra central durante a rodada (velocidade, pular). */
@@ -180,7 +177,6 @@ export function ChampionshipBoard({
   toasts,
   postura,
   onPostura,
-  onEditTeam,
   action,
   liveControls,
   note,
@@ -336,7 +332,7 @@ export function ChampionshipBoard({
 
       <aside className="champ-live__right">
         {me && lineups[me] && onPostura ? (
-          <MyTeamPanel champ={champ} lineup={lineups[me]} postura={postura} onPostura={onPostura} running={running} onEditTeam={onEditTeam} />
+          <MyTeamPanel champ={champ} lineup={lineups[me]} postura={postura} onPostura={onPostura} running={running} />
         ) : (
           <section className="panel" aria-labelledby="assistindo">
             <h2 id="assistindo" className="panel__title">
@@ -612,10 +608,9 @@ interface MyTeamProps {
   postura: Stance;
   onPostura: (s: Stance) => void;
   running: boolean;
-  onEditTeam?: () => void;
 }
 
-function MyTeamPanel({ champ, lineup, postura, onPostura, running, onEditTeam }: MyTeamProps) {
+function MyTeamPanel({ champ, lineup, postura, onPostura, running }: MyTeamProps) {
   const me = useMe()!;
   const f = getFormation(lineup.formacao!);
   return (
@@ -650,12 +645,6 @@ function MyTeamPanel({ champ, lineup, postura, onPostura, running, onEditTeam }:
         />
       </div>
 
-      {onEditTeam && (
-        <button type="button" className="btn btn--secondary" onClick={onEditTeam} disabled={running || !!champ.campeao}>
-          Mudar formação
-        </button>
-      )}
-      {running && <p className="panel__note">A formação só muda entre as rodadas.</p>}
     </section>
   );
 }

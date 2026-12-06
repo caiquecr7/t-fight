@@ -12,16 +12,14 @@ import { ChampionshipScreen } from './ui/ChampionshipScreen';
 import { FormationScreen } from './ui/FormationScreen';
 import { Lobby, type RoomSetup } from './ui/Lobby';
 import { navigate } from './online/route';
-import { TeamSetup } from './ui/TeamSetup';
 import { Topbar } from './ui/Topbar';
 
-type Phase = 'sala' | 'formacao' | 'leilao' | 'time' | 'campeonato';
+type Phase = 'sala' | 'formacao' | 'leilao' | 'campeonato';
 
 const STEPS: { id: Phase; label: string }[] = [
   { id: 'sala', label: 'Sala' },
   { id: 'formacao', label: 'Formação' },
   { id: 'leilao', label: 'Leilão' },
-  { id: 'time', label: 'Time' },
   { id: 'campeonato', label: 'Campeonato' },
 ];
 
@@ -64,7 +62,13 @@ export function App() {
     const final = autoAuction(room.teamSize, people, POOL, hashSeed(`${room.nome}:teste:${Date.now()}`));
     setAuction(final);
     setMyFormation(final.players.find((p) => p.id === ME)!.formacao);
-    setPhase('time');
+    goChampionship(final);
+  }
+
+  /** O time já está montado (formação + leilão): vai direto ao campeonato, onde só a postura muda. */
+  function goChampionship(a: AuctionState) {
+    setChamp(createChamp(a.players.map((p) => ({ id: p.id, nome: p.nome }))));
+    setPhase('campeonato');
   }
 
   function newGame() {
@@ -110,23 +114,7 @@ export function App() {
               setAuction(final);
               setMyFormation(final.players.find((p) => p.id === ME)!.formacao);
             }}
-            onContinue={() => setPhase('time')}
-          />
-        )}
-        {phase === 'time' && auction && (
-          <TeamSetup
-            auction={auction}
-            formacao={myFormation}
-            postura={myStance}
-            onChange={(f, s) => {
-              setMyFormation(f);
-              setMyStance(s);
-            }}
-            started={champ !== null}
-            onContinue={() => {
-              if (!champ) setChamp(createChamp(auction.players.map((p) => ({ id: p.id, nome: p.nome }))));
-              setPhase('campeonato');
-            }}
+            onContinue={() => auction && goChampionship(auction)}
           />
         )}
         {phase === 'campeonato' && champ && (
@@ -136,7 +124,6 @@ export function App() {
             onChange={setChamp}
             postura={myStance}
             onPostura={setMyStance}
-            onEditTeam={() => setPhase('time')}
             onNewGame={newGame}
           />
         )}

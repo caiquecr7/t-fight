@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { play } from './sound';
 import {
   canStillBid,
@@ -11,9 +11,6 @@ import {
   lotInfo,
   lotOpen,
   maxBid,
-  minBid,
-  replacedBy,
-  cabeNaEscalacao,
   passLot,
   placeBid,
   placeReserve,
@@ -35,6 +32,7 @@ import { money } from './common';
 import { Avatar } from './avatar';
 import { FormationMap, FormationStrip, Portrait, slotsFromOwned } from './field';
 import { LotCard } from './LotCard';
+import { AuctionStage, teamStrength, type AuctionView } from './AuctionStage';
 import { Toasts, useToasts } from './fx';
 import type { RoomSetup } from './Lobby';
 import { useMe } from './me';
@@ -153,8 +151,6 @@ interface BoardProps {
 export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
   const meId = useMe();
   const [erro, setErro] = useState('');
-  const [custom, setCustom] = useState('');
-  const [pops, setPops] = useState<{ id: number; text: string }[]>([]);
   const { toasts, push } = useToasts();
 
   // Conquistas e avisos quando um lote fecha ou alguém cobre seu lance.
@@ -184,33 +180,15 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
     lastLeader.current = leader;
   }, [state, push, meId]);
 
-  function flash(text: string) {
-    const id = Date.now() + Math.random();
-    setPops((p) => [...p, { id, text }]);
-    window.setTimeout(() => setPops((p) => p.filter((x) => x.id !== id)), 900);
-  }
-
   async function bid(valor: number) {
     const e = await actions.bid(valor);
     if (e) return setErro(e);
     setErro('');
-    setCustom('');
-    flash(money(valor));
     play('lance');
   }
 
   async function run(action: () => Promise<string | null>) {
     setErro((await action()) ?? '');
-  }
-
-  function submitCustom(e: FormEvent) {
-    e.preventDefault();
-    const v = Number(custom);
-    if (!custom.trim() || Number.isNaN(v)) {
-      setErro('Digite um valor.');
-      return;
-    }
-    void bid(v);
   }
 
   if (state.status === 'encerrado') return <AuctionOver state={state} onContinue={onContinue} />;
@@ -220,7 +198,6 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
   const me = meId ? state.players.find((p) => p.id === meId) : undefined;
   const open = lotOpen(state, now);
   const inGap = now < state.lotStartsAt;
-  const leader = state.bid ? state.players.find((p) => p.id === state.bid!.playerId) : null;
   const remaining = Math.max(0, state.lotEndsAt - now);
   const secondsLeft = Math.ceil(remaining / 1000);
   const urgent = open && remaining <= 3000;
@@ -240,10 +217,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
   const myTiricas = me?.time.filter((o) => o.tirica) ?? [];
   const nameOf = (id: string) => state.players.find((p) => p.id === id)?.nome ?? '?';
 
-  return (
-    <div className="auction" data-spectator={!me || undefined}>
-      <Toasts toasts={toasts} />
-
+  const stage = (
       <section className="lot" data-classe={shown.classe} data-urgent={urgent || undefined} aria-labelledby="lote-nome">
         <div className="timebar" aria-hidden="true">
           <span
@@ -267,7 +241,9 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
             T
           </span>
           {/* Nova key a cada lote: a carta sai do baralho e vira de novo. Antes do 1º lote ela espera virada. */}
-          <LotCard key={`${shown.id}:${cardDown ? 'verso' : 'frente'}`} char={shown} faceDown={cardDown} titleId="lote-nome" />
+          <div className="lot__scale">
+            <LotCard key={`${shown.id}:${cardDown ? 'verso' : 'frente'}`} char={shown} faceDown={cardDown} titleId="lote-nome" />
+          </div>
         </div>
         {startingChorinho && (
           <div className="stamp stamp--chorinho" role="status">
@@ -341,253 +317,32 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
           </div>
         )}
       </section>
-
-      {me ? (
-        <BiddingPanel
-          state={state}
-          me={me}
-          lot={lot}
-          now={now}
-          open={open}
-          inGap={inGap}
-          urgent={urgent}
-          secondsLeft={secondsLeft}
-          leaderName={leader ? (leader.id === me.id ? 'Você' : leader.nome) : null}
-          pops={pops}
-          custom={custom}
-          setCustom={setCustom}
-          erro={erro}
-          onBid={bid}
-          onSubmitCustom={submitCustom}
-          onPass={() => run(actions.pass)}
-          myTrocaClasse={myTroca ? myTroca.char.classe : null}
-          onChangeFormation={(id) => run(() => actions.changeFormation(id))}
-          onPlace={(slot) => run(() => actions.placeSlot(slot))}
-        />
-      ) : (
-        <section className="bidding" aria-label="Lances">
-          <dl className="score-line score-line--big">
-            <div>
-              <dt>Tempo</dt>
-              <dd>
-                <span className="figure figure--acid" data-urgent={urgent || undefined}>
-                  {String(inGap ? Math.ceil(state.config.lotMs / 1000) : secondsLeft).padStart(2, '0')}
-                </span>{' '}
-                s
-              </dd>
-            </div>
-            <div className="bidding__price">
-              <dt>Maior lance</dt>
-              <dd>
-                <span className="figure figure--price figure--pop" key={state.bid?.valor ?? 0}>
-                  {state.bid ? money(state.bid.valor) : 'R$0'}
-                </span>
-              </dd>
-            </div>
-          </dl>
-          <p className="bidding__leader" aria-live="polite">
-            {inGap ? `A seguir: ${lot.nome} (${CLASSES[lot.classe].nome}).` : leader ? `${leader.nome} está levando.` : 'Sem lances ainda.'}
-          </p>
-          <p className="field__help">Você está assistindo: dá para ver tudo, mas não dar lance.</p>
-        </section>
-      )}
-
-      <section className="room" aria-labelledby="sala-ao-vivo">
-        <h2 id="sala-ao-vivo">Sala ao vivo</h2>
-        <ul className="room-list">
-          {state.players
-            .filter((p) => p.id !== meId)
-            .map((p) => {
-              const f = getFormation(p.formacao);
-              const leading = state.bid?.playerId === p.id;
-              const passed = state.passed.includes(p.id);
-              const out = !leading && !passed && open && !canStillBid(state, p);
-              const forca = teamStrength(p.time);
-              return (
-                <li key={p.id} className="room-list__item" aria-current={leading ? 'true' : undefined} data-idle={passed || out || undefined}>
-                  <div className="room-list__head">
-                    <Avatar id={p.id} nome={p.nome} />
-                    <span className="room-list__name">{p.nome}</span>
-                    <span className="room-list__state">
-                      {leading ? `levando, ${money(state.bid!.valor)}` : passed ? 'passou' : out ? 'fora deste lote' : ''}
-                    </span>
-                    <span className="room-list__stats">
-                      <span className="room-stat room-stat--money num" title="Saldo">
-                        {money(p.saldo)}
-                      </span>
-                      <span className="room-stat num" title="Força média: OVR médio dos lutadores já comprados">
-                        Força {forca ?? '–'}
-                      </span>
-                      <span className="room-list__formation">{f.nome}</span>
-                    </span>
-                  </div>
-                  <FormationMap slots={slotsFromOwned(f, p.time)} size="mini" label={`Mapa de ${p.nome}`} />
-                </li>
-              );
-            })}
-        </ul>
-      </section>
-    </div>
   );
-}
 
-interface BiddingProps {
-  state: AuctionState;
-  me: AuctionState['players'][number];
-  lot: NonNullable<ReturnType<typeof currentLot>>;
-  now: number;
-  open: boolean;
-  inGap: boolean;
-  urgent: boolean;
-  secondsLeft: number;
-  leaderName: string | null;
-  pops: { id: number; text: string }[];
-  custom: string;
-  setCustom: (v: string) => void;
-  erro: string;
-  onBid: (valor: number) => void;
-  onSubmitCustom: (e: FormEvent) => void;
-  onPass: () => void;
-  myTrocaClasse: AuctionState['lots'][number]['classe'] | null;
-  onChangeFormation: (id: string) => void;
-  /** Põe o lutador da reserva na vaga clicada. */
-  onPlace: (slot: number) => void;
-}
+  const reserva = me ? reservaDe(me) : undefined;
+  const canAct = !!me && open && canStillBid(state, me);
+  const iLead = !!me && state.bid?.playerId === me.id;
+  const myMap = me ? (
+    <MyMap
+      state={state}
+      me={me}
+      highlight={reserva ? reserva.char.classe : (myTroca ? myTroca.char.classe : canAct || iLead ? lot.classe : null)}
+      onPick={reserva ? (slot) => void run(() => actions.placeSlot(slot)) : undefined}
+      onChangeFormation={(id) => run(() => actions.changeFormation(id))}
+      reserva={reserva}
+    />
+  ) : null;
 
-/** Lances e o mapa do jogador (só para quem joga). */
-function BiddingPanel(p: BiddingProps) {
-  const { state, me, lot, open, inGap, urgent, secondsLeft, pops, custom, setCustom, erro } = p;
-  const myFormation = getFormation(me.formacao);
-  const myMax = maxBid(state, me.id);
-  const myMin = minBid(state);
-  const iLead = state.bid?.playerId === me.id;
-  const iPassed = state.passed.includes(me.id);
-  const chorinho = state.fase === 'chorinho';
-  const reserva = reservaDe(me);
-  const cabe = cabeNaEscalacao(state, me, lot.classe);
-  const wouldLeave = replacedBy(state, me, lot.classe);
-  const canAct = open && canStillBid(state, me);
-
-  const quick = [
-    { label: '+1', valor: myMin },
-    { label: '+5', valor: (state.bid?.valor ?? 0) + 5 },
-    { label: '+10', valor: (state.bid?.valor ?? 0) + 10 },
-    { label: 'Tudo', valor: myMax },
-  ];
-
-  const sameClass = myFormation.slots.filter((sl) => sl.classe === lot.classe).length;
-  const swap = !wouldLeave
-    ? ''
-    : sameClass > 1
-      ? ` Se ganhar, você escolhe qual ${CLASSES[lot.classe].nome} sai do seu time.`
-      : ` Se ganhar, ${wouldLeave.char.nome} (${wouldLeave.tirica ? 'Tiriça, ' : ''}OVR ${wouldLeave.char.ovr}) sai do seu time.`;
-  let status: string;
-  if (reserva)
-    status = `Escolha a vaga de ${reserva.char.nome} no seu mapa: troque a formação se precisar e clique numa vaga de ${CLASSES[reserva.char.classe].nome} destacada.`;
-  else if (!chorinho && freeSlots(state, me) === 0) status = 'Seu time está completo.';
-  else if (!cabe)
-    status = chorinho
-      ? `Sua formação não tem vaga de ${CLASSES[lot.classe].nome}: este lote não é para você.`
-      : `Nenhuma das suas formações tem vaga livre de ${CLASSES[lot.classe].nome}: este lote não é para você.`;
-  else if (iPassed) status = 'Você passou neste lote.';
-  else if (iLead) status = `Você está levando. Segure!${swap}`;
-  else if (myMin > myMax) status = `Sem saldo para cobrir: seu máximo é ${money(myMax)}.`;
-  else if (chorinho) status = `Seu máximo: ${money(myMax)}.${swap}`;
-  else status = `Seu máximo: ${money(myMax)}. Se ganhar, você escolhe a formação e a vaga dele.`;
-
+  const view: AuctionView = {
+    state, now, meId, me, lot, open, inGap, urgent, secondsLeft, myTroca, stage, myMap,
+    bid: (valor) => void bid(valor),
+    pass: () => void run(actions.pass),
+    erro,
+  };
   return (
     <>
-      <section className="bidding" aria-label="Lances">
-        <dl className="score-line score-line--big">
-          <div>
-            <dt>Tempo</dt>
-            <dd>
-              <span className="figure figure--acid" data-urgent={urgent || undefined} key={urgent ? secondsLeft : 'calmo'}>
-                {String(inGap ? Math.ceil(state.config.lotMs / 1000) : secondsLeft).padStart(2, '0')}
-              </span>{' '}
-              s
-            </dd>
-          </div>
-          <div className="bidding__price">
-            <dt>Maior lance</dt>
-            <dd>
-              <span className="figure figure--price figure--pop" key={state.bid?.valor ?? 0}>
-                {state.bid ? money(state.bid.valor) : 'R$0'}
-              </span>
-              {pops.map((x) => (
-                <span key={x.id} className="float-up" aria-hidden="true">
-                  {x.text}
-                </span>
-              ))}
-            </dd>
-          </div>
-        </dl>
-        <p className="bidding__leader" aria-live="polite">
-          {inGap
-            ? `A seguir: ${lot.nome} (${CLASSES[lot.classe].nome}).`
-            : p.leaderName
-              ? p.leaderName === 'Você'
-                ? 'Você está levando.'
-                : `${p.leaderName} está levando.`
-              : 'Sem lances ainda.'}
-        </p>
-
-        <div className="bidding__quick" role="group" aria-label="Lances rápidos">
-          {quick.map((q) => (
-            <button
-              key={q.label}
-              type="button"
-              className="btn btn--secondary btn--square"
-              disabled={!canAct || q.valor > myMax || q.valor < myMin}
-              onClick={() => p.onBid(q.valor)}
-            >
-              {q.label}
-            </button>
-          ))}
-        </div>
-
-        <form className="bidding__custom" onSubmit={p.onSubmitCustom} noValidate>
-          <label htmlFor="lance" className="visually-hidden">
-            Valor do lance
-          </label>
-          <input
-            id="lance"
-            name="lance"
-            className="input"
-            type="number"
-            inputMode="numeric"
-            min={myMin}
-            max={myMax}
-            placeholder={canAct && myMin <= myMax ? `R$${myMin} a R$${myMax}` : 'Indisponível'}
-            value={custom}
-            disabled={!canAct}
-            aria-invalid={erro ? true : undefined}
-            aria-describedby="lance-ajuda"
-            onChange={(e) => setCustom(e.target.value)}
-          />
-          <button type="submit" className="btn" disabled={!canAct}>
-            Dar lance
-          </button>
-        </form>
-        <p id="lance-ajuda" className={erro ? 'field__help field__help--error' : 'field__help'} role={erro ? 'alert' : undefined}>
-          {erro || status}
-        </p>
-
-        <div className="bidding__pass">
-          <button type="button" className="btn btn--pass" disabled={!canAct} onClick={p.onPass}>
-            Passar este lote
-          </button>
-        </div>
-      </section>
-
-      <MyMap
-        state={state}
-        me={me}
-        highlight={reserva ? reserva.char.classe : (p.myTrocaClasse ?? (canAct || iLead ? lot.classe : null))}
-        onPick={reserva ? p.onPlace : undefined}
-        onChangeFormation={p.onChangeFormation}
-        reserva={reserva}
-      />
+      <Toasts toasts={toasts} />
+      <AuctionStage v={view} />
     </>
   );
 }
@@ -692,11 +447,6 @@ function AguardaVaga({ state, meId, actions }: { state: AuctionState; meId: stri
   );
 }
 
-/** Força média do time: OVR médio dos lutadores já comprados (null se ainda não tem nenhum). */
-function teamStrength(time: { char: { ovr: number } }[]): number | null {
-  return time.length ? Math.round(time.reduce((n, o) => n + o.char.ovr, 0) / time.length) : null;
-}
-
 export function AuctionOver({ state, onContinue }: { state: AuctionState; onContinue?: () => void }) {
   const meId = useMe();
   const me = state.players.find((p) => p.id === meId);
@@ -729,7 +479,7 @@ export function AuctionOver({ state, onContinue }: { state: AuctionState; onCont
       </ul>
       {onContinue && (
         <button type="button" className="btn" onClick={onContinue}>
-          Montar meu time
+          Ir para o campeonato
         </button>
       )}
     </div>

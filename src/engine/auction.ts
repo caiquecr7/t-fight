@@ -529,7 +529,7 @@ export const chorinhoStarting = (s: AuctionState, now: number) =>
 export function setFormation(s: AuctionState, playerId: string, formacao: string): ActionResult {
   const p = player(s, playerId);
   if (!p) return { ok: false, erro: 'Jogador não está na sala.' };
-  if (s.fase !== 'leilao') return { ok: false, erro: 'No Chorinho a formação fica travada. Dá para trocar depois, ao montar o time.' };
+  if (s.fase !== 'leilao') return { ok: false, erro: 'No Chorinho a formação fica travada.' };
   const f = getFormation(formacao);
   if (f.size !== s.config.teamSize) return { ok: false, erro: 'Essa formação é de outro tamanho de time.' };
   const sem = semVaga(p.time.map((o) => o.char), f);

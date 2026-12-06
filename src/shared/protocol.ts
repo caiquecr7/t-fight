@@ -7,7 +7,7 @@ import type { Fixture } from '../engine/championship';
 import type { TeamSize } from '../engine/formations';
 import type { Champ } from '../game';
 
-export type Fase = 'espera' | 'formacao' | 'leilao' | 'time' | 'campeonato' | 'fim';
+export type Fase = 'espera' | 'formacao' | 'leilao' | 'campeonato' | 'fim';
 
 /** Quem joga ocupa uma vaga no leilão e no campeonato; quem assiste só vê. */
 export type Papel = 'jogador' | 'espectador';

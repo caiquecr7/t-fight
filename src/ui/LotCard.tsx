@@ -171,7 +171,7 @@ export function LotCard({ char, faceDown = false, titleId }: Props) {
                       <ClassTag classe={char.classe} />
                       <span className="lotcard__skill">{cls.habilidade}</span>
                     </div>
-                    <p className="lotcard__desc">{cls.descricao}.</p>
+                    <p className="lotcard__desc" title={`${cls.descricao}.`}>{cls.descricao}.</p>
                     <dl className="lotcard__stats">
                       {STATS.map(([key, label]) => (
                         <div key={key}>

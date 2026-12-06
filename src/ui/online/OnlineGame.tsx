@@ -6,7 +6,7 @@ import { toAuctionState, toChamp, toSession, lineupsOf, winnerOf } from '../../o
 import { buscarLuta } from '../../online/api';
 import { useTicker } from '../../online/useRoom';
 import type { Command, CommandResult, RoomView } from '../../shared/protocol';
-import { AuctionBoard, AuctionOver, type AuctionActions } from '../AuctionScreen';
+import { AuctionBoard, type AuctionActions } from '../AuctionScreen';
 import { championNotice, ChampionshipBoard, LutaLoader, matchEndNotice } from '../ChampionshipScreen';
 import { FormationScreen, FormationsAside } from '../FormationScreen';
 import { useToasts } from '../fx';
@@ -14,7 +14,6 @@ import type { MatchRecord } from '../../engine/championship';
 import type { LiveSession } from '../live';
 import { sideOf, useMe } from '../me';
 import { play as playSound } from '../sound';
-import { TeamSetup } from '../TeamSetup';
 
 interface Props {
   view: RoomView;
@@ -29,8 +28,6 @@ export function OnlineGame({ view, send, serverNow, onLeave }: Props) {
       return <OnlineFormation view={view} send={send} serverNow={serverNow} />;
     case 'leilao':
       return <OnlineAuction view={view} send={send} serverNow={serverNow} />;
-    case 'time':
-      return <OnlineTeam view={view} send={send} serverNow={serverNow} />;
     default:
       return <OnlineChampionship view={view} send={send} serverNow={serverNow} onLeave={onLeave} />;
   }
@@ -125,40 +122,10 @@ function OnlineAuction({ view, send, serverNow }: PhaseProps) {
   return <AuctionBoard state={state} now={serverNow()} actions={actions} />;
 }
 
-function OnlineTeam({ view, send, serverNow }: PhaseProps) {
-  const me = useMe();
-  const state = useMemo(() => toAuctionState(view.leilao!), [view.leilao]);
-  const mine = view.membros.find((m) => m.id === me);
-  const note = <ReadyNote view={view} send={send} serverNow={serverNow} />;
-  if (!mine || !view.voce)
-    return (
-      <>
-        <AuctionOver state={state} />
-        {note}
-      </>
-    );
-  return (
-    <TeamSetup
-      auction={state}
-      formacao={mine.formacao!}
-      postura={view.voce.postura}
-      onChange={(f, s) => {
-        if (f !== mine.formacao) void send({ t: 'formacao', id: f });
-        if (s !== view.voce!.postura) void send({ t: 'postura', postura: s });
-      }}
-      started={false}
-      onContinue={() => void send({ t: 'pronto', pronto: !mine.pronto })}
-      continueLabel={mine.pronto ? 'Não estou pronto' : 'Estou pronto'}
-      note={note}
-    />
-  );
-}
-
 function OnlineChampionship({ view, send, serverNow, onLeave }: Props) {
   const me = useMe();
   useTicker(500, view.prazo !== null);
   const { toasts, push } = useToasts();
-  const [editing, setEditing] = useState(false);
   const champ = useMemo(() => toChamp(view.campeonato!), [view.campeonato]);
   const lineups = useMemo(() => lineupsOf(view), [view]);
   const myStance = me && view.voce ? { id: me, postura: view.voce.postura } : null;
@@ -215,22 +182,6 @@ function OnlineChampionship({ view, send, serverNow, onLeave }: Props) {
     // eslint-disable-next-line
   }, [view.versao]);
 
-  if (editing && me && view.leilao && view.voce)
-    return (
-      <TeamSetup
-        auction={toAuctionState(view.leilao)}
-        formacao={view.membros.find((m) => m.id === me)?.formacao ?? ''}
-        postura={view.voce.postura}
-        onChange={(f, s) => {
-          if (f !== view.membros.find((m) => m.id === me)?.formacao)
-            void send({ t: 'formacao', id: f }).then((r) => !r.ok && push('Formação', r.erro, 'alerta'));
-          if (s !== view.voce!.postura) void send({ t: 'postura', postura: s });
-        }}
-        started
-        onContinue={() => setEditing(false)}
-      />
-    );
-
   const left = view.prazo !== null ? Math.max(0, Math.ceil((view.prazo - serverNow()) / 1000)) : null;
   const advance = { run: () => void send({ t: 'avancar' }) };
   let action: { label: string; run: () => void } | null = null;
@@ -251,7 +202,6 @@ function OnlineChampionship({ view, send, serverNow, onLeave }: Props) {
         toasts={toasts}
         postura={view.voce?.postura ?? 'equilibrada'}
         onPostura={me ? (s) => void send({ t: 'postura', postura: s }) : undefined}
-        onEditTeam={me ? () => setEditing(true) : undefined}
         action={action}
         note={
           left !== null && !champ.campeao ? (

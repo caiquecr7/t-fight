@@ -11,7 +11,7 @@ import { initials } from './field';
 import { imageFor } from './images';
 import { Photo } from './photo';
 import { play } from './sound';
-import { STANCES } from './TeamSetup';
+import { STANCES } from './Stance';
 import '../styles/fightercard.css';
 
 export const SPEEDS = [

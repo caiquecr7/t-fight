@@ -7,7 +7,7 @@ import { Hub } from './hub';
 import { Room, type Tempos } from './room';
 
 const T0 = 1_000_000;
-const FAST: Partial<Tempos> = { formacaoMs: 5_000, timeMs: 5_000, pausaRodadaMs: 1_000 };
+const FAST: Partial<Tempos> = { formacaoMs: 5_000, pausaRodadaMs: 1_000 };
 
 function ids() {
   let n = 0;
@@ -206,8 +206,7 @@ describe('partida inteira', () => {
     const { room, host } = newRoom();
     room.command(host.playerId, { t: 'iniciar' }, T0);
     room.command(host.playerId, { t: 'avancar' }, T0);
-    const now = runUntil(room, T0, () => room.s.fase === 'time');
-    room.command(host.playerId, { t: 'avancar' }, now);
+    const now = runUntil(room, T0, () => room.s.fase === 'campeonato');
     expect(room.s.fase).toBe('campeonato');
     expect(room.s.live).toBeNull();
     room.command(host.playerId, { t: 'avancar' }, now);

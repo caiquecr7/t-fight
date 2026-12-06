@@ -30,7 +30,6 @@ export interface Tempos {
   /** Passo do relógio do leilão (bots decidem a cada passo). */
   tickMs: number;
   formacaoMs: number;
-  timeMs: number;
   /** Pausa entre as rodadas do campeonato. */
   pausaRodadaMs: number;
   /** Host fora do ar por mais que isso passa o posto para o próximo jogador conectado. */
@@ -44,7 +43,6 @@ export interface Tempos {
 export const TEMPOS: Tempos = {
   tickMs: 200,
   formacaoMs: 60_000,
-  timeMs: 90_000,
   pausaRodadaMs: 12_000,
   hostAusenteMs: 30_000,
   pilotoMs: 5_000,
@@ -341,9 +339,6 @@ export class Room {
       case 'leilao':
         this.stepAuction(t);
         break;
-      case 'time':
-        if (this.s.prazo !== null && t >= this.s.prazo) this.startChampionship(t);
-        break;
       case 'campeonato':
         this.stepChampionship(t);
         break;
@@ -459,14 +454,13 @@ export class Room {
         return OK;
       case 'pronto':
         if (!jogador) return fail('Quem assiste não precisa ficar pronto.');
-        if (s.fase !== 'formacao' && s.fase !== 'time') return fail('Agora não há o que confirmar.');
+        if (s.fase !== 'formacao') return fail('Agora não há o que confirmar.');
         m.pronto = !!cmd.pronto;
         this.advanceIfReady(now);
         return OK;
       case 'avancar':
         if (!isHost) return fail('Só o host adianta a partida.');
         if (s.fase === 'formacao') return this.startAuction(now);
-        if (s.fase === 'time') return this.startChampionship(now);
         if (s.fase === 'campeonato' && !s.live) {
           s.prazo = now;
           this.stepChampionship(now);
@@ -566,7 +560,7 @@ export class Room {
       s.auction = r.state;
     } else if (s.fase === 'campeonato') {
       if (s.live) return fail('Espere a rodada acabar para mudar a formação.');
-    } else if (s.fase !== 'formacao' && s.fase !== 'time') return fail('Agora não dá para mudar a formação.');
+    } else if (s.fase !== 'formacao') return fail('Agora não dá para mudar a formação.');
     m.formacao = id;
     return OK;
   }
@@ -575,7 +569,6 @@ export class Room {
     const online = this.humanPlayers().filter((m) => m.online);
     if (!online.length || !online.every((m) => m.pronto)) return;
     if (this.s.fase === 'formacao') this.startAuction(now);
-    else if (this.s.fase === 'time') this.startChampionship(now);
   }
 
   private startAuction(now: number): CommandResult {
@@ -637,10 +630,8 @@ export class Room {
         const m = this.member(p.id);
         if (m) m.formacao = p.formacao;
       }
-      for (const m of s.members) m.pronto = m.bot;
-      s.fase = 'time';
-      s.prazo = t + this.tempos.timeMs;
-      this.bump();
+      // O time já está montado (formação escolhida e lutadores arrematados): vai direto ao campeonato.
+      this.startChampionship(t);
     }
   }
 

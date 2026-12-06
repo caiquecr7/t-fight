@@ -2,7 +2,7 @@
 
 Jogo de leilão de personagens + batalha RPG automática, para jogar com os amigos no navegador.
 
-Fluxo: escolher formação no mapa, leilão ao vivo, montar o time, campeonato com lutas animadas.
+Fluxo: escolher formação no mapa, leilão ao vivo, campeonato (com a postura do time) com lutas animadas.
 O design e as regras estão em [contexto-jogo-leilao-rpg.md](contexto-jogo-leilao-rpg.md).
 
 ## Rodar
