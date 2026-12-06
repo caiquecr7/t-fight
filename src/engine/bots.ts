@@ -1,6 +1,6 @@
 // Bots do leilão: cada um calcula quanto um lote vale para ele e dá lances até esse limite.
 
-import { autoPlace, canStillBid, cabeNaEscalacao, createAuction, currentLot, freeSlots, maxBid, minBid, passLot, placeBid, player, replacedBy, replaceSlot, reservaDe, tick, type AuctionState } from './auction';
+import { autoPlace, canStillBid, temVagaNoTime, createAuction, currentLot, freeSlots, maxBid, minBid, passLot, placeBid, player, replacedBy, replaceSlot, reservaDe, tick, type AuctionState } from './auction';
 import type { Character } from './characters';
 import { formationsFor, getFormation, type TeamSize } from './formations';
 import { mulberry32, pick, shuffle, type Rng } from './rng';
@@ -17,7 +17,7 @@ export function botValuation(s: AuctionState, botId: string, rng: Rng): number {
   const lot = currentLot(s);
   if (!bot || !lot) return 0;
   if (s.fase === 'chorinho') return chorinhoValuation(s, botId, lot, rng);
-  if (!cabeNaEscalacao(s, bot, lot.classe)) return 0;
+  if (!temVagaNoTime(s, bot, lot.classe) || vagasDaClasse(s, botId, lot.classe) === 0) return 0; // bot só compra o que cabe na formação dele
   const vagas = freeSlots(s, bot);
   const perSlot = bot.saldo / vagas;
   // OVR 70 vale ~60% da média por vaga; OVR 95 vale ~2x.

@@ -97,10 +97,10 @@ export function FormationMap({ slots, size, highlight, onPick, label }: MapProps
             {lane.items.map((s) =>
               s.char ? (
                 <FilledSlot key={s.i} s={s} size={size} />
-              ) : onPick && highlight === s.slot.classe ? (
-                <button key={s.i} type="button" className="slot slot--empty slot--pick" data-classe={s.slot.classe} data-eligible onClick={() => onPick(s.i)}>
+              ) : onPick ? (
+                <button key={s.i} type="button" className="slot slot--empty slot--pick" data-classe={s.slot.classe} data-eligible={highlight === s.slot.classe || undefined} onClick={() => onPick(s.i)}>
                   <ClassName classe={s.slot.classe} className="slot__class" focusable={false} />
-                  {size === 'full' && <span className="slot__hint">clique para colocar</span>}
+                  {size === 'full' && <span className="slot__hint">{highlight === s.slot.classe ? 'clique para colocar' : 'fora de posição'}</span>}
                 </button>
               ) : (
                 <div

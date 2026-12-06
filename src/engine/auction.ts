@@ -3,7 +3,7 @@
 
 import { CLASS_IDS, CLASSES, TIER_RANGE, tierOf, type ClassId, type Tier } from './classes';
 import type { Character } from './characters';
-import { fitsClasses, fitsStrictly, formationsFor, getFormation, semVaga, type Formation, type TeamSize } from './formations';
+import { fitsStrictly, formationsFor, getFormation, type Formation, type TeamSize } from './formations';
 import { mulberry32, randInt, shuffle } from './rng';
 
 export type { TeamSize };
@@ -17,9 +17,11 @@ export interface AuctionConfig {
   gapMs: number;
   /** Chorinho: tempo para quem ganhou escolher quem sai do time (depois, sai o de menor OVR). */
   swapMs: number;
+  /** Fim dos lotes com lutador ganho sem vaga: depois disso o jogo põe o lutador numa vaga sozinho. */
+  reservaMs: number;
 }
 
-export const DEFAULT_CONFIG: Omit<AuctionConfig, 'teamSize'> = { budget: 100, lotMs: 10_000, extendMs: 3_000, gapMs: 2_200, swapMs: 12_000 };
+export const DEFAULT_CONFIG: Omit<AuctionConfig, 'teamSize'> = { budget: 100, lotMs: 10_000, extendMs: 3_000, gapMs: 2_200, swapMs: 12_000, reservaMs: 20_000 };
 
 /** Chorinho: alguém ganhou o lote e está escolhendo qual lutador da classe sai do time. */
 export interface PendingSwap {
@@ -94,6 +96,8 @@ export interface AuctionState {
   chorinho: { inicio: number; rodadas: number[] } | null;
   /** Troca do Chorinho esperando a escolha do vencedor; o próximo lote só abre depois dela. */
   troca: PendingSwap | null;
+  /** Desde quando o leilão (sem lotes abertos) espera alguém escolher a vaga do lutador ganho; null se não espera. */
+  esperaDesde: number | null;
 }
 
 /**
@@ -139,6 +143,7 @@ export function createAuction(
     fase: 'leilao',
     chorinho: null,
     troca: null,
+    esperaDesde: null,
   };
   return skipDeadLots(s);
 }
@@ -184,15 +189,13 @@ export function replacedBy(s: AuctionState, p: AuctionPlayer, classe: ClassId): 
 }
 
 /**
- * Pode ganhar um lutador desta classe? No leilão normal basta que ALGUMA formação do tamanho do time
- * comporte tudo o que ele já tem mais esse (a formação atual não precisa ter a vaga: ele escolhe a
- * formação depois). No Chorinho a formação fica travada, então vale a vaga da formação atual.
+ * Pode ganhar um lutador desta classe? No leilão normal qualquer classe serve: só não entra quem já
+ * está com o time completo (o lutador de classe sem vaga na formação joga fora de posição). No Chorinho
+ * o time está completo, então vale quem tem um lutador da classe para trocar.
  */
-export function cabeNaEscalacao(s: AuctionState, p: AuctionPlayer, classe: ClassId): boolean {
+export function temVagaNoTime(s: AuctionState, p: AuctionPlayer, classe: ClassId): boolean {
   if (s.fase === 'chorinho') return replaceSlot(p, classe) >= 0;
-  if (freeSlots(s, p) <= 0) return false;
-  const classes = [...p.time.map((o) => o.char.classe), classe];
-  return formationsFor(s.config.teamSize).some((f) => fitsClasses(classes, f));
+  return freeSlots(s, p) > 0;
 }
 
 /** Ainda pode disputar o lote atual: cabe o lutador, dinheiro, não passou, não é quem está levando e não tem reserva sem vaga. */
@@ -201,10 +204,10 @@ export function canStillBid(s: AuctionState, p: AuctionPlayer): boolean {
   if (!lot || s.status !== 'rodando') return false;
   if (s.passed.includes(p.id) || s.bid?.playerId === p.id) return false;
   if (reservaDe(p)) return false;
-  return cabeNaEscalacao(s, p, lot.classe) && maxBid(s, p.id) >= minBid(s);
+  return temVagaNoTime(s, p, lot.classe) && maxBid(s, p.id) >= minBid(s);
 }
 
-const interested = (s: AuctionState, p: AuctionPlayer, lot: Character) => !reservaDe(p) && cabeNaEscalacao(s, p, lot.classe) && maxBid(s, p.id) >= 1;
+const interested = (s: AuctionState, p: AuctionPlayer, lot: Character) => !reservaDe(p) && temVagaNoTime(s, p, lot.classe) && maxBid(s, p.id) >= 1;
 
 export type ActionResult = { ok: true; state: AuctionState } | { ok: false; erro: string };
 
@@ -227,8 +230,7 @@ export function placeBid(s: AuctionState, playerId: string, valor: number, now: 
   const t = checkTurn(s, playerId, now, lotIndex);
   if ('erro' in t) return { ok: false, erro: t.erro };
   const lot = currentLot(s)!;
-  if (!cabeNaEscalacao(s, t.p, lot.classe))
-    return { ok: false, erro: `Nenhuma das suas formações tem vaga${s.fase === 'leilao' ? ' livre' : ''} de ${CLASSES[lot.classe].nome}.` };
+  if (!temVagaNoTime(s, t.p, lot.classe)) return { ok: false, erro: `Sua formação não tem ${CLASSES[lot.classe].nome} para trocar no Chorinho.` };
   if (!Number.isInteger(valor)) return { ok: false, erro: 'O lance precisa ser um valor inteiro.' };
   if (s.bid?.playerId === playerId) return { ok: false, erro: 'Você já tem o maior lance.' };
   if (valor < minBid(s)) return { ok: false, erro: `O lance mínimo é R$${minBid(s)}.` };
@@ -254,8 +256,8 @@ export function passLot(s: AuctionState, playerId: string, now: number, lotIndex
 }
 
 /**
- * Põe o lutador ganho (reserva) numa vaga livre da classe dele, na formação atual do jogador.
- * Quem quer outra formação troca antes com setFormation, que só mostra as que comportam o time.
+ * Põe o lutador ganho (reserva) numa vaga livre da formação atual do jogador.
+ * Vaga de outra classe vale: o lutador joga fora de posição (90% do OVR). Quem quer outra formação troca antes com setFormation.
  */
 export function placeReserve(s: AuctionState, playerId: string, slot: number): ActionResult {
   const p = player(s, playerId);
@@ -265,7 +267,6 @@ export function placeReserve(s: AuctionState, playerId: string, slot: number): A
   if (!r) return { ok: false, erro: 'Você não tem lutador esperando vaga.' };
   const f = getFormation(p.formacao);
   if (!Number.isInteger(slot) || !f.slots[slot]) return { ok: false, erro: 'Essa vaga não existe na sua formação.' };
-  if (f.slots[slot].classe !== r.char.classe) return { ok: false, erro: `${r.char.nome} só entra numa vaga de ${CLASSES[r.char.classe].nome}.` };
   if (p.time.some((o) => o.slot === slot)) return { ok: false, erro: 'Essa vaga já está ocupada.' };
   const time = porVaga(p.time.map((o) => (o === r ? { ...o, slot } : o)));
   return {
@@ -273,6 +274,7 @@ export function placeReserve(s: AuctionState, playerId: string, slot: number): A
     state: skipDeadLots({
       ...s,
       players: s.players.map((x) => (x.id === playerId ? { ...x, time } : x)),
+      esperaDesde: null,
       versao: s.versao + 1,
     }),
   };
@@ -285,8 +287,12 @@ export const settled = (s: AuctionState) => !s.players.some((p) => canStillBid(s
 export function tick(s: AuctionState, now: number): AuctionState {
   if (s.status !== 'rodando') return s;
   if (s.troca) return now >= s.troca.prazo ? resolveSwap(s, s.troca.padrao, now) : s;
-  // Sem lote aberto: o leilão espera a vaga do último lutador ganho.
-  if (!currentLot(s)) return s;
+  // Sem lote aberto: o leilão espera a vaga do último lutador ganho, mas não para sempre.
+  if (!currentLot(s)) {
+    if (s.esperaDesde === null) return { ...s, esperaDesde: now, versao: s.versao + 1 };
+    if (now - s.esperaDesde < s.config.reservaMs) return s;
+    return s.players.reduce((acc, p) => (reservaDe(p) ? autoPlace(acc, p.id) : acc), s);
+  }
   if (now < s.lotStartsAt) return s;
   if (now >= s.lotEndsAt) return closeLot(s, now, 'tempo');
   if (settled(s)) return closeLot(s, now, 'todos-passaram');
@@ -409,6 +415,7 @@ export function autoPlace(s: AuctionState, playerId: string): AuctionState {
   return skipDeadLots({
     ...s,
     players: s.players.map((x) => (x.id === playerId ? encaixa(x, s.config.teamSize) : x)),
+    esperaDesde: null,
     versao: s.versao + 1,
   });
 }
@@ -422,20 +429,24 @@ function encaixa(p: AuctionPlayer, size: TeamSize): AuctionPlayer {
 }
 
 /**
- * Reencaixa o time numa formação: quem já está em campo vai para a vaga da própria classe.
- * Reservas ficam sem vaga, a não ser com `comReservas` (aí entram na primeira vaga livre da classe).
+ * Reencaixa o time numa formação: quem já está em campo vai para a vaga da própria classe e, se não
+ * houver, para uma vaga livre qualquer (fora de posição). Reservas ficam sem vaga, a não ser com
+ * `comReservas` (aí entram na vaga livre da classe ou, na falta dela, em qualquer vaga livre).
  */
 function layout(time: Owned[], f: Formation, comReservas: boolean): Owned[] {
   const usadas = new Set<number>();
-  const vaga = (classe: ClassId): number => {
-    const i = f.slots.findIndex((sl, k) => sl.classe === classe && !usadas.has(k));
-    if (i < 0) throw new Error(`${f.nome} não tem vaga de ${CLASSES[classe].nome}.`);
+  const vaga = (o: Owned, qualquer: boolean): number | null => {
+    const i = f.slots.findIndex((sl, k) => (qualquer || sl.classe === o.char.classe) && !usadas.has(k));
+    if (i < 0) return null;
     usadas.add(i);
     return i;
   };
-  const emCampo = time.map((o) => (o.slot === null ? o : { ...o, slot: vaga(o.char.classe) }));
-  const todos = comReservas ? emCampo.map((o) => (o.slot === null ? { ...o, slot: vaga(o.char.classe) } : o)) : emCampo;
-  return porVaga(todos);
+  const out: Owned[] = time.map((o) => ({ ...o }));
+  // Entram na formação: quem já está em campo e, com `comReservas`, a reserva (que fica por último).
+  const entram = [...out.filter((o) => o.slot !== null), ...(comReservas ? out.filter((o) => o.slot === null) : [])];
+  for (const o of entram) o.slot = vaga(o, false); // 1) cada um na vaga da própria classe
+  for (const o of entram) if (o.slot === null) o.slot = vaga(o, true); // 2) quem ficou sem vaga da classe vai para o que sobrou
+  return porVaga(out);
 }
 
 /** Ordena pela vaga; quem está na reserva (sem vaga) vai para o fim. */
@@ -523,8 +534,8 @@ export const chorinhoStarting = (s: AuctionState, now: number) =>
   s.fase === 'chorinho' && s.lotIndex === s.chorinho?.inicio && now < s.lotStartsAt;
 
 /**
- * Troca de formação durante o leilão: só se todos os lutadores (inclusive o da reserva) couberem
- * nas vagas da própria classe. Quem já está em campo é reencaixado; a reserva continua esperando vaga.
+ * Troca de formação durante o leilão. Quem já está em campo é reencaixado (na vaga da própria classe,
+ * se a formação tiver; senão, fora de posição); a reserva continua esperando vaga.
  */
 export function setFormation(s: AuctionState, playerId: string, formacao: string): ActionResult {
   const p = player(s, playerId);
@@ -532,8 +543,6 @@ export function setFormation(s: AuctionState, playerId: string, formacao: string
   if (s.fase !== 'leilao') return { ok: false, erro: 'No Chorinho a formação fica travada.' };
   const f = getFormation(formacao);
   if (f.size !== s.config.teamSize) return { ok: false, erro: 'Essa formação é de outro tamanho de time.' };
-  const sem = semVaga(p.time.map((o) => o.char), f);
-  if (sem) return { ok: false, erro: `${f.nome} não tem vaga para ${sem.nome} (${CLASSES[sem.classe].nome}).` };
   return {
     ok: true,
     state: {

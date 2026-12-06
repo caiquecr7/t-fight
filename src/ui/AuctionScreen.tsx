@@ -25,7 +25,7 @@ import {
 import { botDecide, botValuation } from '../engine/bots';
 import { CLASSES, tierOf, TIER_NAME, type ClassId } from '../engine/classes';
 import { POOL } from '../engine/characters';
-import { fitsStrictly, formationsFor, getFormation } from '../engine/formations';
+import { formationsFor, getFormation } from '../engine/formations';
 import { hashSeed, mulberry32, shuffle } from '../engine/rng';
 import { ME } from '../game';
 import { money } from './common';
@@ -193,7 +193,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
 
   if (state.status === 'encerrado') return <AuctionOver state={state} onContinue={onContinue} />;
   const lot = currentLot(state);
-  if (!lot) return <AguardaVaga state={state} meId={meId} actions={actions} />;
+  if (!lot) return <AguardaVaga state={state} now={now} meId={meId} actions={actions} />;
 
   const me = meId ? state.players.find((p) => p.id === meId) : undefined;
   const open = lotOpen(state, now);
@@ -383,21 +383,15 @@ function MyMap({ state, me, highlight, onPick, onChangeFormation, reserva }: MyM
       <FormationMap slots={slotsFromOwned(myFormation, me.time)} size="full" highlight={highlight} onPick={onPick} label="Seu mapa de batalha" />
       {reserva && (
         <p className="field__help" role="status">
-          {reserva.char.nome} ({CLASSES[reserva.char.classe].nome}) ainda não tem vaga: clique numa vaga de {CLASSES[reserva.char.classe].nome} destacada
-          no mapa, ou troque a formação antes.
+          {reserva.char.nome} ({CLASSES[reserva.char.classe].nome}) ainda não tem vaga: clique numa vaga de {CLASSES[reserva.char.classe].nome} destacada no mapa
+          (em outra classe ele joga fora de posição, com 90% do OVR) ou troque a formação antes.
         </p>
       )}
       <FormationStrip
         formations={formationsFor(state.config.teamSize)}
         value={me.formacao}
         onChange={onChangeFormation}
-        blocked={(f) =>
-          chorinho
-            ? 'No Chorinho a formação fica travada'
-            : fitsStrictly(me.time.map((o) => o.char), f)
-              ? null
-              : 'Seus lutadores comprados não cabem nesta formação'
-        }
+        blocked={() => (chorinho ? 'No Chorinho a formação fica travada' : null)}
       />
     </section>
   );
@@ -407,11 +401,12 @@ function MyMap({ state, me, highlight, onPick, onChangeFormation, reserva }: MyM
  * Os lotes acabaram, mas quem ganhou um lutador ainda não escolheu a vaga dele: o leilão espera por
  * isso. Quem está só assistindo vê quem falta.
  */
-function AguardaVaga({ state, meId, actions }: { state: AuctionState; meId: string | null; actions: AuctionActions }) {
+function AguardaVaga({ state, now, meId, actions }: { state: AuctionState; now: number; meId: string | null; actions: AuctionActions }) {
   const [erro, setErro] = useState('');
   const me = meId ? state.players.find((p) => p.id === meId) : undefined;
   const reserva = me ? reservaDe(me) : undefined;
   const esperando = state.players.filter((p) => p.id !== meId && reservaDe(p)).map((p) => p.nome);
+  const left = Math.max(0, Math.ceil(((state.esperaDesde ?? now) + state.config.reservaMs - now) / 1000));
   return (
     <div className="auction">
       <section className="lot" aria-labelledby="aguarda-titulo">
@@ -421,8 +416,8 @@ function AguardaVaga({ state, meId, actions }: { state: AuctionState; meId: stri
           </span>
           <span className="stamp__detail">
             {reserva
-              ? `${reserva.char.nome} ganhou o último lote. Escolha a vaga dele no seu mapa para o leilão acabar.`
-              : `Esperando ${esperando.join(' e ')} escolher a vaga do lutador que ganhou.`}
+              ? `${reserva.char.nome} ganhou o último lote. Escolha a vaga dele no seu mapa: em ${left} s o jogo escolhe por você.`
+              : `Esperando ${esperando.join(' e ')} escolher a vaga do lutador que ganhou (${left} s).`}
           </span>
         </div>
       </section>

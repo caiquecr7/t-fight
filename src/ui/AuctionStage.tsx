@@ -1,6 +1,6 @@
 // Tela do leilão: meu time | carta grande + lances | amigos. Guia curto e trilha de lotes no topo.
 import type { ReactNode } from 'react';
-import { canStillBid, cabeNaEscalacao, maxBid, minBid, replacedBy, reservaDe, type AuctionPlayer, type AuctionState, type PendingSwap } from '../engine/auction';
+import { canStillBid, temVagaNoTime, maxBid, minBid, replacedBy, reservaDe, type AuctionPlayer, type AuctionState, type PendingSwap } from '../engine/auction';
 import type { Character } from '../engine/characters';
 import { CLASSES } from '../engine/classes';
 import { getFormation } from '../engine/formations';
@@ -44,21 +44,21 @@ function coach(v: AuctionView): { tone: 'go' | 'wait' | 'alert' | 'info'; title:
   if (v.myTroca)
     return { tone: 'alert', title: 'Escolha quem sai do seu time', text: `${v.myTroca.char.nome} é seu por ${money(v.myTroca.valor)}. Clique no lutador que sai, em ${Math.max(0, Math.ceil((v.myTroca.prazo - v.now) / 1000))} s sai o mais fraco.` };
   const reserva = reservaDe(me);
-  if (reserva) return { tone: 'alert', title: `Escolha a vaga de ${reserva.char.nome} no seu mapa`, text: `Clique numa vaga de ${CLASSES[reserva.char.classe].nome} destacada, ou troque a formação.` };
+  if (reserva) return { tone: 'alert', title: `Escolha a vaga de ${reserva.char.nome} no seu mapa`, text: `Clique numa vaga de ${CLASSES[reserva.char.classe].nome} destacada (em outra classe ele joga fora de posição) ou troque a formação.` };
   if (state.troca) return { tone: 'wait', title: 'Aguarde', text: 'O vencedor está escolhendo quem sai do time dele.' };
   const chorinho = state.fase === 'chorinho';
-  const fits = cabeNaEscalacao(state, me, lot.classe);
+  const fits = temVagaNoTime(state, me, lot.classe);
   const falta = needs(me).join(', ');
   if (inGap) return fits
-    ? { tone: 'info', title: `Próximo: ${lot.nome} (${CLASSES[lot.classe].nome})`, text: 'Cabe no seu time. Prepare o lance.' }
-    : { tone: 'wait', title: `Próximo: ${lot.nome} (${CLASSES[lot.classe].nome})`, text: chorinho ? 'Sua formação não tem esta classe.' : `Não é para você${falta ? `: você procura ${falta}` : ''}.` };
+    ? { tone: 'info', title: `Próximo: ${lot.nome} (${CLASSES[lot.classe].nome})`, text: 'Prepare o lance.' }
+    : { tone: 'wait', title: `Próximo: ${lot.nome} (${CLASSES[lot.classe].nome})`, text: chorinho ? 'Você não tem esta classe para trocar.' : 'Seu time está completo.' };
   if (state.bid?.playerId === me.id) return { tone: 'go', title: 'Você está levando', text: `Segure até o relógio zerar. Lance atual: ${money(state.bid.valor)}.` };
   if (state.passed.includes(me.id)) return { tone: 'wait', title: 'Você passou este lote', text: 'Espere o próximo.' };
-  if (!fits) return { tone: 'wait', title: 'Este lote não é para você', text: `${chorinho ? 'Sua formação não tem esta classe.' : `Você ainda procura: ${falta || 'nada'}.`} Guarde seu saldo (${money(me.saldo)}).` };
+  if (!fits) return { tone: 'wait', title: chorinho ? 'Este lote não é para você' : 'Seu time está completo', text: chorinho ? 'Você não tem esta classe para trocar.' : 'Agora é torcer pelos outros lotes.' };
   if (!canStillBid(state, me) || minBid(state) > maxBid(state, me.id)) return { tone: 'alert', title: 'Sem saldo para cobrir', text: `Seu máximo é ${money(maxBid(state, me.id))}.` };
   const sai = chorinho ? replacedBy(state, me, lot.classe) : undefined;
   if (sai && open) return { tone: 'go', title: `Dê o lance: ${lot.nome} entra no lugar de ${sai.char.nome}`, text: '' };
-  return { tone: open ? 'go' : 'info', title: `Dê o lance: ${lot.nome} cabe na vaga de ${CLASSES[lot.classe].nome}`, text: `Mínimo ${money(minBid(state))}, máximo ${money(maxBid(state, me.id))}. ${falta ? `Ainda faltam: ${falta}.` : ''}` };
+  return { tone: open ? 'go' : 'info', title: `Dê o lance: ${lot.nome} (${CLASSES[lot.classe].nome})`, text: `Mínimo ${money(minBid(state))}, máximo ${money(maxBid(state, me.id))}. ${falta ? `Ainda faltam: ${falta}.` : ''}` };
 }
 
 /** Faixa com todos os lotes, para saber quantos faltam. Só os já resolvidos têm nome (ao passar o mouse): os futuros são quadrados anônimos. */

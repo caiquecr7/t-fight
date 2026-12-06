@@ -29,8 +29,8 @@ export function FormationScreen({ nome, teamSize, value, onChange, rivals, onCon
           Escolha a formação
         </h1>
         <p className="formation__lead">
-          Cada vaga aceita uma classe. No leilão, você só dá lance em quem cabe numa vaga livre. Dá para trocar de formação durante o
-          leilão, se os já comprados couberem.
+          Cada vaga aceita uma classe. No leilão você dá lance em qualquer lutador, enquanto o time não estiver completo; quem fica numa
+          vaga de outra classe joga com 90% do OVR. Dá para trocar de formação durante o leilão.
         </p>
         <FormationPicker formations={formationsFor(teamSize)} value={value} onChange={onChange} name="formacao" />
         <div className="formation__actions">

@@ -1,5 +1,5 @@
 // Formações: cada uma define as vagas do time (classe + linha) no mapa de batalha.
-// No leilão, só dá para dar lance num personagem se a formação tiver vaga livre da classe dele.
+// No leilão dá para dar lance em qualquer personagem enquanto o time não estiver completo; fora da vaga da própria classe ele joga com 90% do OVR.
 
 import type { Line, Stance, TeamInput } from './battle';
 import { CLASSES, type ClassId } from './classes';

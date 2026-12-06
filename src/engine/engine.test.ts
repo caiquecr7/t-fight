@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cabeNaEscalacao, canStillBid, chooseSwap, createAuction, currentLot, type AuctionState, finish, freeSlots, lotCount, lotInfo, maxBid, type Owned, passLot, placeBid, placeReserve, reservaDe, setFormation, tick } from './auction';
+import { temVagaNoTime, canStillBid, chooseSwap, createAuction, currentLot, type AuctionState, finish, freeSlots, lotCount, lotInfo, maxBid, type Owned, passLot, placeBid, placeReserve, reservaDe, setFormation, tick } from './auction';
 import { fitsStrictly, formationsFor, getFormation } from './formations';
 import { createBattle, defaultLines, simulateBattle, type TeamInput } from './battle';
 import { OVERRIDES, POOL, type Character } from './characters';
@@ -18,16 +18,17 @@ function fit(s: AuctionState): AuctionState {
 }
 const T0 = 2_200; // o primeiro lote abre depois da pausa inicial
 const own = (char: Character, slot: number | null): Owned => ({ char, preco: 1, tirica: false, slot });
-/** Quem ganhou um lutador escolhe a vaga: troca para uma formação que comporta o time e clica numa vaga livre da classe dele. */
+/** Quem ganhou um lutador escolhe a vaga: troca para uma formação que comporta o time (se houver) e clica numa vaga livre, de preferência da classe dele. */
 function posiciona(s0: AuctionState, id: string): AuctionState {
   const p0 = s0.players.find((p) => p.id === id)!;
   const r0 = reservaDe(p0)!;
   const chars = p0.time.map((o) => o.char);
-  const f = formationsFor(s0.config.teamSize).find((x) => fitsStrictly(chars, x))!;
+  const f = formationsFor(s0.config.teamSize).find((x) => fitsStrictly(chars, x)) ?? getFormation(p0.formacao);
   const troca = setFormation(s0, id, f.id);
   if (!troca.ok) throw new Error(troca.erro);
   const p = troca.state.players.find((x) => x.id === id)!;
-  const slot = getFormation(p.formacao).slots.findIndex((sl, i) => sl.classe === r0.char.classe && !p.time.some((o) => o.slot === i));
+  const livres = getFormation(p.formacao).slots.map((sl, i) => ({ sl, i })).filter(({ i }) => !p.time.some((o) => o.slot === i));
+  const slot = (livres.find(({ sl }) => sl.classe === r0.char.classe) ?? livres[0]).i;
   const r = placeReserve(troca.state, id, slot);
   if (!r.ok) throw new Error(r.erro);
   return r.state;
@@ -79,15 +80,15 @@ describe('leilão', () => {
     expect(r2.ok && r2.state.lotEndsAt).toBe(T0 + 10_000);
   });
 
-  it('lance vale se alguma formação comporta o lutador, mesmo sem vaga na formação atual', () => {
-    // 'eu' está em Vanguarda, que não tem mago; Santuário tem.
+  it('lance vale mesmo sem vaga da classe na formação atual', () => {
+    // 'eu' está em Vanguarda, que não tem mago.
     const s = { ...createAuction(5, people, POOL, 3, 0), lots: [POOL.find((c) => c.classe === 'mago')!], lotIndex: 0 };
     expect(getFormation(s.players[0].formacao).slots.some((sl) => sl.classe === 'mago')).toBe(false);
-    expect(cabeNaEscalacao(s, s.players[0], 'mago')).toBe(true);
+    expect(temVagaNoTime(s, s.players[0], 'mago')).toBe(true);
     expect(placeBid(s, 'eu', 1, T0).ok).toBe(true);
   });
 
-  it('não dá lance quando nenhuma formação comporta mais um lutador da classe', () => {
+  it('lance vale até sem vaga da classe em nenhuma formação: o lutador joga fora de posição', () => {
     const base = createAuction(3, people.map((p) => ({ ...p, formacao: 'muralha' })), POOL, 3, 0);
     const [t1, t2, t3] = POOL.filter((c) => c.classe === 'tanque');
     const s = {
@@ -96,9 +97,9 @@ describe('leilão', () => {
       lotIndex: 0,
       players: base.players.map((p) => (p.id === 'eu' ? { ...p, time: [own(t1, 0), own(t2, 1)] } : p)),
     };
-    // Time de 3: nenhuma formação tem 3 vagas de tanque.
-    expect(cabeNaEscalacao(s, s.players[0], 'tanque')).toBe(false);
-    expect(placeBid(s, 'eu', 1, T0).ok).toBe(false);
+    // Time de 3 com 2 tanques: nenhuma formação tem 3 vagas de tanque, mas ainda sobra uma vaga no time.
+    expect(temVagaNoTime(s, s.players[0], 'tanque')).toBe(true);
+    expect(placeBid(s, 'eu', 1, T0).ok).toBe(true);
   });
 
   it('lutador ganho fica na reserva sem entrar sozinho numa vaga, e o lance fica travado até a vaga ser escolhida', () => {
@@ -111,23 +112,27 @@ describe('leilão', () => {
     expect(eu.time[0].slot).toBeNull();
     expect(eu.saldo).toBe(70);
     expect(placeBid(s, 'eu', 1, s.lotStartsAt).ok).toBe(false);
-    const outraClasse = getFormation(eu.formacao).slots.findIndex((sl) => sl.classe !== eu.time[0].char.classe);
-    expect(placeReserve(s, 'eu', outraClasse).ok).toBe(false);
     expect(placeReserve(s, 'eu', 99).ok).toBe(false);
+    // Vaga de outra classe vale (fora de posição).
+    const outraClasse = getFormation(eu.formacao).slots.findIndex((sl) => sl.classe !== eu.time[0].char.classe);
+    const fora = placeReserve(s, 'eu', outraClasse);
+    expect(fora.ok).toBe(true);
+    if (fora.ok) expect(fora.state.players.find((p) => p.id === 'eu')!.time[0].slot).toBe(outraClasse);
     s = posiciona(s, 'eu');
     const depois = s.players.find((p) => p.id === 'eu')!;
     expect(reservaDe(depois)).toBeUndefined();
     expect(depois.time[0].slot).not.toBeNull();
   });
 
-  it('formação só fica disponível se comporta o lutador da reserva', () => {
+  it('qualquer formação do tamanho do time serve, mesmo sem vaga da classe do lutador da reserva', () => {
     let s = fit(createAuction(5, people, POOL, 7, 0));
     const r = placeBid(s, 'eu', 30, T0);
     if (!r.ok) throw new Error(r.erro);
     s = tick(r.state, T0 + 10_000);
-    const cls = s.players[0].time[0].char.classe;
     for (const f of formationsFor(5)) {
-      expect(setFormation(s, 'eu', f.id).ok).toBe(f.slots.some((sl) => sl.classe === cls));
+      const t = setFormation(s, 'eu', f.id);
+      expect(t.ok).toBe(true);
+      if (t.ok) expect(reservaDe(t.state.players[0])).toBeDefined(); // continua esperando vaga
     }
   });
 
@@ -141,8 +146,26 @@ describe('leilão', () => {
     expect(s.fase).toBe('leilao');
     expect(s.status).toBe('rodando');
     expect(currentLot(s)).toBeUndefined();
-    expect(tick(s, s.lotEndsAt + 60_000)).toBe(s);
-    s = posiciona(s, 'eu');
+    // Espera, mas não para sempre: o relógio da espera começa no primeiro tique e a escolha é a vaga que o jogador der.
+    const t0 = s.lotEndsAt + 1_000;
+    const esperando = tick(s, t0);
+    expect(esperando.esperaDesde).toBe(t0);
+    expect(tick(esperando, t0 + esperando.config.reservaMs - 1)).toBe(esperando);
+    s = posiciona(esperando, 'eu');
+    expect(s.fase).toBe('chorinho');
+    expect(s.esperaDesde).toBeNull();
+  });
+
+  it('se o jogador não escolhe a vaga a tempo, o jogo escolhe por ele e o leilão segue', () => {
+    let s = createAuction(3, people.map((p) => ({ ...p, formacao: 'muralha' })), POOL, 5, 0);
+    while (s.lotIndex < s.lots.length - 1) s = tick(s, s.lotEndsAt);
+    const r = placeBid(s, 'eu', 5, s.lotStartsAt);
+    if (!r.ok) throw new Error(r.erro);
+    s = tick(r.state, r.state.lotEndsAt);
+    const t0 = s.lotEndsAt + 1_000;
+    s = tick(s, t0); // começa a espera
+    s = tick(s, t0 + s.config.reservaMs); // acabou o prazo
+    expect(reservaDe(s.players.find((p) => p.id === 'eu')!)).toBeUndefined();
     expect(s.fase).toBe('chorinho');
   });
 
@@ -178,17 +201,34 @@ describe('leilão', () => {
     expect(currentLot(s)).toBeDefined();
   });
 
-  it('troca de formação só se os comprados couberem', () => {
+  it('troca de formação vale para qualquer formação do mesmo tamanho; lutador sem vaga da classe vai para outra vaga', () => {
     let s = fit(createAuction(5, people, POOL, 7, 0));
     const r = placeBid(s, 'eu', 30, T0);
     if (!r.ok) throw new Error(r.erro);
     s = tick(r.state, T0 + 10_000);
-    const bought = s.players.find((p) => p.id === 'eu')!.time[0].char.classe;
-    const fits = ['ferro', 'vanguarda', 'artilharia', 'cacadores', 'santuario'].filter((f) => getFormation(f).slots.some((sl) => sl.classe === bought));
-    const nope = ['ferro', 'vanguarda', 'artilharia', 'cacadores', 'santuario'].filter((f) => !fits.includes(f));
-    expect(setFormation(s, 'eu', fits[0]).ok).toBe(true);
-    if (nope[0]) expect(setFormation(s, 'eu', nope[0]).ok).toBe(false);
+    s = posiciona(s, 'eu');
+    const eu = s.players.find((p) => p.id === 'eu')!;
+    for (const f of formationsFor(5)) {
+      const t = setFormation(s, 'eu', f.id);
+      expect(t.ok).toBe(true);
+      // Com um lutador em campo, ele sempre ganha uma vaga na formação nova (da própria classe, se houver).
+      if (t.ok) expect(t.state.players.find((p) => p.id === 'eu')!.time[0].slot).not.toBeNull();
+    }
+    expect(eu.time).toHaveLength(1);
     expect(setFormation(s, 'eu', 'muralha').ok).toBe(false); // tamanho errado
+  });
+
+  it('trocar para uma formação sem vaga da classe põe o lutador em outra vaga (fora de posição)', () => {
+    const base = createAuction(3, people.map((p) => ({ ...p, formacao: 'faisca' })), POOL, 3, 0);
+    const [m1, m2] = POOL.filter((c) => c.classe === 'mago');
+    const s = { ...base, players: base.players.map((p) => (p.id === 'eu' ? { ...p, time: [own(m1, 1), own(m2, 2)] } : p)) };
+    const r = setFormation(s, 'eu', 'muralha'); // Muralha: 2 tanques + 1 guerreiro, nenhuma vaga de mago
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      const slots = r.state.players.find((p) => p.id === 'eu')!.time.map((o) => o.slot);
+      expect(slots.every((x) => x !== null)).toBe(true);
+      expect(new Set(slots).size).toBe(2);
+    }
   });
 
   it('cobra o vencedor e preenche vagas com Tiriça da mesma classe no fim', () => {
