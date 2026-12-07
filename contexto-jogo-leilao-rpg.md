@@ -104,7 +104,7 @@ Cada personagem tem uma nota geral de 0 a 100, mas a escala é comprimida: ningu
 
 | Nível | OVR | Onde aparece |
 |---|---|---|
-| Tiriça | 60 a 69 | Só para preencher vagas vazias no fim do leilão normal (antes do Chorinho) |
+| Tiriça | 60 a 69 | Nos lotes do leilão normal (alguns personagens do pool já têm esse OVR) e para preencher vagas vazias no fim do leilão normal (antes do Chorinho) |
 | Comum | 70 a 79 | Leilão |
 | Raro | 80 a 87 | Leilão |
 | Lendário | 88 a 95 | Leilão |
