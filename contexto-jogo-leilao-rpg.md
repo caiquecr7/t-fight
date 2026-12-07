@@ -62,14 +62,14 @@ Escolhido na criação da partida (sala online ou treino). Vale tudo do leilão 
 - Não há fase de formação nem vagas por classe: cada um monta o time que quiser, até o limite de 3 ou 5. O lutador comprado entra direto no time
 - Com o time cheio dá para continuar dando lance em qualquer lote, usando o saldo inteiro. Quem ganha escolhe qual dos seus sai (qualquer classe); o que sai deixa o jogo, sem reembolso, e só paga quando a troca fecha. Se o tempo acabar (12 s), sai o de menor OVR
 - O leilão normal só acaba quando os lotes acabam (time cheio não encerra)
-- Posição automática pela classe: Tanque e Guerreiro na frente, os outros atrás; sem nenhum dos dois, o de mais PV vai para a frente. Não existe "fora de posição"
+- Posição automática pela classe: Tanque e Guerreiro na frente, os outros atrás, sempre (sem nenhum dos dois, a frente fica vazia). Não existe "fora de posição"
 - Vaga vazia no fim recebe um Tiriça do pool, da classe que o time menos tem. Depois vem o Chorinho com uma rodada só (um lutador de cada classe)
 - Atenção ao equilíbrio: sem formação algumas composições são bem mais fortes que outras (com OVR igual, as melhores vencem ~80% contra a média de todas as composições)
 
 ## Formações (mapa)
 O mapa tem duas linhas: Frente (apanha primeiro) e Trás. Cada formação diz a classe de cada vaga e em que linha ela fica.
 A escolha é feita antes do leilão e todos veem o mapa dos outros jogadores, com as vagas preenchidas em tempo real.
-Depois do leilão, o jogador pode trocar para qualquer formação do mesmo tamanho; quem ficar numa vaga de outra classe luta **fora de posição**, com 90% do OVR.
+Depois do leilão, o jogador pode trocar para qualquer formação do mesmo tamanho; quem ficar numa vaga de outra classe luta **fora de posição**, com 90% do OVR, mas continua na linha da classe dele.
 
 Time de 3:
 
@@ -142,7 +142,7 @@ Cada personagem tem uma nota geral de 0 a 100, mas a escala é comprimida: ningu
 - Dano = max(1, Ataque x 3 - Defesa x 1,5 + 1d6), depois os multiplicadores (vantagem, habilidade, Guarda, posturas)
 - Zebra: cada ataque (e cada alvo da Explosão) erra com 20% de chance, sem dano (aparece "Errou"); e 10% das vezes é crítico, com dano x2 (aparece "!")
 - Vantagem (+25% dano): Tanque > Assassino > Mago > Tanque. Guerreiro e Curandeiro são neutros
-- Posições: dadas pela formação (frente ou trás); toda formação tem pelo menos 1 na frente
+- Posições: dadas pela classe. Tanque e Guerreiro ficam na frente; Assassino, Mago e Curandeiro, atrás. Ninguém muda de linha; se um time não tem ninguém na frente, os de trás viram alvo direto
 - Alvo: inimigo aleatório da linha da frente; quando a frente cai toda, a linha de trás vira alvo (exceções: Furtivo e Explosão)
 - Fadiga: a partir da rodada 8, todo dano aumenta 35% por rodada (rodada 8: +35%, rodada 10: +105%) e as curas caem pela metade. Acaba com lutas travadas por Curandeiros
 - Limite de 20 rodadas; se ninguém vencer, é empate (com a fadiga, quase não acontece)

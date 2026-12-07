@@ -3,7 +3,7 @@
 import type { Owned } from '../engine/auction';
 import { CLASSES, type ClassId } from '../engine/classes';
 import type { Character } from '../engine/characters';
-import type { Line } from '../engine/battle';
+import { linhaDa, type Line } from '../engine/battle';
 import { compositionParts, compositionText, formacaoLivre, getFormation, LIVRE, placeTeam, type Formation } from '../engine/formations';
 import { imageFor } from './images';
 import { Photo } from './photo';
@@ -65,7 +65,8 @@ export interface MapSlot {
 export function slotsFromOwned(f: Formation, owned: Owned[]): MapSlot[] {
   return f.slots.map((slot, i) => {
     const o = owned.find((x) => x.slot === i);
-    return { slot, char: o?.char ?? null, tirica: o?.tirica, preco: o?.preco, foraDePosicao: !!o && o.char.classe !== slot.classe };
+    // Fora de posição, o lutador aparece na linha da classe dele, não na da vaga que ocupa.
+    return { slot: o ? { ...slot, linha: linhaDa(o.char.classe) } : slot, char: o?.char ?? null, tirica: o?.tirica, preco: o?.preco, foraDePosicao: !!o && o.char.classe !== slot.classe };
   });
 }
 

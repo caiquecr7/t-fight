@@ -91,10 +91,7 @@ export interface BattleResult {
 }
 
 export function buildFighters(team: TeamInput, side: 0 | 1): Fighter[] {
-  const membros = team.membros.some((m) => m.linha === 'frente')
-    ? team.membros
-    : team.membros.map((m, i) => (i === 0 ? { ...m, linha: 'frente' as Line } : m));
-  return membros.map((m, i) => {
+  return team.membros.map((m, i) => {
     const s = effectiveStats(m.char.classe, m.char.ovr);
     const pvMax = Math.round(s.vida * RULES.hpPerVida);
     return {
@@ -282,19 +279,10 @@ export function createBattle(a: TeamInput, b: TeamInput, seed: number): LiveBatt
   };
 }
 
-/** Posição padrão: Tanque e Guerreiro na frente; se não houver nenhum, o de mais PV vai para a frente. */
-export function defaultLines(chars: Character[]): TeamMember[] {
-  const membros: TeamMember[] = chars.map((char) => ({
-    char,
-    linha: char.classe === 'tanque' || char.classe === 'guerreiro' ? 'frente' : 'tras',
-  }));
-  if (!membros.some((m) => m.linha === 'frente') && membros.length) {
-    const hp = (m: TeamMember) => CLASSES[m.char.classe].vida * m.char.ovr;
-    const sturdiest = membros.reduce((best, m) => (hp(m) > hp(best) ? m : best));
-    sturdiest.linha = 'frente';
-  }
-  return membros;
-}
+/** A linha é da classe e nunca muda: Tanque e Guerreiro na frente, os outros atrás. */
+export const linhaDa = (classe: ClassId): Line => (classe === 'tanque' || classe === 'guerreiro' ? 'frente' : 'tras');
+
+export const defaultLines = (chars: Character[]): TeamMember[] => chars.map((char) => ({ char, linha: linhaDa(char.classe) }));
 
 export function className(id: ClassId): string {
   return CLASSES[id].nome;

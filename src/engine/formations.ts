@@ -1,7 +1,7 @@
 // Formações: cada uma define as vagas do time (classe + linha) no mapa de batalha.
 // No leilão dá para dar lance em qualquer personagem enquanto o time não estiver completo; fora da vaga da própria classe ele joga com 90% do OVR.
 
-import { defaultLines, type Line, type Stance, type TeamInput } from './battle';
+import { defaultLines, linhaDa, type Line, type Stance, type TeamInput } from './battle';
 import { CLASSES, type ClassId } from './classes';
 import type { Character } from './characters';
 
@@ -50,10 +50,7 @@ export const formationsFor = (size: TeamSize) => FORMATIONS.filter((f) => f.size
 export const LIVRE = 'livre';
 const NOME_LIVRE = 'Time livre';
 
-/**
- * Modo sem formação: as vagas saem do próprio time, na ordem dele. A linha é dada pela classe
- * (Tanque e Guerreiro na frente; sem nenhum dos dois, o de mais PV vai para a frente).
- */
+/** Modo sem formação: as vagas saem do próprio time, na ordem dele, cada um na linha da sua classe. */
 export function formacaoLivre(chars: Character[]): Formation {
   const slots = defaultLines(chars).map((m) => ({ classe: m.char.classe, linha: m.linha }));
   return { id: LIVRE, nome: NOME_LIVRE, size: chars.length as TeamSize, slots };
@@ -89,7 +86,7 @@ export interface Placement {
 
 /**
  * Encaixa os personagens nas vagas: primeiro cada um na vaga da própria classe,
- * depois quem sobrou nas vagas que sobraram (fora de posição).
+ * depois quem sobrou nas vagas que sobraram (fora de posição, mas na linha da própria classe).
  */
 export function placeTeam(chars: Character[], f: Formation): Placement[] {
   const placed: Placement[] = f.slots.map((slot) => ({ slot, char: null, foraDePosicao: false }));
@@ -104,6 +101,7 @@ export function placeTeam(chars: Character[], f: Formation): Placement[] {
     if (p) {
       p.char = c;
       p.foraDePosicao = true;
+      p.slot = { ...p.slot, linha: linhaDa(c.classe) };
     }
   }
   return placed;

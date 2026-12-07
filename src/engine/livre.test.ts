@@ -2,10 +2,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { type AuctionState, chooseSwap, createAuction, currentLot, finish, freeSlots, maxBid, type Owned, placeBid, reservaDe, setFormation, tick } from './auction';
+import { buildFighters } from './battle';
 import { autoAuction } from './bots';
 import { POOL, type Character } from './characters';
 import { tierOf, type ClassId } from './classes';
-import { formacaoLivre, formationOf, lineupFrom, LIVRE } from './formations';
+import { formationOf, lineupFrom, LIVRE } from './formations';
 
 const people = ['eu', 'b1', 'b2', 'b3'].map((id) => ({ id, nome: id, bot: false, formacao: 'vanguarda' }));
 const create = (size: 3 | 5 = 3) => createAuction(size, people, POOL, 7, 0, { modo: 'livre' });
@@ -102,8 +103,16 @@ describe('modo sem formação', () => {
     expect(t.membros.map((m) => m.char.ovr).sort()).toEqual(chars.map((c) => c.ovr).sort());
   });
 
-  it('time sem Tanque nem Guerreiro manda o mais resistente para a frente', () => {
-    const chars = [...ofClass('mago').slice(0, 2), ofClass('curandeiro')[0]];
-    expect(formacaoLivre(chars).slots.map((sl) => sl.linha)).toEqual(['tras', 'tras', 'frente']);
+  it('sem Tanque nem Guerreiro ninguém vai para a frente, nem na luta', () => {
+    const chars = [...ofClass('curandeiro').slice(0, 2), ofClass('mago')[0]];
+    const t = lineupFrom('eu', chars, formationOf(LIVRE, chars), 'equilibrada');
+    expect(buildFighters(t, 0).map((f) => f.linha)).toEqual(['tras', 'tras', 'tras']);
+  });
+
+  it('fora de posição numa formação, o lutador continua na linha da classe dele', () => {
+    // 'duelo' = 2 Guerreiros na frente e 1 Curandeiro atrás.
+    const chars = [ofClass('guerreiro')[0], ...ofClass('curandeiro').slice(0, 2)];
+    const t = lineupFrom('eu', chars, formationOf('duelo', chars), 'equilibrada');
+    expect(t.membros.map((m) => `${m.char.classe}:${m.linha}`).sort()).toEqual(['curandeiro:tras', 'curandeiro:tras', 'guerreiro:frente']);
   });
 });
