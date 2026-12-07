@@ -3,7 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
 import { CLASSES, tierOf, TIER_NAME, type Tier } from '../engine/classes';
-import { getFormation } from '../engine/formations';
+import { formationName } from '../engine/formations';
 import { actorOf, applyEvents, describeEvent } from '../engine/playback';
 import { Avatar } from './avatar';
 import { CrowdLights } from './crowd';
@@ -114,7 +114,7 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
               {mine === s && <span className="scoreboard__you">você</span>}
             </span>
             <span className="scoreboard__meta">
-              {teams[s].formacao ? `${getFormation(teams[s].formacao!).nome} · ` : ''}
+              {teams[s].formacao ? `${formationName(teams[s].formacao!)} · ` : ''}
               {stanceName(teams[s].postura)}
             </span>
           </div>

@@ -3,7 +3,8 @@
 import type { Owned } from '../engine/auction';
 import { CLASSES, type ClassId } from '../engine/classes';
 import type { Character } from '../engine/characters';
-import { compositionParts, compositionText, placeTeam, type Formation, type Slot } from '../engine/formations';
+import type { Line } from '../engine/battle';
+import { compositionParts, compositionText, formacaoLivre, getFormation, LIVRE, placeTeam, type Formation } from '../engine/formations';
 import { imageFor } from './images';
 import { Photo } from './photo';
 
@@ -50,10 +51,11 @@ export function ClassTag({ classe }: { classe: ClassId }) {
   );
 }
 
-const LINE_NAME = { frente: 'Frente', tras: 'Trás' } as const;
+const LINE_NAME = { frente: 'Frente', tras: 'Trás', vaga: 'Livre' } as const;
 
 export interface MapSlot {
-  slot: Slot;
+  /** Modo sem formação: vaga ainda sem lutador não tem classe nem linha ('vaga'). */
+  slot: { classe: ClassId | null; linha: Line | 'vaga' };
   char: Character | null;
   foraDePosicao?: boolean;
   tirica?: boolean;
@@ -71,6 +73,15 @@ export function slotsFromChars(f: Formation, chars: Character[]): MapSlot[] {
   return placeTeam(chars, f).map((p) => ({ slot: p.slot, char: p.char, foraDePosicao: p.foraDePosicao }));
 }
 
+/** Mapa de um time no leilão, com ou sem formação. */
+export function mapSlots(formacao: string, owned: Owned[], size: number): MapSlot[] {
+  if (formacao !== LIVRE) return slotsFromOwned(getFormation(formacao), owned);
+  const f = formacaoLivre(owned.map((o) => o.char));
+  const cheias: MapSlot[] = owned.map((o, i) => ({ slot: f.slots[i], char: o.char, tirica: o.tirica, preco: o.preco }));
+  const vazias: MapSlot[] = Array.from({ length: size - owned.length }, () => ({ slot: { classe: null, linha: 'vaga' }, char: null }));
+  return [...cheias, ...vazias];
+}
+
 interface MapProps {
   slots: MapSlot[];
   size: 'full' | 'mini';
@@ -83,7 +94,8 @@ interface MapProps {
 
 /** O campo: a linha da frente em cima (mais perto do inimigo), a de trás embaixo. */
 export function FormationMap({ slots, size, highlight, onPick, label }: MapProps) {
-  const lanes = (['frente', 'tras'] as const).map((linha) => ({
+  const linhas = slots.some((s) => s.slot.linha === 'vaga') ? (['frente', 'tras', 'vaga'] as const) : (['frente', 'tras'] as const);
+  const lanes = linhas.map((linha) => ({
     linha,
     items: slots.map((s, i) => ({ ...s, i })).filter((s) => s.slot.linha === linha),
   }));
@@ -97,6 +109,10 @@ export function FormationMap({ slots, size, highlight, onPick, label }: MapProps
             {lane.items.map((s) =>
               s.char ? (
                 <FilledSlot key={s.i} s={s} size={size} />
+              ) : !s.slot.classe ? (
+                <div key={s.i} className="slot slot--empty">
+                  <span className="slot__hint">vaga livre</span>
+                </div>
               ) : onPick ? (
                 <button key={s.i} type="button" className="slot slot--empty slot--pick" data-classe={s.slot.classe} data-eligible={highlight === s.slot.classe || undefined} onClick={() => onPick(s.i)}>
                   <ClassName classe={s.slot.classe} className="slot__class" focusable={false} />

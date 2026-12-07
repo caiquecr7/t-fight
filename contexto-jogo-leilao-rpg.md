@@ -57,6 +57,15 @@ Validação do lance (no servidor):
 - rejeitar se lote errado ou encerrado, sem vaga, valor não inteiro ou <= lance atual, ou acima do máximo
 - ao aceitar: fim = max(fim, agora + 3000); versao++
 
+## Modo sem formação
+Escolhido na criação da partida (sala online ou treino). Vale tudo do leilão acima, menos o que depende de formação:
+- Não há fase de formação nem vagas por classe: cada um monta o time que quiser, até o limite de 3 ou 5. O lutador comprado entra direto no time
+- Com o time cheio dá para continuar dando lance em qualquer lote, usando o saldo inteiro. Quem ganha escolhe qual dos seus sai (qualquer classe); o que sai deixa o jogo, sem reembolso, e só paga quando a troca fecha. Se o tempo acabar (12 s), sai o de menor OVR
+- O leilão normal só acaba quando os lotes acabam (time cheio não encerra)
+- Posição automática pela classe: Tanque e Guerreiro na frente, os outros atrás; sem nenhum dos dois, o de mais PV vai para a frente. Não existe "fora de posição"
+- Vaga vazia no fim vira Tiriça da classe que o time menos tem. Depois vem o Chorinho com uma rodada só (um lutador de cada classe)
+- Atenção ao equilíbrio: sem formação algumas composições são bem mais fortes que outras (com OVR igual, as melhores vencem ~80% contra a média de todas as composições)
+
 ## Formações (mapa)
 O mapa tem duas linhas: Frente (apanha primeiro) e Trás. Cada formação diz a classe de cada vaga e em que linha ela fica.
 A escolha é feita antes do leilão e todos veem o mapa dos outros jogadores, com as vagas preenchidas em tempo real.

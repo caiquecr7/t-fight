@@ -1,9 +1,9 @@
 // Tela do leilão: meu time | carta grande + lances | amigos. Guia curto e trilha de lotes no topo.
 import type { ReactNode } from 'react';
-import { canStillBid, temVagaNoTime, maxBid, minBid, replacedBy, reservaDe, type AuctionPlayer, type AuctionState, type PendingSwap } from '../engine/auction';
+import { canStillBid, temVagaNoTime, maxBid, minBid, modoLivre, replacedBy, reservaDe, type AuctionPlayer, type AuctionState, type PendingSwap } from '../engine/auction';
 import type { Character } from '../engine/characters';
 import { CLASSES } from '../engine/classes';
-import { getFormation } from '../engine/formations';
+import { formationName, getFormation, LIVRE } from '../engine/formations';
 import { Avatar } from './avatar';
 import { money } from './common';
 import { Portrait } from './field';
@@ -32,11 +32,13 @@ export interface AuctionView {
   erro: string;
 }
 
-/** Classes que ainda faltam no time (vagas livres da formação). */
+/** Classes que ainda faltam no time (vagas livres da formação; sem formação não há classe certa). */
 const needs = (p: AuctionPlayer) =>
-  getFormation(p.formacao)
-    .slots.filter((_, i) => !p.time.some((o) => o.slot === i))
-    .map((s) => CLASSES[s.classe].nome);
+  p.formacao === LIVRE
+    ? []
+    : getFormation(p.formacao)
+        .slots.filter((_, i) => !p.time.some((o) => o.slot === i))
+        .map((s) => CLASSES[s.classe].nome);
 
 function coach(v: AuctionView): { tone: 'go' | 'wait' | 'alert' | 'info'; title: string; text: string } {
   const { state, me, lot, open, inGap } = v;
@@ -56,8 +58,9 @@ function coach(v: AuctionView): { tone: 'go' | 'wait' | 'alert' | 'info'; title:
   if (state.passed.includes(me.id)) return { tone: 'wait', title: 'Você passou este lote', text: 'Espere o próximo.' };
   if (!fits) return { tone: 'wait', title: chorinho ? 'Este lote não é para você' : 'Seu time está completo', text: chorinho ? 'Você não tem esta classe para trocar.' : 'Agora é torcer pelos outros lotes.' };
   if (!canStillBid(state, me) || minBid(state) > maxBid(state, me.id)) return { tone: 'alert', title: 'Sem saldo para cobrir', text: `Seu máximo é ${money(maxBid(state, me.id))}.` };
-  const sai = chorinho ? replacedBy(state, me, lot.classe) : undefined;
-  if (sai && open) return { tone: 'go', title: `Dê o lance: ${lot.nome} entra no lugar de ${sai.char.nome}`, text: '' };
+  const sai = replacedBy(state, me, lot.classe);
+  if (sai && open)
+    return { tone: 'go', title: modoLivre(state) ? `Dê o lance: se levar ${lot.nome}, você escolhe quem sai` : `Dê o lance: ${lot.nome} entra no lugar de ${sai.char.nome}`, text: '' };
   return { tone: open ? 'go' : 'info', title: `Dê o lance: ${lot.nome} (${CLASSES[lot.classe].nome})`, text: `Mínimo ${money(minBid(state))}, máximo ${money(maxBid(state, me.id))}. ${falta ? `Ainda faltam: ${falta}.` : ''}` };
 }
 
@@ -87,7 +90,7 @@ function TeamsBoard({ v, skipMe = false }: { v: AuctionView; skipMe?: boolean })
     <section className="pv-board" aria-label="Times de todos">
       <h2>{skipMe ? 'Amigos' : 'Times'}</h2>
       {list.map((p) => {
-        const f = getFormation(p.formacao);
+        const slots = p.formacao === LIVRE ? Array.from({ length: state.config.teamSize }, () => null) : getFormation(p.formacao).slots;
         const leading = state.bid?.playerId === p.id;
         return (
           <div key={p.id} className="pv-row" data-me={p.id === meId || undefined} data-lead={leading || undefined}>
@@ -96,7 +99,7 @@ function TeamsBoard({ v, skipMe = false }: { v: AuctionView; skipMe?: boolean })
               <span>
                 <b>{p.id === meId ? `${p.nome} (você)` : p.nome}</b>
                 <small>
-                  {f.nome} · força {teamStrength(p.time) ?? '–'}
+                  {formationName(p.formacao)} · força {teamStrength(p.time) ?? '–'}
                 </small>
               </span>
               <span className="pv-row__money num">
@@ -105,11 +108,11 @@ function TeamsBoard({ v, skipMe = false }: { v: AuctionView; skipMe?: boolean })
               </span>
             </div>
             <div className="pv-cells">
-              {f.slots.map((sl, i) => {
+              {slots.map((sl, i) => {
                 const o = p.time.find((x) => x.slot === i);
                 const fresh = o && lastSale?.playerId === p.id && lastSale.char.id === o.char.id;
                 return (
-                  <div key={i} className="pv-cell" data-classe={sl.classe} data-filled={!!o || undefined} data-fresh={fresh || undefined} data-want={(!o && v.lot.classe === sl.classe && v.open) || undefined}>
+                  <div key={i} className="pv-cell" data-classe={sl ? sl.classe : o?.char.classe} data-filled={!!o || undefined} data-fresh={fresh || undefined} data-want={(!o && v.open && (!sl || v.lot.classe === sl.classe)) || undefined}>
                     {o ? (
                       <>
                         <Portrait char={o.char} size="xs" />
@@ -117,7 +120,7 @@ function TeamsBoard({ v, skipMe = false }: { v: AuctionView; skipMe?: boolean })
                         <small>{o.tirica ? 'Tiriça' : money(o.preco)}</small>
                       </>
                     ) : (
-                      <small>{CLASSES[sl.classe].nome}</small>
+                      <small>{sl ? CLASSES[sl.classe].nome : 'Livre'}</small>
                     )}
                   </div>
                 );

@@ -11,6 +11,7 @@ import {
   lotInfo,
   lotOpen,
   maxBid,
+  modoLivre,
   passLot,
   placeBid,
   placeReserve,
@@ -25,12 +26,12 @@ import {
 import { botDecide, botValuation } from '../engine/bots';
 import { CLASSES, TIER_NAME, type ClassId } from '../engine/classes';
 import { POOL } from '../engine/characters';
-import { formationsFor, getFormation } from '../engine/formations';
+import { formationName, formationsFor, LIVRE } from '../engine/formations';
 import { hashSeed, mulberry32, shuffle } from '../engine/rng';
 import { ME } from '../game';
 import { money } from './common';
 import { Avatar } from './avatar';
-import { FormationMap, FormationStrip, Portrait, slotsFromOwned } from './field';
+import { FormationMap, FormationStrip, mapSlots, Portrait } from './field';
 import { LotCard } from './LotCard';
 import { AuctionStage, teamStrength, type AuctionView } from './AuctionStage';
 import type { RoomSetup } from './Lobby';
@@ -69,6 +70,7 @@ export interface AuctionActions {
 export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
   const [state, setState] = useState<AuctionState>(() =>
     createAuction(room.teamSize, people, POOL, hashSeed(`${room.nome}:${Date.now()}`), Date.now(), {
+      modo: room.modo,
       lotMs: room.lotMs,
       gapMs: room.lotMs < 5000 ? 900 : 2200,
       swapMs: room.lotMs < 5000 ? 8000 : 12_000,
@@ -177,7 +179,8 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
   }
 
   if (state.status === 'encerrado') return <AuctionOver state={state} onContinue={onContinue} />;
-  const lot = currentLot(state);
+  // Troca no último lote: não há próximo, mas quem ganhou ainda precisa da tela para escolher quem sai.
+  const lot = currentLot(state) ?? state.troca?.char;
   if (!lot) return <AguardaVaga state={state} now={now} meId={meId} actions={actions} />;
 
   const me = meId ? state.players.find((p) => p.id === meId) : undefined;
@@ -242,7 +245,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
             </span>
             <span className="stamp__note">
               Agora todos podem dar lance, um lutador de cada classe por rodada, com níveis altos raros ({odds}). Quem ganha
-              escolhe qual lutador daquela classe sai do próprio time.
+              escolhe qual lutador {modoLivre(state) ? '' : 'daquela classe '}sai do próprio time.
             </span>
           </div>
         )}
@@ -291,7 +294,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
               {lastSale.char.nome}
               {lastSale.playerId ? ` para ${nameOf(lastSale.playerId)} por ${money(lastSale.valor)}` : ''}
               {lastSale.substituiu && `, no lugar de ${lastSale.substituiu.nome}`}
-              {skipped > 0 && `. ${skipped === 1 ? 'Um lote pulado' : `${skipped} lotes pulados`}: ninguém tinha vaga.`}
+              {skipped > 0 && `. ${skipped === 1 ? 'Um lote pulado' : `${skipped} lotes pulados`}: ninguém ${modoLivre(state) ? 'podia comprar' : 'tinha vaga'}.`}
             </span>
           </div>
         )}
@@ -340,7 +343,8 @@ interface MyMapProps {
 
 /** Seu mapa de batalha, a troca de formação e o lutador que espera vaga. Formação que não comporta o time fica travada. */
 function MyMap({ state, me, highlight, onPick, onChangeFormation, reserva }: MyMapProps) {
-  const myFormation = getFormation(me.formacao);
+  const livre = me.formacao === LIVRE;
+  const vagas = freeSlots(state, me);
   const chorinho = state.fase === 'chorinho';
   return (
     <section className="my-map" aria-labelledby="meu-mapa">
@@ -349,30 +353,34 @@ function MyMap({ state, me, highlight, onPick, onChangeFormation, reserva }: MyM
           <Avatar id={me.id} nome={me.nome} />
           Seu mapa{' '}
           <span className="muted my-map__formation">
-            {myFormation.nome}, força {teamStrength(me.time) ?? '–'}
+            {formationName(me.formacao)}, força {teamStrength(me.time) ?? '–'}
           </span>
         </h2>
         <div className="wallet" aria-label={`Seu saldo: ${money(me.saldo)}`}>
           <span className="wallet__label">Seu saldo</span>
           <span className="wallet__value num">{money(me.saldo)}</span>
           <span className="wallet__detail">
-            lance máx. {money(maxBid(state, me.id))} · {freeSlots(state, me)} {freeSlots(state, me) === 1 ? 'vaga livre' : 'vagas livres'}
+            lance máx. {money(maxBid(state, me.id))} · {livre && vagas === 0 ? 'time cheio, dá para substituir' : `${vagas} ${vagas === 1 ? 'vaga livre' : 'vagas livres'}`}
           </span>
         </div>
       </div>
-      <FormationMap slots={slotsFromOwned(myFormation, me.time)} size="full" highlight={highlight} onPick={onPick} label="Seu mapa de batalha" />
+      <FormationMap slots={mapSlots(me.formacao, me.time, state.config.teamSize)} size="full" highlight={highlight} onPick={onPick} label="Seu mapa de batalha" />
       {reserva && (
         <p className="field__help" role="status">
           {reserva.char.nome} ({CLASSES[reserva.char.classe].nome}) ainda não tem vaga: clique numa vaga de {CLASSES[reserva.char.classe].nome} destacada no mapa
           (em outra classe ele joga fora de posição, com 90% do OVR) ou troque a formação antes.
         </p>
       )}
-      <FormationStrip
-        formations={formationsFor(state.config.teamSize)}
-        value={me.formacao}
-        onChange={onChangeFormation}
-        blocked={() => (chorinho ? 'No Chorinho a formação fica travada' : null)}
-      />
+      {livre ? (
+        <p className="field__help">Tanque e Guerreiro lutam na frente; os outros, atrás.</p>
+      ) : (
+        <FormationStrip
+          formations={formationsFor(state.config.teamSize)}
+          value={me.formacao}
+          onChange={onChangeFormation}
+          blocked={() => (chorinho ? 'No Chorinho a formação fica travada' : null)}
+        />
+      )}
     </section>
   );
 }
@@ -437,17 +445,16 @@ export function AuctionOver({ state, onContinue }: { state: AuctionState; onCont
       </p>
       <ul className="teams-grid">
         {state.players.map((p) => {
-          const f = getFormation(p.formacao);
           return (
             <li key={p.id} className="room-list__item">
               <div className="room-list__head">
                 <Avatar id={p.id} nome={p.nome} />
                 <span className="room-list__name">{p.id === meId ? `${p.nome} (você)` : p.nome}</span>
                 <span className="muted">
-                  {f.nome}, gastou {money(state.config.budget - p.saldo)}
+                  {formationName(p.formacao)}, gastou {money(state.config.budget - p.saldo)}
                 </span>
               </div>
-              <FormationMap slots={slotsFromOwned(f, p.time)} size="mini" label={`Time de ${p.nome}`} />
+              <FormationMap slots={mapSlots(p.formacao, p.time, state.config.teamSize)} size="mini" label={`Time de ${p.nome}`} />
             </li>
           );
         })}

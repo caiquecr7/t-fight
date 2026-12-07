@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { lotCount, type TeamSize } from '../engine/auction';
+import { lotCount, type Modo, type TeamSize } from '../engine/auction';
 import { BOT_NAMES } from '../engine/bots';
 import { POOL } from '../engine/characters';
 import { AVATAR_ICONS, AvatarFace, AvatarPicker, botAvatars, type AvatarValue } from './avatar';
 
 export interface RoomSetup {
+  modo: Modo;
   nome: string;
   total: number;
   teamSize: TeamSize;
@@ -14,8 +15,9 @@ export interface RoomSetup {
 
 const FAST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('rapido');
 
-export function Lobby({ onStart }: { onStart: (s: RoomSetup) => void }) {
+export function Lobby({ onStart }: { onStart: (s: RoomSetup, pularLeilao?: boolean) => void }) {
   const [nome, setNome] = useState('');
+  const [modo, setModo] = useState<Modo>('formacao');
   const [total, setTotal] = useState(6);
   const [teamSize, setTeamSize] = useState<TeamSize>(5);
   const [lotSeconds, setLotSeconds] = useState(10);
@@ -27,15 +29,15 @@ export function Lobby({ onStart }: { onStart: (s: RoomSetup) => void }) {
   const bots = BOT_NAMES.slice(0, total - 1);
   const botIcons = botAvatars(bots.length, avatar);
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
+  function submit(e?: FormEvent, pularLeilao = false) {
+    e?.preventDefault();
     const clean = nome.trim();
     if (!clean) {
       setErro('Escolha um nome para aparecer na sala.');
       document.getElementById('nome')?.focus();
       return;
     }
-    onStart({ nome: clean, total, teamSize, lotMs: FAST ? 1500 : lotSeconds * 1000, avatar });
+    onStart({ modo, nome: clean, total, teamSize, lotMs: FAST ? 1500 : lotSeconds * 1000, avatar }, pularLeilao);
   }
 
   return (
@@ -79,6 +81,8 @@ export function Lobby({ onStart }: { onStart: (s: RoomSetup) => void }) {
             </select>
           </div>
 
+          <ModoPicker value={modo} onChange={setModo} />
+
           <fieldset className="field">
             <legend>Lutadores por time</legend>
             <div className="segmented">
@@ -104,8 +108,13 @@ export function Lobby({ onStart }: { onStart: (s: RoomSetup) => void }) {
           </fieldset>
 
           <button type="submit" className="btn">
-            Escolher formação
+            {modo === 'livre' ? 'Ir para o leilão' : 'Escolher formação'}
           </button>
+          {modo === 'livre' && (
+            <button type="button" className="link-btn" onClick={() => submit(undefined, true)}>
+              Modo teste: pular o leilão
+            </button>
+          )}
         </form>
       </section>
 
@@ -147,5 +156,28 @@ export function Lobby({ onStart }: { onStart: (s: RoomSetup) => void }) {
         </dl>
       </aside>
     </div>
+  );
+}
+
+const MODOS: { id: Modo; nome: string; ajuda: string }[] = [
+  { id: 'formacao', nome: 'Com formação', ajuda: 'Cada um escolhe uma formação e preenche as vagas dela.' },
+  { id: 'livre', nome: 'Sem formação', ajuda: 'Cada um monta o time que quiser. Com o time cheio, dá para comprar outro lutador e substituir um dos seus.' },
+];
+
+/** Escolha do modo da partida (no treino e na sala online). */
+export function ModoPicker({ value, onChange, disabled }: { value: Modo; onChange: (m: Modo) => void; disabled?: boolean }) {
+  return (
+    <fieldset className="field" disabled={disabled}>
+      <legend>Modo</legend>
+      <div className="segmented">
+        {MODOS.map((m) => (
+          <label key={m.id} className="segmented__option">
+            <input type="radio" name="modo" value={m.id} checked={value === m.id} onChange={() => onChange(m.id)} />
+            <span>{m.nome}</span>
+          </label>
+        ))}
+      </div>
+      <p className="field__help">{MODOS.find((m) => m.id === value)?.ajuda}</p>
+    </fieldset>
   );
 }

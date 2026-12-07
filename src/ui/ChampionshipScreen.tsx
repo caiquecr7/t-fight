@@ -5,7 +5,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Stance, TeamInput } from '../engine/battle';
 import { replay, standings, type Fixture, type MatchRecord } from '../engine/championship';
-import { getFormation } from '../engine/formations';
+import { formationOf } from '../engine/formations';
 import { applyKnockout, applyRound, classificados, entrantName, leagueOver, ME, nextFixtures, startKnockout, temSemis, todosOsJogos, type Champ } from '../game';
 import { Avatar } from './avatar';
 import { MatchViewer, SPEEDS } from './BattleView';
@@ -508,7 +508,8 @@ function Pregame({
       <div className="pregame__maps">
         {[mine.a, mine.b].map((id, i) => {
           const l = lineups[id];
-          const f = getFormation(l.formacao!);
+          const chars = l.membros.map((m) => m.char);
+          const f = formationOf(l.formacao!, chars);
           return (
             <div key={id} className="next-match__side" data-side={i}>
               <p className="next-match__name with-avatar">
@@ -516,10 +517,7 @@ function Pregame({
                 {name(id)} {id === me && <span className="scoreboard__you">você</span>} <span className="muted">{f.nome}</span>
               </p>
               <FormationMap
-                slots={slotsFromChars(
-                  f,
-                  l.membros.map((m) => m.char),
-                )}
+                slots={slotsFromChars(f, chars)}
                 size="mini"
                 label={`Time de ${name(id)}`}
               />
@@ -648,7 +646,8 @@ interface MyTeamProps {
 
 function MyTeamPanel({ champ, lineup, postura, onPostura, running }: MyTeamProps) {
   const me = useMe()!;
-  const f = getFormation(lineup.formacao!);
+  const chars = lineup.membros.map((m) => m.char);
+  const f = formationOf(lineup.formacao!, chars);
   return (
     <section className="panel" aria-labelledby="meu-time">
       <h2 id="meu-time" className="panel__title">
@@ -672,12 +671,9 @@ function MyTeamPanel({ champ, lineup, postura, onPostura, running }: MyTeamProps
 
       <div className="my-team__map">
         <FormationMap
-          slots={slotsFromChars(
-            f,
-            lineup.membros.map((m) => m.char),
-          )}
+          slots={slotsFromChars(f, chars)}
           size="mini"
-          label={`Seu time na formação ${f.nome}`}
+          label={`Seu time: ${f.nome}`}
         />
       </div>
 

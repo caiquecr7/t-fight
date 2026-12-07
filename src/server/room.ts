@@ -7,7 +7,7 @@ import { createBattle, type BattleEvent, type LiveBattle, type Stance, type Team
 import { botDecide, botFormation, botValuation, BOT_NAMES } from '../engine/bots';
 import { POOL } from '../engine/characters';
 import { matchSeed, recordOf, type Fixture, type MatchRecord } from '../engine/championship';
-import { FORMATIONS, formationsFor, getFormation, lineupFrom } from '../engine/formations';
+import { FORMATIONS, formationOf, formationsFor, lineupFrom, LIVRE } from '../engine/formations';
 import { hashSeed, mulberry32, shuffle } from '../engine/rng';
 import { applyKnockout, applyRound, createChamp, leagueOver, nextFixtures, startKnockout, todosOsJogos, type Champ, type Serie } from '../game';
 import {
@@ -500,6 +500,10 @@ export class Room {
 
   private applyConfig(c: Partial<RoomConfig>): CommandResult {
     const cfg = { ...this.s.config };
+    if (c.modo !== undefined) {
+      if (c.modo !== 'formacao' && c.modo !== 'livre') return fail('Modo desconhecido.');
+      cfg.modo = c.modo;
+    }
     if (c.teamSize !== undefined) {
       if (c.teamSize !== 3 && c.teamSize !== 5) return fail('O time tem 3 ou 5 lutadores.');
       cfg.teamSize = c.teamSize;
@@ -522,7 +526,8 @@ export class Room {
     const total = humans.length + s.config.bots;
     if (total < LIMITES.minParticipantes) return fail(`A sala precisa de pelo menos ${LIMITES.minParticipantes} participantes (pessoas e bots).`);
     const rng = this.rng();
-    const first = formationsFor(s.config.teamSize)[0].id;
+    const livre = s.config.modo === 'livre';
+    const first = livre ? LIVRE : formationsFor(s.config.teamSize)[0].id;
     for (const h of humans) {
       h.formacao = first;
       h.pronto = false;
@@ -540,10 +545,12 @@ export class Room {
         desde: now,
         ordem: s.proximaOrdem++,
         pronto: true,
-        formacao: botFormation(s.config.teamSize, rng),
+        formacao: livre ? LIVRE : botFormation(s.config.teamSize, rng),
         postura: 'equilibrada',
       });
     }
+    // Sem formação não há o que escolher antes: vai direto ao leilão.
+    if (livre) return this.startAuction(now);
     s.fase = 'formacao';
     s.prazo = now + this.tempos.formacaoMs;
     return OK;
@@ -551,6 +558,7 @@ export class Room {
 
   private chooseFormation(m: Member, id: string): CommandResult {
     const s = this.s;
+    if (s.config.modo === 'livre') return fail('Neste modo não há formação.');
     const f = FORMATIONS.find((x) => x.id === id);
     if (!f || f.size !== s.config.teamSize) return fail('Essa formação não serve para este tamanho de time.');
     if (s.fase === 'leilao') {
@@ -580,6 +588,7 @@ export class Room {
       formacao: m.formacao ?? formationsFor(s.config.teamSize)[0].id,
     }));
     s.auction = createAuction(s.config.teamSize, people, POOL, hashSeed(`${s.seed}:leilao`), now, {
+      modo: s.config.modo,
       lotMs: s.config.lotMs,
       gapMs: s.config.lotMs < 5000 ? 900 : 2200,
       swapMs: s.config.lotMs < 5000 ? 8000 : 12_000,
@@ -649,12 +658,8 @@ export class Room {
   private lineup(id: string): TeamInput {
     const m = this.member(id)!;
     const p = this.s.auction!.players.find((x) => x.id === id)!;
-    return lineupFrom(
-      m.nome,
-      p.time.map((o) => o.char),
-      getFormation(m.formacao ?? p.formacao),
-      m.postura,
-    );
+    const chars = p.time.map((o) => o.char);
+    return lineupFrom(m.nome, chars, formationOf(m.formacao ?? p.formacao, chars), m.postura);
   }
 
   private stepChampionship(t: number) {

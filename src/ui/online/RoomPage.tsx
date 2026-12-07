@@ -208,7 +208,7 @@ function Connected({ code, cred, onCredInvalid }: { code: string; cred: Credenci
 
   return (
     <AvatarContext.Provider value={avatars}>
-      <Topbar current={STEP[view?.fase ?? 'espera']} onHome={goHome} homeLabel="T-Fight, ir para o início (a partida continua)" />
+      <Topbar current={STEP[view?.fase ?? 'espera']} semFormacao={view?.config.modo === 'livre'} onHome={goHome} homeLabel="T-Fight, ir para o início (a partida continua)" />
       {room.conexao === 'caiu' && !motivo && (
         <p className="conn-banner" role="status">
           Sem conexão com a sala. Tentando de novo…

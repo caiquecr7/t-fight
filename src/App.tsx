@@ -3,7 +3,7 @@ import type { AuctionState } from './engine/auction';
 import type { Stance, TeamInput } from './engine/battle';
 import { autoAuction, BOT_NAMES, botFormation } from './engine/bots';
 import { POOL } from './engine/characters';
-import { formationsFor, getFormation, lineupFrom } from './engine/formations';
+import { formationOf, formationsFor, lineupFrom, LIVRE } from './engine/formations';
 import { hashSeed, mulberry32 } from './engine/rng';
 import { createChamp, ME, type Champ } from './game';
 import { AuctionScreen, type Person } from './ui/AuctionScreen';
@@ -38,28 +38,31 @@ export function App() {
     if (!auction) return out;
     for (const p of auction.players) {
       const chars = p.time.map((o) => o.char);
-      out[p.id] =
-        p.id === ME ? lineupFrom(p.nome, chars, getFormation(myFormation), myStance) : lineupFrom(p.nome, chars, getFormation(p.formacao), 'equilibrada');
+      const formacao = formationOf(p.id === ME ? myFormation : p.formacao, chars);
+      out[p.id] = lineupFrom(p.nome, chars, formacao, p.id === ME ? myStance : 'equilibrada');
     }
     return out;
   }, [auction, myFormation, myStance]);
 
-  function startRoom(setup: RoomSetup) {
+  function startRoom(setup: RoomSetup, pularLeilao = false) {
     const rng = mulberry32(hashSeed(`${setup.nome}:${Date.now()}`));
-    const bots = BOT_NAMES.slice(0, setup.total - 1).map((nome, i) => ({ id: `bot${i}`, nome, bot: true, formacao: botFormation(setup.teamSize, rng) }));
-    const mine = formationsFor(setup.teamSize)[0].id;
+    const livre = setup.modo === 'livre';
+    const bots = BOT_NAMES.slice(0, setup.total - 1).map((nome, i) => ({ id: `bot${i}`, nome, bot: true, formacao: livre ? LIVRE : botFormation(setup.teamSize, rng) }));
+    const mine = livre ? LIVRE : formationsFor(setup.teamSize)[0].id;
     const icons = botAvatars(bots.length, setup.avatar);
     setRoom(setup);
     setMyFormation(mine);
-    setPeople([{ id: ME, nome: setup.nome, bot: false, formacao: mine }, ...bots]);
+    const everyone = [{ id: ME, nome: setup.nome, bot: false, formacao: mine }, ...bots];
+    setPeople(everyone);
     setAvatars(Object.fromEntries([[ME, setup.avatar], ...bots.map((b, i) => [b.id, icons[i]])]));
-    setPhase('formacao');
+    // Sem formação não há tela de escolha antes do leilão.
+    if (pularLeilao) skipAuction(setup, everyone);
+    else setPhase(livre ? 'leilao' : 'formacao');
   }
 
   /** Modo teste: resolve o leilão na hora (todos jogam como bot) e vai direto para o time. */
-  function skipAuction() {
-    if (!room) return;
-    const final = autoAuction(room.teamSize, people, POOL, hashSeed(`${room.nome}:teste:${Date.now()}`));
+  function skipAuction(setup: RoomSetup, everyone: Person[]) {
+    const final = autoAuction(setup.teamSize, everyone, POOL, hashSeed(`${setup.nome}:teste:${Date.now()}`), setup.modo);
     setAuction(final);
     setMyFormation(final.players.find((p) => p.id === ME)!.formacao);
     goChampionship(final);
@@ -86,6 +89,7 @@ export function App() {
     <AvatarContext.Provider value={avatars}>
       <Topbar
         current={current}
+        semFormacao={room?.modo === 'livre'}
         onHome={() => (phase === 'sala' ? navigate('/') : newGame())}
         homeLabel={phase === 'sala' ? 'T-Fight, voltar para o início' : 'T-Fight, voltar para a sala e começar outra partida'}
       />
@@ -103,7 +107,7 @@ export function App() {
             }}
             rivals={people.filter((p) => p.id !== ME)}
             onContinue={() => setPhase('leilao')}
-            onSkipAuction={skipAuction}
+            onSkipAuction={() => skipAuction(room, people)}
           />
         )}
         {phase === 'leilao' && room && (

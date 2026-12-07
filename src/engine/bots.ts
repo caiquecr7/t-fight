@@ -1,6 +1,6 @@
 // Bots do leilão: cada um calcula quanto um lote vale para ele e dá lances até esse limite.
 
-import { autoPlace, canStillBid, temVagaNoTime, createAuction, currentLot, freeSlots, maxBid, minBid, passLot, placeBid, player, replacedBy, replaceSlot, reservaDe, tick, type AuctionState } from './auction';
+import { autoPlace, canStillBid, temVagaNoTime, createAuction, currentLot, freeSlots, maxBid, minBid, modoLivre, passLot, placeBid, player, precisaTrocar, replacedBy, replaceSlot, reservaDe, tick, type AuctionState, type Modo } from './auction';
 import type { Character } from './characters';
 import { formationsFor, getFormation, type TeamSize } from './formations';
 import { mulberry32, pick, shuffle, type Rng } from './rng';
@@ -16,25 +16,34 @@ export function botValuation(s: AuctionState, botId: string, rng: Rng): number {
   const bot = player(s, botId);
   const lot = currentLot(s);
   if (!bot || !lot) return 0;
-  if (s.fase === 'chorinho') return chorinhoValuation(s, botId, lot, rng);
-  if (!temVagaNoTime(s, bot, lot.classe) || vagasDaClasse(s, botId, lot.classe) === 0) return 0; // bot só compra o que cabe na formação dele
+  if (precisaTrocar(s, bot)) return trocaValuation(s, botId, lot, rng);
+  const livre = modoLivre(s);
+  // Com formação, o bot só compra o que cabe na dele.
+  if (!livre && (!temVagaNoTime(s, bot, lot.classe) || vagasDaClasse(s, botId, lot.classe) === 0)) return 0;
   const vagas = freeSlots(s, bot);
   const perSlot = bot.saldo / vagas;
   // OVR 70 vale ~60% da média por vaga; OVR 95 vale ~2x.
   const quality = 0.6 + ((lot.ovr - 70) / 25) * 1.4;
   // Se sobram poucos lotes dessa classe para as vagas dele, o bot aperta.
-  const sameClassLeft = s.lots.slice(s.lotIndex + 1).filter((c) => c.classe === lot.classe).length;
-  const openOfClass = vagasDaClasse(s, botId, lot.classe);
-  const scarcity = sameClassLeft <= openOfClass * 2 ? 1.3 : 1;
+  let scarcity = 1;
+  // Sem formação, o bot só evita encher o time de uma classe.
+  let gosto = 1;
+  if (livre) {
+    const iguais = bot.time.filter((o) => o.char.classe === lot.classe).length;
+    gosto = iguais >= Math.ceil(s.config.teamSize / 2) ? 0.4 : iguais > 0 ? 0.85 : 1;
+  } else {
+    const sameClassLeft = s.lots.slice(s.lotIndex + 1).filter((c) => c.classe === lot.classe).length;
+    if (sameClassLeft <= vagasDaClasse(s, botId, lot.classe) * 2) scarcity = 1.3;
+  }
   const mood = 0.85 + rng() * 0.3;
-  return Math.min(maxBid(s, botId), Math.round(perSlot * quality * scarcity * mood));
+  return Math.min(maxBid(s, botId), Math.round(perSlot * quality * scarcity * gosto * mood));
 }
 
 /**
- * No Chorinho o bot só entra se o lote for melhor que o pior da classe no time dele (o que sairia).
- * Quanto maior o ganho de OVR, mais do saldo ele topa gastar; o resto guarda para os outros lotes.
+ * Quando precisa trocar (Chorinho, ou time cheio no modo livre), o bot só entra se o lote for melhor
+ * que o lutador que sairia. Quanto maior o ganho de OVR, mais do saldo ele topa gastar; o resto guarda.
  */
-function chorinhoValuation(s: AuctionState, botId: string, lot: Character, rng: Rng): number {
+function trocaValuation(s: AuctionState, botId: string, lot: Character, rng: Rng): number {
   const bot = player(s, botId)!;
   const out = replacedBy(s, bot, lot.classe);
   if (replaceSlot(bot, lot.classe) < 0) return 0;
@@ -79,11 +88,11 @@ export function botDecide(s: AuctionState, botId: string, limit: number, rng: Rn
  * Roda o leilão inteiro na hora, em tempo falso, com todo mundo (inclusive o humano) jogando como bot.
  * Serve para testar as telas depois do leilão sem esperar os lotes.
  */
-export function autoAuction(teamSize: TeamSize, people: { id: string; nome: string; bot: boolean; formacao: string }[], pool: Character[], seed: number): AuctionState {
+export function autoAuction(teamSize: TeamSize, people: { id: string; nome: string; bot: boolean; formacao: string }[], pool: Character[], seed: number, modo: Modo = 'formacao'): AuctionState {
   const rng = mulberry32(seed ^ 0x7e57);
   const TICK = 200;
   let now = 0;
-  let s = createAuction(teamSize, people, pool, seed, now);
+  let s = createAuction(teamSize, people, pool, seed, now, { modo });
   let limitsLot = -1;
   let limits: Record<string, number> = {};
   while (s.status === 'rodando') {

@@ -7,6 +7,7 @@ import { inviteMessage, inviteUrl, LIMITES, type Command, type CommandResult, ty
 import { Avatar, AvatarFace, botAvatars } from '../avatar';
 import { copyText } from '../clipboard';
 import { SPEEDS } from '../BattleView';
+import { ModoPicker } from '../Lobby';
 
 interface Props {
   view: RoomView;
@@ -49,6 +50,8 @@ export function WaitingRoom({ view, send, onSair }: Props) {
         <Invite code={view.code} hostName={host?.nome ?? 'Alguém'} />
 
         <form className="form" onSubmit={(e) => e.preventDefault()}>
+          <ModoPicker value={cfg.modo ?? 'formacao'} onChange={(modo) => run({ t: 'config', modo })} disabled={!isHost} />
+
           <fieldset className="field" disabled={!isHost}>
             <legend>Lutadores por time</legend>
             <div className="segmented">

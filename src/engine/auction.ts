@@ -3,13 +3,20 @@
 
 import { CLASS_IDS, CLASSES, TIER_RANGE, tierOf, type ClassId, type Tier } from './classes';
 import type { Character } from './characters';
-import { fitsStrictly, formationsFor, getFormation, type Formation, type TeamSize } from './formations';
+import { fitsStrictly, formationsFor, getFormation, LIVRE, type Formation, type TeamSize } from './formations';
 import { mulberry32, randInt, shuffle } from './rng';
 
 export type { TeamSize };
 
+/**
+ * 'formacao': cada um escolhe uma formação e preenche as vagas. 'livre': sem formação, cada um monta o
+ * time que quiser até o limite e, com o time cheio, pode comprar outro lutador e substituir um dos seus.
+ */
+export type Modo = 'formacao' | 'livre';
+
 export interface AuctionConfig {
   teamSize: TeamSize;
+  modo: Modo;
   budget: number;
   lotMs: number;
   extendMs: number;
@@ -21,16 +28,16 @@ export interface AuctionConfig {
   reservaMs: number;
 }
 
-export const DEFAULT_CONFIG: Omit<AuctionConfig, 'teamSize'> = { budget: 100, lotMs: 10_000, extendMs: 3_000, gapMs: 2_200, swapMs: 12_000, reservaMs: 20_000 };
+export const DEFAULT_CONFIG: Omit<AuctionConfig, 'teamSize'> = { modo: 'formacao', budget: 100, lotMs: 10_000, extendMs: 3_000, gapMs: 2_200, swapMs: 12_000, reservaMs: 20_000 };
 
-/** Chorinho: alguém ganhou o lote e está escolhendo qual lutador da classe sai do time. */
+/** Alguém ganhou o lote com o time cheio (Chorinho ou modo livre) e está escolhendo quem sai. */
 export interface PendingSwap {
   playerId: string;
   char: Character;
   valor: number;
   motivo: CloseReason;
   lanceRestante: number;
-  /** Vagas da classe do lote na formação: quem estiver numa delas pode sair. */
+  /** Quem pode sair: as vagas da classe do lote na formação (no modo livre, qualquer vaga). */
   opcoes: number[];
   /** Vaga que sai se o tempo acabar: a do menor OVR. */
   padrao: number;
@@ -128,7 +135,7 @@ export function createAuction(
   const lots = shuffle(rng, pool).slice(0, Math.min(pool.length, lotCount(teamSize, people.length)));
   const s: AuctionState = {
     config,
-    players: people.map((p) => ({ ...p, saldo: config.budget, time: [] })),
+    players: people.map((p) => ({ ...p, formacao: config.modo === 'livre' ? LIVRE : p.formacao, saldo: config.budget, time: [] })),
     lots,
     lotIndex: 0,
     bid: null,
@@ -152,6 +159,9 @@ export const player = (s: AuctionState, id: string) => s.players.find((p) => p.i
 export const freeSlots = (s: AuctionState, p: AuctionPlayer) => s.config.teamSize - p.time.length;
 export const currentLot = (s: AuctionState): Character | undefined => s.lots[s.lotIndex];
 export const minBid = (s: AuctionState) => (s.bid ? s.bid.valor + 1 : 1);
+export const modoLivre = (s: AuctionState) => s.config.modo === 'livre';
+/** Quem ganhar um lote agora precisa tirar um lutador: no Chorinho, ou com o time cheio no modo livre. */
+export const precisaTrocar = (s: AuctionState, p: AuctionPlayer) => s.fase === 'chorinho' || (modoLivre(s) && freeSlots(s, p) <= 0);
 export const lotOpen = (s: AuctionState, now: number) => s.status === 'rodando' && now >= s.lotStartsAt && now < s.lotEndsAt;
 
 /** Lutador ganho que ainda espera a escolha da vaga (reserva), ou undefined. */
@@ -159,31 +169,34 @@ export const reservaDe = (p: AuctionPlayer): Owned | undefined => p.time.find((o
 
 /**
  * Lance máximo. No leilão normal = saldo - (vagas livres - 1): guarda R$1 para cada outra vaga.
- * No Chorinho o time já está completo (com Tiriças), então vale o saldo inteiro.
+ * No Chorinho, e com o time cheio no modo livre, vale o saldo inteiro.
  */
 export function maxBid(s: AuctionState, playerId: string): number {
   const p = player(s, playerId);
   if (!p) return 0;
   if (s.fase === 'chorinho') return p.saldo;
   const vagas = freeSlots(s, p);
-  if (vagas <= 0) return 0;
+  if (vagas <= 0) return modoLivre(s) ? p.saldo : 0;
   return Math.max(0, p.saldo - (vagas - 1));
 }
 
-/** Quem sai por padrão (menor OVR) se o jogador ganhar um lote dessa classe no Chorinho: a vaga dele, ou -1. */
+/** Vagas que podem ser trocadas por um lote dessa classe: as da classe na formação; no modo livre, qualquer uma. */
+export function opcoesDeTroca(p: AuctionPlayer, classe: ClassId): number[] {
+  if (p.formacao === LIVRE) return p.time.flatMap((o) => (o.slot === null ? [] : [o.slot]));
+  return getFormation(p.formacao).slots.flatMap((sl, i) => (sl.classe === classe ? [i] : []));
+}
+
+/** Quem sai por padrão (menor OVR) se o jogador ganhar um lote dessa classe e precisar trocar: a vaga dele, ou -1. */
 export function replaceSlot(p: AuctionPlayer, classe: ClassId): number {
   const ovrAt = new Map(p.time.map((o) => [o.slot, o.char.ovr]));
   let best = -1;
-  getFormation(p.formacao).slots.forEach((sl, i) => {
-    if (sl.classe !== classe) return;
-    if (best < 0 || (ovrAt.get(i) ?? 0) < (ovrAt.get(best) ?? 0)) best = i;
-  });
+  for (const i of opcoesDeTroca(p, classe)) if (best < 0 || (ovrAt.get(i) ?? 0) < (ovrAt.get(best) ?? 0)) best = i;
   return best;
 }
 
-/** Quem sai por padrão (menor OVR) se o jogador ganhar este lote no Chorinho e não escolher outro. */
+/** Quem sai por padrão (menor OVR) se o jogador ganhar este lote e não escolher outro. */
 export function replacedBy(s: AuctionState, p: AuctionPlayer, classe: ClassId): Owned | undefined {
-  if (s.fase !== 'chorinho') return undefined;
+  if (!precisaTrocar(s, p)) return undefined;
   const i = replaceSlot(p, classe);
   return p.time.find((o) => o.slot === i);
 }
@@ -191,11 +204,12 @@ export function replacedBy(s: AuctionState, p: AuctionPlayer, classe: ClassId): 
 /**
  * Pode ganhar um lutador desta classe? No leilão normal qualquer classe serve: só não entra quem já
  * está com o time completo (o lutador de classe sem vaga na formação joga fora de posição). No Chorinho
- * o time está completo, então vale quem tem um lutador da classe para trocar.
+ * o time está completo, então vale quem tem um lutador da classe para trocar. No modo livre sempre pode:
+ * com o time cheio, troca por qualquer um.
  */
 export function temVagaNoTime(s: AuctionState, p: AuctionPlayer, classe: ClassId): boolean {
   if (s.fase === 'chorinho') return replaceSlot(p, classe) >= 0;
-  return freeSlots(s, p) > 0;
+  return modoLivre(s) || freeSlots(s, p) > 0;
 }
 
 /** Ainda pode disputar o lote atual: cabe o lutador, dinheiro, não passou, não é quem está levando e não tem reserva sem vaga. */
@@ -218,7 +232,7 @@ function checkTurn(s: AuctionState, playerId: string, now: number, lotIndex: num
   if (now >= s.lotEndsAt) return { erro: 'O tempo do lote acabou.' };
   const p = player(s, playerId);
   if (!p) return { erro: 'Jogador não está na sala.' };
-  if (s.fase === 'leilao' && freeSlots(s, p) <= 0) return { erro: 'Seu time já está completo.' };
+  if (!modoLivre(s) && s.fase === 'leilao' && freeSlots(s, p) <= 0) return { erro: 'Seu time já está completo.' };
   if (s.passed.includes(playerId)) return { erro: 'Você passou neste lote.' };
   return { p };
 }
@@ -299,7 +313,7 @@ export function tick(s: AuctionState, now: number): AuctionState {
   return s;
 }
 
-/** Chorinho: o vencedor escolhe qual lutador da classe do lote sai do time. */
+/** O vencedor com o time cheio escolhe quem sai (no Chorinho com formação, um da classe do lote). */
 export function chooseSwap(s: AuctionState, playerId: string, slot: number, now: number): ActionResult {
   const t = s.troca;
   if (!t || s.status !== 'rodando') return { ok: false, erro: 'Não há troca para escolher.' };
@@ -308,7 +322,7 @@ export function chooseSwap(s: AuctionState, playerId: string, slot: number, now:
   return { ok: true, state: resolveSwap(s, slot, now) };
 }
 
-/** Põe o lutador ganho no Chorinho na vaga escolhida; quem estava nela sai do time (e do jogo). */
+/** Põe o lutador ganho na vaga escolhida; quem estava nela sai do time (e do jogo). */
 function resolveSwap(s: AuctionState, slot: number, now: number): AuctionState {
   const t = s.troca!;
   let substituiu: Character | null = null;
@@ -334,11 +348,11 @@ function closeLot(s: AuctionState, now: number, motivo: CloseReason): AuctionSta
   const lot = currentLot(s)!;
   let players = s.players;
   let venda: Sale = { char: lot, playerId: null, valor: 0, motivo, lanceRestante: null };
-  if (s.bid && s.fase === 'chorinho') {
-    // Chorinho: o lote só entra no time depois que o vencedor escolhe quem sai.
+  if (s.bid && precisaTrocar(s, player(s, s.bid.playerId)!)) {
+    // Time cheio: o lote só entra depois que o vencedor escolhe quem sai.
     const { playerId, valor, restante } = s.bid;
     const p = player(s, playerId)!;
-    const opcoes = getFormation(p.formacao).slots.flatMap((sl, i) => (sl.classe === lot.classe ? [i] : []));
+    const opcoes = opcoesDeTroca(p, lot.classe);
     const padrao = replaceSlot(p, lot.classe);
     const pending: AuctionState = {
       ...s,
@@ -359,7 +373,9 @@ function closeLot(s: AuctionState, now: number, motivo: CloseReason): AuctionSta
     // gente escolhe depois (placeReserve), e o leilão espera por isso.
     players = players.map((p) => {
       if (p.id !== playerId) return p;
-      const comprado = { ...p, saldo: p.saldo - valor, time: [...p.time, { char: lot, preco: valor, tirica: false, slot: null }] };
+      const comprado: AuctionPlayer = { ...p, saldo: p.saldo - valor, time: [...p.time, { char: lot, preco: valor, tirica: false, slot: null }] };
+      // Sem formação não há vaga para escolher: entra direto no time.
+      if (modoLivre(s)) return { ...comprado, time: porVaga(comprado.time.map((o) => (o.slot === null ? { ...o, slot: vagaLivre(p) } : o))) };
       return p.bot ? encaixa(comprado, s.config.teamSize) : comprado;
     });
     venda = { char: lot, playerId, valor, motivo, lanceRestante: restante };
@@ -378,6 +394,14 @@ function closeLot(s: AuctionState, now: number, motivo: CloseReason): AuctionSta
   return skipDeadLots(next);
 }
 
+/** Primeiro número de vaga ainda sem lutador. */
+function vagaLivre(p: AuctionPlayer): number {
+  const usadas = new Set(p.time.map((o) => o.slot));
+  let i = 0;
+  while (usadas.has(i)) i++;
+  return i;
+}
+
 /**
  * Pula lotes que ninguém pode comprar (sem vaga possível ou sem saldo). Quando os lotes normais
  * acabam (ou todos completam o time), as vagas vazias viram Tiriça e começa o Chorinho; quando ele
@@ -388,7 +412,8 @@ function skipDeadLots(s: AuctionState): AuctionState {
   for (;;) {
     if (next.fase === 'leilao') {
       const esperando = next.players.some((p) => reservaDe(p));
-      const acabou = next.lotIndex >= next.lots.length || (!esperando && !next.players.some((p) => freeSlots(next, p) > 0));
+      // No modo livre, time cheio ainda compra: o leilão normal só acaba com os lotes.
+      const acabou = next.lotIndex >= next.lots.length || (!modoLivre(next) && !esperando && !next.players.some((p) => freeSlots(next, p) > 0));
       if (acabou) {
         if (esperando) return next;
         next = startChorinho(next);
@@ -472,9 +497,11 @@ function rollTier(rng: () => number): Tier {
 function startChorinho(s0: AuctionState): AuctionState {
   const s = fillTiricas(s0);
   const rng = mulberry32(s.seed ^ 0xc0c0);
-  const classes = new Set(s.players.flatMap((p) => getFormation(p.formacao).slots.map((sl) => sl.classe)));
+  const livre = modoLivre(s);
+  // Modo livre: qualquer lutador entra no lugar de qualquer um, então basta uma rodada com todas as classes.
+  const classes = new Set(livre ? CLASS_IDS : s.players.flatMap((p) => getFormation(p.formacao).slots.map((sl) => sl.classe)));
   let total = 1;
-  for (const p of s.players) {
+  for (const p of livre ? [] : s.players) {
     const slots = getFormation(p.formacao).slots;
     for (const classe of classes) total = Math.max(total, p.time.filter((o) => o.tirica && o.slot !== null && slots[o.slot].classe === classe).length);
   }
@@ -540,6 +567,7 @@ export const chorinhoStarting = (s: AuctionState, now: number) =>
 export function setFormation(s: AuctionState, playerId: string, formacao: string): ActionResult {
   const p = player(s, playerId);
   if (!p) return { ok: false, erro: 'Jogador não está na sala.' };
+  if (modoLivre(s)) return { ok: false, erro: 'Neste modo não há formação.' };
   if (s.fase !== 'leilao') return { ok: false, erro: 'No Chorinho a formação fica travada.' };
   const f = getFormation(formacao);
   if (f.size !== s.config.teamSize) return { ok: false, erro: 'Essa formação é de outro tamanho de time.' };
@@ -560,7 +588,7 @@ export function finish(s: AuctionState): AuctionState {
 
 /**
  * Vagas vazias da formação atual recebem, de graça, personagens não vendidos (da mesma classe,
- * se houver) com OVR de Tiriça, o pior nível. Reserva que ainda sobre aqui (o leilão normal não
+ * se houver; no modo livre, da classe que o time menos tem) com OVR de Tiriça, o pior nível. Reserva que ainda sobre aqui (o leilão normal não
  * deveria encerrar com ela) é encaixada antes, para o lutador não sumir do time.
  */
 export function fillTiricas(s0: AuctionState): AuctionState {
@@ -572,9 +600,13 @@ export function fillTiricas(s0: AuctionState): AuctionState {
   const players = s.players.map((p) => {
     const time = p.time.slice();
     const taken = new Set(time.map((o) => o.slot));
-    getFormation(p.formacao).slots.forEach((sl, i) => {
+    const vagas: (ClassId | null)[] = modoLivre(s) ? Array(s.config.teamSize).fill(null) : getFormation(p.formacao).slots.map((sl) => sl.classe);
+    const quantos = (classe: ClassId) => time.filter((o) => o.char.classe === classe).length;
+    vagas.forEach((classe, i) => {
       if (taken.has(i) || !leftovers.length) return;
-      const k = Math.max(0, leftovers.findIndex((c) => c.classe === sl.classe));
+      const k = classe
+        ? Math.max(0, leftovers.findIndex((c) => c.classe === classe))
+        : leftovers.reduce((best, c, j) => (quantos(c.classe) < quantos(leftovers[best].classe) ? j : best), 0);
       const [base] = leftovers.splice(k, 1);
       time.push({ char: { ...base, ovr: randInt(rng, min, max) }, preco: 0, tirica: true, slot: i });
     });

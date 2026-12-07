@@ -1,7 +1,7 @@
 // Contrato entre o navegador e a sala no servidor. O servidor manda em tudo (relógio, saldo,
 // lances, lutas); o navegador só manda comandos e mostra a última `RoomView` que recebeu.
 
-import type { AuctionState } from '../engine/auction';
+import type { AuctionState, Modo } from '../engine/auction';
 import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
 import type { Fixture } from '../engine/championship';
 import type { TeamSize } from '../engine/formations';
@@ -13,6 +13,8 @@ export type Fase = 'espera' | 'formacao' | 'leilao' | 'campeonato' | 'fim';
 export type Papel = 'jogador' | 'espectador';
 
 export interface RoomConfig {
+  /** Com formação ou sem (cada um monta o time que quiser). */
+  modo: Modo;
   teamSize: TeamSize;
   /** Duração de cada lote. */
   lotMs: number;
@@ -33,6 +35,7 @@ export const LIMITES = {
 };
 
 export const DEFAULT_ROOM_CONFIG: RoomConfig = {
+  modo: 'formacao',
   teamSize: 5,
   lotMs: 10_000,
   bots: 3,
@@ -55,6 +58,7 @@ export interface Credenciais {
 export type Command =
   | {
       t: 'config';
+      modo?: Modo;
       teamSize?: TeamSize;
       lotMs?: number;
       bots?: number;
@@ -75,7 +79,7 @@ export type Command =
   | { t: 'avancar' }
   | { t: 'lance'; valor: number; lote: number }
   | { t: 'passar'; lote: number }
-  /** Chorinho: quem ganhou o lote escolhe qual lutador da classe sai do time (vaga da formação). */
+  /** Quem ganhou o lote com o time cheio (Chorinho ou modo livre) escolhe qual lutador sai (pela vaga). */
   | { t: 'trocar'; slot: number }
   /** Quem ganhou um lutador põe ele na vaga escolhida da formação atual (a reserva espera por isso). */
   | { t: 'posicionar'; slot: number };

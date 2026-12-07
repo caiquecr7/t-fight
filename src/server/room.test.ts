@@ -215,6 +215,21 @@ describe('partida inteira', () => {
   });
 });
 
+describe('modo sem formação', () => {
+  it('começa direto no leilão, não aceita formação e vai até o campeão', () => {
+    const { room, host } = newRoom();
+    expect(room.command(host.playerId, { t: 'config', modo: 'livre' }, T0).ok).toBe(true);
+    expect(room.command(host.playerId, { t: 'iniciar' }, T0).ok).toBe(true);
+    expect(room.s.fase).toBe('leilao');
+    expect(room.command(host.playerId, { t: 'formacao', id: 'muralha' }, T0).ok).toBe(false);
+    runUntil(room, T0, () => room.s.fase === 'fim');
+    const v = room.viewFor(host.playerId, room.s.relogio);
+    expect(v.membros.every((m) => m.formacao === 'livre')).toBe(true);
+    expect(v.leilao!.players.every((p) => p.time.length === 3)).toBe(true);
+    expect(v.campeonato!.campeao).toBeTruthy();
+  });
+});
+
 describe('campeonato ao vivo', () => {
   it('todos veem o fim de cada luta antes da rodada fechar; as lutas jogadas saem da view e vêm sob pedido', () => {
     const { room, host } = newRoom();

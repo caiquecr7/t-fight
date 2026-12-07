@@ -3,7 +3,7 @@
 
 import type { AuctionState } from '../engine/auction';
 import type { BattleResult, LiveBattle, Stance, TeamInput } from '../engine/battle';
-import { getFormation, lineupFrom } from '../engine/formations';
+import { formationOf, lineupFrom } from '../engine/formations';
 import { applyEvents } from '../engine/playback';
 import type { Champ } from '../game';
 import type { LiveSession } from '../ui/live';
@@ -30,12 +30,8 @@ export function lineupsOf(view: RoomView): Record<string, TeamInput> {
   for (const p of view.leilao.players) {
     const m = view.membros.find((x) => x.id === p.id);
     const postura: Stance = view.voce?.id === p.id ? view.voce.postura : 'equilibrada';
-    out[p.id] = lineupFrom(
-      p.nome,
-      p.time.map((o) => o.char),
-      getFormation(m?.formacao ?? p.formacao),
-      postura,
-    );
+    const chars = p.time.map((o) => o.char);
+    out[p.id] = lineupFrom(p.nome, chars, formationOf(m?.formacao ?? p.formacao, chars), postura);
   }
   return out;
 }

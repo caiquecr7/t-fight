@@ -1,7 +1,7 @@
 // Formações: cada uma define as vagas do time (classe + linha) no mapa de batalha.
 // No leilão dá para dar lance em qualquer personagem enquanto o time não estiver completo; fora da vaga da própria classe ele joga com 90% do OVR.
 
-import type { Line, Stance, TeamInput } from './battle';
+import { defaultLines, type Line, type Stance, type TeamInput } from './battle';
 import { CLASSES, type ClassId } from './classes';
 import type { Character } from './characters';
 
@@ -45,6 +45,24 @@ export function getFormation(id: string): Formation {
 }
 
 export const formationsFor = (size: TeamSize) => FORMATIONS.filter((f) => f.size === size);
+
+/** Id usado no modo sem formação: o time é o que cada um comprou. */
+export const LIVRE = 'livre';
+const NOME_LIVRE = 'Time livre';
+
+/**
+ * Modo sem formação: as vagas saem do próprio time, na ordem dele. A linha é dada pela classe
+ * (Tanque e Guerreiro na frente; sem nenhum dos dois, o de mais PV vai para a frente).
+ */
+export function formacaoLivre(chars: Character[]): Formation {
+  const slots = defaultLines(chars).map((m) => ({ classe: m.char.classe, linha: m.linha }));
+  return { id: LIVRE, nome: NOME_LIVRE, size: chars.length as TeamSize, slots };
+}
+
+/** A formação de um time: a escolhida no catálogo ou, no modo sem formação, a montada pelos lutadores. */
+export const formationOf = (id: string, chars: Character[]): Formation => (id === LIVRE ? formacaoLivre(chars) : getFormation(id));
+
+export const formationName = (id: string): string => (id === LIVRE ? NOME_LIVRE : getFormation(id).nome);
 
 /** [{ classe: 'tanque', label: '1 Tanque' }, { classe: 'mago', label: '2 Magos' }] */
 export function compositionParts(f: Formation): { classe: ClassId; label: string }[] {
