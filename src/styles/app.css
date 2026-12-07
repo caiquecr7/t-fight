@@ -265,7 +265,6 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
 .room-list__item[data-idle] .room-list__state { color: var(--color-muted); }
 
 /* Auction */
-.auction { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--space-xl) var(--space-2xl); align-items: start; }
 .lot { position: relative; overflow: hidden; background: color-mix(in oklab, var(--cls) 8%, var(--color-paper-2)); border: var(--rule-bar) solid var(--cls); border-radius: var(--radius-card); }
 .lot[data-urgent] { animation: alarm 1s steps(2) infinite; }
 .timebar { height: 10px; background: var(--color-paper-3); overflow: hidden; }
@@ -324,7 +323,6 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
   rotate: -6deg; animation: stamp-in var(--dur-long) var(--ease-out); }
 .stamp__detail { font-weight: 900; font-size: var(--text-lg); max-width: 32ch; }
 .stamp--chorinho .stamp__word { color: var(--color-accent-2); border-color: var(--color-accent-2); }
-.stamp--chorinho .stamp__detail { max-width: 44ch; font-size: var(--text-md); }
 .stamp__note { max-width: 44ch; font-size: var(--text-sm); color: var(--color-ink-2); }
 .stamp--swap { background: color-mix(in oklab, var(--color-paper) 92%, transparent); }
 .swap-options { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-sm); }
@@ -433,7 +431,7 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
   .formation__rivals { grid-column: 1 / -1; }
 }
 @media (max-width: 60rem) {
-  .lobby, .auction, .setup, .champ__grid, .formation, .next-match__maps { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); }
+  .lobby, .setup, .champ__grid, .formation, .next-match__maps { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); }
   .arena { grid-template-columns: minmax(0, 1fr); }
   .lot__body { grid-template-columns: minmax(0, 1fr); }
   .portrait--xl { width: 140px; }

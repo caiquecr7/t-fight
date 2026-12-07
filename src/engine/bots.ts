@@ -91,7 +91,7 @@ export function autoAuction(teamSize: TeamSize, people: { id: string; nome: stri
     s = tick(s, now);
     if (s.status !== 'rodando') break;
     // Quem está só assistindo a simulação não escolhe vaga: a reserva é encaixada na hora.
-    for (const p of s.players) if (reservaDe(p)) s = autoPlace(s, p.id);
+    for (const p of s.players) if (reservaDe(p)) s = autoPlace(s, p.id, now);
     if (limitsLot !== s.lotIndex) {
       limits = Object.fromEntries(s.players.map((p) => [p.id, botValuation(s, p.id, rng)]));
       limitsLot = s.lotIndex;

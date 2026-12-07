@@ -487,7 +487,7 @@ export class Room {
       case 'posicionar': {
         if (!jogador) return fail('Quem assiste não escolhe vaga.');
         if (s.fase !== 'leilao' || !s.auction) return fail('O leilão não está rolando.');
-        const r = placeReserve(s.auction, m.id, Number(cmd.slot));
+        const r = placeReserve(s.auction, m.id, Number(cmd.slot), now);
         if (!r.ok) return fail(r.erro);
         s.auction = r.state;
         this.bump();
@@ -603,7 +603,7 @@ export class Room {
     let a = auctionTick(s.auction, t);
     if (a.status === 'rodando') {
       // Quem caiu da partida não escolhe vaga: a reserva dele é encaixada no automático.
-      for (const m of this.autopilots(t)) if (a.players.some((p) => p.id === m.id && reservaDe(p))) a = autoPlace(a, m.id);
+      for (const m of this.autopilots(t)) if (a.players.some((p) => p.id === m.id && reservaDe(p))) a = autoPlace(a, m.id, t);
       const rng = this.rng();
       if (s.botLimits.lot !== a.lotIndex) {
         s.botLimits = {

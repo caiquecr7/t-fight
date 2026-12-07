@@ -1,10 +1,10 @@
 // Leilão: estado imutável + funções puras. O "agora" vem de fora, então o mesmo código
 // roda no navegador (protótipo) e, depois, no servidor da sala.
 
-import { CLASS_IDS, CLASSES, TIER_RANGE, tierOf, type ClassId, type Tier } from './classes';
+import { CLASS_IDS, CLASSES, tierOf, type ClassId, type Tier } from './classes';
 import type { Character } from './characters';
 import { fitsStrictly, formationsFor, getFormation, type Formation, type TeamSize } from './formations';
-import { mulberry32, randInt, shuffle } from './rng';
+import { mulberry32, pick, shuffle } from './rng';
 
 export type { TeamSize };
 
@@ -145,7 +145,7 @@ export function createAuction(
     troca: null,
     esperaDesde: null,
   };
-  return skipDeadLots(s);
+  return skipDeadLots(s, now);
 }
 
 export const player = (s: AuctionState, id: string) => s.players.find((p) => p.id === id);
@@ -153,6 +153,8 @@ export const freeSlots = (s: AuctionState, p: AuctionPlayer) => s.config.teamSiz
 export const currentLot = (s: AuctionState): Character | undefined => s.lots[s.lotIndex];
 export const minBid = (s: AuctionState) => (s.bid ? s.bid.valor + 1 : 1);
 export const lotOpen = (s: AuctionState, now: number) => s.status === 'rodando' && now >= s.lotStartsAt && now < s.lotEndsAt;
+/** Pausa antes do primeiro lote do Chorinho: o último resultado, a porta fechada com os Tiriças e a porta abrindo. */
+export const chorinhoPausa = (c: AuctionConfig) => c.gapMs * 5;
 
 /** Lutador ganho que ainda espera a escolha da vaga (reserva), ou undefined. */
 export const reservaDe = (p: AuctionPlayer): Owned | undefined => p.time.find((o) => o.slot === null);
@@ -259,7 +261,7 @@ export function passLot(s: AuctionState, playerId: string, now: number, lotIndex
  * Põe o lutador ganho (reserva) numa vaga livre da formação atual do jogador.
  * Vaga de outra classe vale: o lutador joga fora de posição (90% do OVR). Quem quer outra formação troca antes com setFormation.
  */
-export function placeReserve(s: AuctionState, playerId: string, slot: number): ActionResult {
+export function placeReserve(s: AuctionState, playerId: string, slot: number, now: number): ActionResult {
   const p = player(s, playerId);
   if (!p) return { ok: false, erro: 'Jogador não está na sala.' };
   if (s.status !== 'rodando' || s.fase !== 'leilao') return { ok: false, erro: 'Agora não dá para posicionar lutador.' };
@@ -271,12 +273,15 @@ export function placeReserve(s: AuctionState, playerId: string, slot: number): A
   const time = porVaga(p.time.map((o) => (o === r ? { ...o, slot } : o)));
   return {
     ok: true,
-    state: skipDeadLots({
-      ...s,
-      players: s.players.map((x) => (x.id === playerId ? { ...x, time } : x)),
-      esperaDesde: null,
-      versao: s.versao + 1,
-    }),
+    state: skipDeadLots(
+      {
+        ...s,
+        players: s.players.map((x) => (x.id === playerId ? { ...x, time } : x)),
+        esperaDesde: null,
+        versao: s.versao + 1,
+      },
+      now,
+    ),
   };
 }
 
@@ -291,7 +296,7 @@ export function tick(s: AuctionState, now: number): AuctionState {
   if (!currentLot(s)) {
     if (s.esperaDesde === null) return { ...s, esperaDesde: now, versao: s.versao + 1 };
     if (now - s.esperaDesde < s.config.reservaMs) return s;
-    return s.players.reduce((acc, p) => (reservaDe(p) ? autoPlace(acc, p.id) : acc), s);
+    return s.players.reduce((acc, p) => (reservaDe(p) ? autoPlace(acc, p.id, now) : acc), s);
   }
   if (now < s.lotStartsAt) return s;
   if (now >= s.lotEndsAt) return closeLot(s, now, 'tempo');
@@ -319,15 +324,18 @@ function resolveSwap(s: AuctionState, slot: number, now: number): AuctionState {
     return { ...p, saldo: p.saldo - t.valor, time };
   });
   const venda: Sale = { char: t.char, playerId: t.playerId, valor: t.valor, motivo: t.motivo, lanceRestante: t.lanceRestante, substituiu };
-  return skipDeadLots({
-    ...s,
-    players,
-    vendas: [...s.vendas, venda],
-    troca: null,
-    lotStartsAt: now + s.config.gapMs,
-    lotEndsAt: now + s.config.gapMs + s.config.lotMs,
-    versao: s.versao + 1,
-  });
+  return skipDeadLots(
+    {
+      ...s,
+      players,
+      vendas: [...s.vendas, venda],
+      troca: null,
+      lotStartsAt: now + s.config.gapMs,
+      lotEndsAt: now + s.config.gapMs + s.config.lotMs,
+      versao: s.versao + 1,
+    },
+    now,
+  );
 }
 
 function closeLot(s: AuctionState, now: number, motivo: CloseReason): AuctionState {
@@ -375,7 +383,7 @@ function closeLot(s: AuctionState, now: number, motivo: CloseReason): AuctionSta
     lotEndsAt: now + s.config.gapMs + s.config.lotMs,
     versao: s.versao + 1,
   };
-  return skipDeadLots(next);
+  return skipDeadLots(next, now);
 }
 
 /**
@@ -383,7 +391,7 @@ function closeLot(s: AuctionState, now: number, motivo: CloseReason): AuctionSta
  * acabam (ou todos completam o time), as vagas vazias viram Tiriça e começa o Chorinho; quando ele
  * acaba, encerra. Enquanto alguém tem lutador sem vaga, o leilão espera por essa escolha.
  */
-function skipDeadLots(s: AuctionState): AuctionState {
+function skipDeadLots(s: AuctionState, now: number): AuctionState {
   let next = s;
   for (;;) {
     if (next.fase === 'leilao') {
@@ -391,7 +399,7 @@ function skipDeadLots(s: AuctionState): AuctionState {
       const acabou = next.lotIndex >= next.lots.length || (!esperando && !next.players.some((p) => freeSlots(next, p) > 0));
       if (acabou) {
         if (esperando) return next;
-        next = startChorinho(next);
+        next = startChorinho(next, now);
         continue;
       }
     } else if (next.lotIndex >= next.lots.length) return finish(next);
@@ -409,15 +417,18 @@ function skipDeadLots(s: AuctionState): AuctionState {
  * Põe a reserva de quem saiu da partida (ou de um bot): mantém a formação atual se ela comportar o
  * time; senão, usa a primeira que comportar. Não é usado quando o jogador está presente.
  */
-export function autoPlace(s: AuctionState, playerId: string): AuctionState {
+export function autoPlace(s: AuctionState, playerId: string, now: number): AuctionState {
   const p = player(s, playerId);
   if (!p || !reservaDe(p)) return s;
-  return skipDeadLots({
-    ...s,
-    players: s.players.map((x) => (x.id === playerId ? encaixa(x, s.config.teamSize) : x)),
-    esperaDesde: null,
-    versao: s.versao + 1,
-  });
+  return skipDeadLots(
+    {
+      ...s,
+      players: s.players.map((x) => (x.id === playerId ? encaixa(x, s.config.teamSize) : x)),
+      esperaDesde: null,
+      versao: s.versao + 1,
+    },
+    now,
+  );
 }
 
 /** Formação e vaga automáticas (bots e quem saiu): a atual se couber, senão a primeira que comportar o time. */
@@ -469,7 +480,7 @@ function rollTier(rng: () => number): Tier {
  * por CHORINHO_ODDS entre os personagens que sobraram. Há tantas rodadas quanto o maior número de
  * Tiriças de uma mesma classe num time (no mínimo uma).
  */
-function startChorinho(s0: AuctionState): AuctionState {
+function startChorinho(s0: AuctionState, now: number): AuctionState {
   const s = fillTiricas(s0);
   const rng = mulberry32(s.seed ^ 0xc0c0);
   const classes = new Set(s.players.flatMap((p) => getFormation(p.formacao).slots.map((sl) => sl.classe)));
@@ -496,16 +507,16 @@ function startChorinho(s0: AuctionState): AuctionState {
       rodadas.push(r);
     }
   }
-  // Pausa maior antes do primeiro lote do Chorinho, para a tela mostrar os Tiriças e anunciar a fase.
-  const extra = s.config.gapMs * 3;
+  // A pausa conta de agora (a vaga do último lutador pode ter sido escolhida bem depois do último lote).
+  const abre = now + chorinhoPausa(s.config);
   return {
     ...s,
     fase: 'chorinho',
     // Lotes normais que não chegaram a abrir (todos completaram o time antes) saem da lista.
     chorinho: { inicio: s.lotIndex, rodadas },
     lots: [...s.lots.slice(0, s.lotIndex), ...lots],
-    lotStartsAt: s.lotStartsAt + extra,
-    lotEndsAt: s.lotEndsAt + extra,
+    lotStartsAt: abre,
+    lotEndsAt: abre + s.config.lotMs,
   };
 }
 
@@ -529,9 +540,9 @@ export function lotInfo(s: AuctionState, index: number): LotInfo {
   };
 }
 
-/** O Chorinho está para começar: é o primeiro lote dele e ainda estamos na pausa. */
+/** O Chorinho está para começar: nenhum lote dele foi disputado ainda (só pulados) e estamos na pausa. */
 export const chorinhoStarting = (s: AuctionState, now: number) =>
-  s.fase === 'chorinho' && s.lotIndex === s.chorinho?.inicio && now < s.lotStartsAt;
+  !!s.chorinho && !s.troca && now < s.lotStartsAt && s.vendas.slice(s.chorinho.inicio).every((v) => v.motivo === 'sem-interessados');
 
 /**
  * Troca de formação durante o leilão. Quem já está em campo é reencaixado (na vaga da própria classe,
@@ -559,24 +570,28 @@ export function finish(s: AuctionState): AuctionState {
 }
 
 /**
- * Vagas vazias da formação atual recebem, de graça, personagens não vendidos (da mesma classe,
- * se houver) com OVR de Tiriça, o pior nível. Reserva que ainda sobre aqui (o leilão normal não
- * deveria encerrar com ela) é encaixada antes, para o lutador não sumir do time.
+ * Vagas vazias da formação atual recebem, de graça, um Tiriça da classe da vaga: alguém que já é
+ * Tiriça no pool (OVR 60 a 69), nunca de outra classe nem de nível maior rebaixado. Primeiro saem os
+ * que ninguém tem; quando acabam, o mesmo Tiriça se repete em outro time (nunca duas vezes no mesmo).
+ * Reserva que ainda sobre aqui (o leilão normal não deveria encerrar com ela) é encaixada antes, para
+ * o lutador não sumir do time.
  */
 export function fillTiricas(s0: AuctionState): AuctionState {
   const s: AuctionState = { ...s0, players: s0.players.map((p) => (reservaDe(p) ? encaixa(p, s0.config.teamSize) : p)) };
   const rng = mulberry32(s.seed ^ 0x5eed);
-  const sold = new Set(s.players.flatMap((p) => p.time.map((o) => o.char.id)));
-  const leftovers = shuffle(rng, s.pool.filter((c) => !sold.has(c.id)));
-  const [min, max] = TIER_RANGE.tirica;
+  const tiricas = shuffle(rng, s.pool.filter((c) => tierOf(c.ovr) === 'tirica'));
+  const emUso = new Set(s.players.flatMap((p) => p.time.map((o) => o.char.id)));
   const players = s.players.map((p) => {
     const time = p.time.slice();
     const taken = new Set(time.map((o) => o.slot));
     getFormation(p.formacao).slots.forEach((sl, i) => {
-      if (taken.has(i) || !leftovers.length) return;
-      const k = Math.max(0, leftovers.findIndex((c) => c.classe === sl.classe));
-      const [base] = leftovers.splice(k, 1);
-      time.push({ char: { ...base, ovr: randInt(rng, min, max) }, preco: 0, tirica: true, slot: i });
+      const daClasse = tiricas.filter((c) => c.classe === sl.classe);
+      if (taken.has(i) || !daClasse.length) return;
+      // Só repete dentro do mesmo time se ele já tiver todos os Tiriças da classe (comprados e fora de posição).
+      const novos = daClasse.filter((c) => !time.some((o) => o.char.id === c.id));
+      const char = novos.find((c) => !emUso.has(c.id)) ?? pick(rng, novos.length ? novos : daClasse);
+      emUso.add(char.id);
+      time.push({ char, preco: 0, tirica: true, slot: i });
     });
     return { ...p, time: porVaga(time) };
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { temVagaNoTime, canStillBid, chooseSwap, createAuction, currentLot, type AuctionState, finish, freeSlots, lotCount, lotInfo, maxBid, type Owned, passLot, placeBid, placeReserve, reservaDe, setFormation, tick } from './auction';
+import { temVagaNoTime, canStillBid, chooseSwap, createAuction, currentLot, type AuctionState, finish, freeSlots, lotCount, lotInfo, maxBid, type Owned, passLot, placeBid, placeReserve, reservaDe, setFormation, tick, chorinhoPausa, chorinhoStarting } from './auction';
 import { fitsStrictly, formationsFor, getFormation } from './formations';
 import { createBattle, defaultLines, simulateBattle, type TeamInput } from './battle';
 import { OVERRIDES, POOL, type Character } from './characters';
@@ -19,7 +19,7 @@ function fit(s: AuctionState): AuctionState {
 const T0 = 2_200; // o primeiro lote abre depois da pausa inicial
 const own = (char: Character, slot: number | null): Owned => ({ char, preco: 1, tirica: false, slot });
 /** Quem ganhou um lutador escolhe a vaga: troca para uma formação que comporta o time (se houver) e clica numa vaga livre, de preferência da classe dele. */
-function posiciona(s0: AuctionState, id: string): AuctionState {
+function posiciona(s0: AuctionState, id: string, now = s0.lotStartsAt): AuctionState {
   const p0 = s0.players.find((p) => p.id === id)!;
   const r0 = reservaDe(p0)!;
   const chars = p0.time.map((o) => o.char);
@@ -29,7 +29,7 @@ function posiciona(s0: AuctionState, id: string): AuctionState {
   const p = troca.state.players.find((x) => x.id === id)!;
   const livres = getFormation(p.formacao).slots.map((sl, i) => ({ sl, i })).filter(({ i }) => !p.time.some((o) => o.slot === i));
   const slot = (livres.find(({ sl }) => sl.classe === r0.char.classe) ?? livres[0]).i;
-  const r = placeReserve(troca.state, id, slot);
+  const r = placeReserve(troca.state, id, slot, now);
   if (!r.ok) throw new Error(r.erro);
   return r.state;
 }
@@ -112,10 +112,10 @@ describe('leilão', () => {
     expect(eu.time[0].slot).toBeNull();
     expect(eu.saldo).toBe(70);
     expect(placeBid(s, 'eu', 1, s.lotStartsAt).ok).toBe(false);
-    expect(placeReserve(s, 'eu', 99).ok).toBe(false);
+    expect(placeReserve(s, 'eu', 99, s.lotStartsAt).ok).toBe(false);
     // Vaga de outra classe vale (fora de posição).
     const outraClasse = getFormation(eu.formacao).slots.findIndex((sl) => sl.classe !== eu.time[0].char.classe);
-    const fora = placeReserve(s, 'eu', outraClasse);
+    const fora = placeReserve(s, 'eu', outraClasse, s.lotStartsAt);
     expect(fora.ok).toBe(true);
     if (fora.ok) expect(fora.state.players.find((p) => p.id === 'eu')!.time[0].slot).toBe(outraClasse);
     s = posiciona(s, 'eu');
@@ -151,9 +151,14 @@ describe('leilão', () => {
     const esperando = tick(s, t0);
     expect(esperando.esperaDesde).toBe(t0);
     expect(tick(esperando, t0 + esperando.config.reservaMs - 1)).toBe(esperando);
-    s = posiciona(esperando, 'eu');
+    // Escolheu tarde: mesmo assim o Chorinho ganha a pausa inteira (porta e Tiriças) a partir de agora.
+    const tarde = t0 + 15_000;
+    s = posiciona(esperando, 'eu', tarde);
     expect(s.fase).toBe('chorinho');
     expect(s.esperaDesde).toBeNull();
+    expect(s.lotStartsAt).toBe(tarde + chorinhoPausa(s.config));
+    expect(chorinhoStarting(s, tarde)).toBe(true);
+    expect(chorinhoStarting(s, s.lotStartsAt)).toBe(false);
   });
 
   it('se o jogador não escolhe a vaga a tempo, o jogo escolhe por ele e o leilão segue', () => {
@@ -246,9 +251,44 @@ describe('leilão', () => {
       const f = getFormation(p.formacao);
       p.time.forEach((o) => expect(o.char.classe).toBe(f.slots[o.slot!].classe));
       p.time.filter((o) => o.tirica).forEach((o) => expect(tierOf(o.char.ovr)).toBe('tirica'));
+      expect(new Set(p.time.map((o) => o.char.id)).size).toBe(p.time.length);
     }
-    const ids = s.players.flatMap((p) => p.time.map((o) => o.char.id));
-    expect(new Set(ids).size).toBe(ids.length);
+    const comprados = s.players.flatMap((p) => p.time.filter((o) => !o.tirica).map((o) => o.char.id));
+    expect(new Set(comprados).size).toBe(comprados.length);
+  });
+
+  it('o Tiriça é sempre alguém que já é Tiriça no pool, da classe da vaga, mesmo quando falta para todos', () => {
+    // 8 times de Caçadores sem comprar nada: 16 vagas de assassino para os poucos assassinos Tiriça do pool.
+    const oito = Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, nome: `p${i}`, bot: false, formacao: 'cacadores' }));
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = finish(createAuction(5, oito, POOL, seed, 0));
+      for (const p of s.players) {
+        expect(p.time).toHaveLength(5);
+        expect(new Set(p.time.map((o) => o.char.id)).size).toBe(5);
+        for (const o of p.time) {
+          expect(POOL).toContainEqual(o.char); // mesmo OVR do pool: ninguém é rebaixado
+          expect(tierOf(o.char.ovr)).toBe('tirica');
+          expect(o.char.classe).toBe(getFormation('cacadores').slots[o.slot!].classe);
+        }
+      }
+      // Só repete entre times depois que todos os Tiriças daquela classe já saíram.
+      const assassinos = POOL.filter((c) => c.classe === 'assassino' && tierOf(c.ovr) === 'tirica');
+      const saiu = new Set(s.players.flatMap((p) => p.time.map((o) => o.char.id)));
+      expect(assassinos.every((c) => saiu.has(c.id))).toBe(true);
+    }
+  });
+
+  it('a abertura do Chorinho continua se o primeiro lote for pulado e acaba quando um lote é disputado', () => {
+    let s = createAuction(3, people.map((p) => ({ ...p, formacao: 'muralha' })), POOL, 5, 0);
+    while (s.fase === 'leilao') s = tick(s, s.lotEndsAt);
+    const pulado = {
+      ...s,
+      lotIndex: s.lotIndex + 1,
+      vendas: [...s.vendas, { char: currentLot(s)!, playerId: null, valor: 0, motivo: 'sem-interessados' as const, lanceRestante: null }],
+    };
+    expect(chorinhoStarting(pulado, s.lotStartsAt - 1)).toBe(true);
+    const disputado = tick(s, s.lotEndsAt);
+    expect(chorinhoStarting(disputado, disputado.lotStartsAt - 1)).toBe(false);
   });
 
   it('quando os lotes normais acabam, vagas vazias viram Tiriça e começa o Chorinho', () => {

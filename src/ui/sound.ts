@@ -16,6 +16,7 @@ export type SoundName =
   | 'derrota'
   | 'final' // chegou a final
   | 'campeao'
+  | 'porta' // porta de aço fecha antes do Chorinho
   | 'carta' // carta comum vira na mesa
   | 'carta-rara'
   | 'carta-lendaria'; // começa no tremor; o estouro vem ~0,9 s depois
@@ -151,6 +152,12 @@ export function play(name: SoundName, delaySec = 0) {
       );
       melody(t, [[N.C4, 0.36], [N.G3, 0.36], [N.C4, 0.6]], { wave: 'triangle', vol: 0.32 });
       noise(t + 0.72, 0.6, { vol: 0.1, freq: 6000, type: 'highpass' });
+      break;
+    case 'porta':
+      // Porta de aço batendo: estrondo grave com um chiado metálico.
+      noise(t, 0.35, { vol: 0.6, freq: 600 });
+      tone(t, 95, 0.45, { wave: 'sawtooth', vol: 0.35, slide: 45 });
+      noise(t + 0.02, 0.18, { vol: 0.2, freq: 3500, type: 'highpass' });
       break;
     case 'carta':
       // Carta virando: um "fwip" curto.

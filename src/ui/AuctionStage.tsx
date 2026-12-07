@@ -22,6 +22,8 @@ export interface AuctionView {
   lot: Character;
   open: boolean;
   inGap: boolean;
+  /** Sem lote aberto: o leilão espera alguém escolher a vaga do último lutador ganho. */
+  waiting: boolean;
   urgent: boolean;
   secondsLeft: number;
   myTroca: PendingSwap | null;
@@ -46,6 +48,7 @@ function coach(v: AuctionView): { tone: 'go' | 'wait' | 'alert' | 'info'; title:
   const reserva = reservaDe(me);
   if (reserva) return { tone: 'alert', title: `Escolha a vaga de ${reserva.char.nome} no seu mapa`, text: `Clique numa vaga de ${CLASSES[reserva.char.classe].nome} destacada (em outra classe ele joga fora de posição) ou troque a formação.` };
   if (state.troca) return { tone: 'wait', title: 'Aguarde', text: 'O vencedor está escolhendo quem sai do time dele.' };
+  if (v.waiting) return { tone: 'wait', title: 'Os lotes acabaram, aguarde', text: 'Falta escolher a vaga do último lutador ganho.' };
   const chorinho = state.fase === 'chorinho';
   const fits = temVagaNoTime(state, me, lot.classe);
   const falta = needs(me).join(', ');
@@ -65,7 +68,7 @@ function coach(v: AuctionView): { tone: 'go' | 'wait' | 'alert' | 'info'; title:
 function LotTrail({ v }: { v: AuctionView }) {
   const { state, meId } = v;
   return (
-    <div className="pv-trail" aria-label={`Lote ${state.lotIndex + 1} de ${state.lots.length}`}>
+    <div className="pv-trail" aria-label={`Lote ${Math.min(state.lotIndex + 1, state.lots.length)} de ${state.lots.length}`}>
       {state.lots.map((l, i) => {
         if (i > state.lotIndex) return <i key={i} data-state="next" />;
         if (i === state.lotIndex) return <i key={i} data-state="now" />;
