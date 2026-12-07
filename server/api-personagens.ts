@@ -70,7 +70,6 @@ function enviarFoto(req: IncomingMessage, res: ServerResponse, foto: Foto | null
  * o painel fica desligado (as sugestões continuam chegando).
  */
 export function apiPersonagens(banco: Personagens | null, admin: Admin | null) {
-  const envios = limitador(SUGESTAO.porHora, 60 * 60_000);
   const erros = limitador(LOGIN.tentativas, LOGIN.janelaMs);
 
   const assinar = (a: Admin, vence: number) => `${vence}.${createHmac('sha256', `${a.usuario}\n${a.senha}`).update(String(vence)).digest('hex')}`;
@@ -102,14 +101,10 @@ export function apiPersonagens(banco: Personagens | null, admin: Admin | null) {
     if (foto && metodo === 'GET') return enviarFoto(req, res, banco.foto(decodeURIComponent(foto[1])), true);
 
     if (pathname === API.sugestoes && metodo === 'POST') {
-      const quem = quemPede(req);
-      if (envios.cheio(quem)) return json(res, { erro: `Você já mandou ${SUGESTAO.porHora} sugestões nesta hora. Tente de novo mais tarde.` }, 429);
       const body = await readBody(req, MAX_FICHA);
       if (!body) return json(res, { erro: 'Pedido inválido ou foto grande demais.' }, 400);
       const r = banco.sugerir(body);
-      if ('erro' in r) return json(res, { erro: r.erro }, r.status);
-      envios.contar(quem);
-      return json(res, { ok: true }, 201);
+      return 'erro' in r ? json(res, { erro: r.erro }, r.status) : json(res, { ok: true }, 201);
     }
 
     if (!pathname.startsWith('/api/admin/')) return naoExiste();

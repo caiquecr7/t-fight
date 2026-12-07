@@ -196,10 +196,9 @@ describe('API dos personagens', () => {
     expect((await pedir('/api/salas')).status).toBe(418); // não é desta parte da API
   });
 
-  it('limita os envios por hora', async () => {
+  it('não limita quantas sugestões chegam', async () => {
     const pedir = await subir();
-    for (let i = 0; i < 5; i++) expect((await pedir('/api/sugestoes', { method: 'POST', body: SUGESTAO })).status).toBe(201);
-    expect((await pedir('/api/sugestoes', { method: 'POST', body: SUGESTAO })).status).toBe(429);
+    for (let i = 0; i < 12; i++) expect((await pedir('/api/sugestoes', { method: 'POST', body: SUGESTAO })).status).toBe(201);
   });
 
   it('sem usuário e senha o painel fica desligado, mas as sugestões chegam', async () => {

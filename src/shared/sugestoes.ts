@@ -10,10 +10,6 @@ export const SUGESTAO = {
   fotoBytes: 1_500_000,
   /** Maior lado da foto depois de reduzida no navegador. */
   fotoLado: 1000,
-  /** Envios por hora de uma mesma pessoa. */
-  porHora: 5,
-  /** Sugestões esperando resposta. */
-  fila: 100,
 } as const;
 
 export const API_PERSONAGENS = {

@@ -316,7 +316,7 @@ Imagens: coloque o arquivo em src/assets/personagens/ com o Id da tabela no nome
 
 ## Sugestões de personagens
 Tela `/sugerir` (link no início) e painel `/admin` (sem link, um usuário e senha nas variáveis `ADMIN_USUARIO` e `ADMIN_SENHA`).
-- A pessoa manda nome (até 40), foto (obrigatória, reduzida no navegador; GIF fica parado), classe, nível e, se quiser, o próprio nome. Limite de 5 envios por hora e 100 sugestões na fila
+- A pessoa manda nome (até 40), foto (obrigatória, reduzida no navegador; GIF fica parado), classe, nível e, se quiser, o próprio nome. Sem limite de envios nem de sugestões na fila
 - A tela mostra o que mais falta, em ordem: os níveis pela distância da meta da pirâmide; as classes por quem tem menos (a meta é todas iguais), com o nível que mais falta em cada uma. Conta só quem já está no pool, não a fila
 - O OVR é sorteado só na aprovação, dentro da faixa do nível final; dá para sortear de novo
 - No painel dá para mudar nome, classe, nível e foto, e ver antes → depois da pirâmide no pool e na classe. A pirâmide só orienta, não bloqueia

@@ -102,8 +102,6 @@ export class Personagens {
     const autor = limparNome(b.autor).slice(0, SUGESTAO.autor);
     const foto = lerFoto(b.foto);
     if ('erro' in foto) return foto;
-    const { total } = this.db.prepare('SELECT COUNT(*) AS total FROM sugestoes').get() as { total: number };
-    if (total >= SUGESTAO.fila) return falha('Há sugestões demais esperando. Tente de novo outro dia.', 503);
     const id = this.newId();
     this.db
       .prepare('INSERT INTO sugestoes (id, nome, classe, nivel, autor, foto, tipo, criada_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
