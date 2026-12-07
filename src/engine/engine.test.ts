@@ -4,7 +4,7 @@ import { fitsStrictly, formationsFor, getFormation } from './formations';
 import { createBattle, defaultLines, simulateBattle, type TeamInput } from './battle';
 import { OVERRIDES, POOL, type Character } from './characters';
 import { roundRobin, standings, type MatchRecord } from './championship';
-import { tierOf } from './classes';
+import { TIER_RANGE, tierOf } from './classes';
 
 const F5 = ['vanguarda', 'artilharia', 'cacadores', 'santuario'];
 const people = ['eu', 'b1', 'b2', 'b3'].map((id, i) => ({ id, nome: id, bot: id !== 'eu', formacao: F5[i] }));
@@ -35,10 +35,10 @@ function posiciona(s0: AuctionState, id: string, now = s0.lotStartsAt): AuctionS
 }
 
 describe('pool', () => {
-  it('tem todos os nomes, ids únicos e OVR de 60 a 95 definido à mão', () => {
+  it('tem todos os nomes, ids únicos e OVR de 62 a 94 definido à mão', () => {
     expect(POOL.length).toBe(105);
     expect(new Set(POOL.map((c) => c.id)).size).toBe(POOL.length);
-    expect(POOL.every((c) => c.ovr >= 60 && c.ovr <= 95)).toBe(true);
+    expect(POOL.every((c) => c.ovr >= TIER_RANGE[tierOf(c.ovr)][0] && c.ovr <= TIER_RANGE[tierOf(c.ovr)][1])).toBe(true);
     expect(POOL.every((c) => OVERRIDES[c.nome]?.classe === c.classe && OVERRIDES[c.nome]?.ovr === c.ovr)).toBe(true);
   });
 

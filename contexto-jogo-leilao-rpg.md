@@ -19,7 +19,7 @@ Status: jogo completo no navegador (escolha de formação no mapa, leilão com p
 | Pool de personagens | Cerca de 100 personagens; os lotes de cada leilão são sorteados desse pool |
 | Moeda | R$ |
 | Tema | Piadas internas do time (lista parcial na seção Lista de personagens) |
-| Força do personagem | Overall (OVR) de 0 a 100, comprimido: fracos entre 70 e 79, bons entre 88 e 95 |
+| Força do personagem | Overall (OVR) de 0 a 100, comprimido: fracos entre 72 e 77, bons entre 89 e 94 |
 | Design do frontend | Feito com a skill `hallmark` |
 | Formação | Antes do leilão cada um escolhe uma formação pronta no mapa (ex.: 1 Guerreiro na frente, 2 Magos atrás). Só dá lance em lote da classe que alguma formação comporta (não precisa ser a atual) |
 | Passar | Botão Passar em cada lote. Se todos os outros passarem (ou não puderem comprar), o lote fecha na hora para quem está levando |
@@ -48,8 +48,8 @@ Com formações e Passar, o leilão anda mais rápido: lote que ninguém pode co
 - Lote que ninguém pode comprar é pulado sem abrir; o leilão normal acaba quando os lotes acabam ou todos os times estão completos
 - Intervalo de 2,2 s entre lotes, com o carimbo do resultado (É seu!, Vendido, Sem dono) e o nome do próximo lote
 - Lote sem lance fica sem dono e sai do jogo
-- Quando os lotes normais acabam (ou todos completam o time), quem tiver vaga vazia recebe de graça personagens de nível **Tiriça** (o pior, OVR 60 a 69), sorteados entre os personagens que já são Tiriça no pool, sempre da classe da vaga na formação que o time está usando naquele momento. Saem primeiro os que ninguém tem; quando acabam, o mesmo Tiriça se repete em outro time (nunca de outra classe nem um personagem de nível maior rebaixado). Na passagem para o Chorinho (11 s) uma porta de aço desce sobre a tela e vira, carta por carta, os Tiriças de todos os jogadores, explicando que são das vagas que ficaram vazias; a porta sobe e a tela passa para um fundo azul-petróleo, que vale até o fim do Chorinho. Se os lotes acabam e alguém ainda não escolheu a vaga do último lutador, a espera acontece na própria tela do leilão, e a passagem só começa depois
-- **Chorinho**: depois dos Tiriças vêm rodadas extras. Cada rodada leiloa um lutador de cada classe que aparece em alguma formação, sorteado entre os que sobraram, com níveis altos raros de propósito (comum 80%, raro 16%, lendário 4%; no leilão normal é a proporção do pool, ~60/30/10). Há tantas rodadas quanto o maior número de Tiriças de uma mesma classe num time (no mínimo uma)
+- Quando os lotes normais acabam (ou todos completam o time), quem tiver vaga vazia recebe de graça personagens de nível **Tiriça** (o pior, OVR 62 a 67), sorteados entre os personagens que já são Tiriça no pool, sempre da classe da vaga na formação que o time está usando naquele momento. Saem primeiro os que ninguém tem; quando acabam, o mesmo Tiriça se repete em outro time (nunca de outra classe nem um personagem de nível maior rebaixado). Na passagem para o Chorinho (11 s) uma porta de aço desce sobre a tela e vira, carta por carta, os Tiriças de todos os jogadores, explicando que são das vagas que ficaram vazias; a porta sobe e a tela passa para um fundo azul-petróleo, que vale até o fim do Chorinho. Se os lotes acabam e alguém ainda não escolheu a vaga do último lutador, a espera acontece na própria tela do leilão, e a passagem só começa depois
+- **Chorinho**: depois dos Tiriças vêm rodadas extras. Cada rodada leiloa um lutador de cada classe que aparece em alguma formação, sorteado entre os que sobraram, com níveis altos raros de propósito (comum 80%, raro 16%, lendário 4%; no leilão normal é a proporção do pool). Há tantas rodadas quanto o maior número de Tiriças de uma mesma classe num time (no mínimo uma)
 - No Chorinho todos podem dar lance, mesmo com o time completo, usando o saldo inteiro. Quem ganha escolhe qual lutador daquela classe sai do próprio time (pode manter um de OVR mais baixo, se gostar dele); o que sai deixa o jogo. O próximo lote espera a escolha; se o tempo acabar (12 s), sai o de menor OVR. Bots e quem só tem uma vaga da classe trocam na hora. Só paga quando a troca fecha. Dá para usar só para atrapalhar quem precisa. A formação fica travada durante o Chorinho. No leilão normal continua impossível comprar além das vagas ou substituir quem já foi comprado
 - Durante o leilão dá para trocar de formação, desde que todos os lutadores (inclusive o da reserva) caibam nas vagas da própria classe
 
@@ -113,16 +113,17 @@ Cada personagem tem uma nota geral de 0 a 100, mas a escala é comprimida: ningu
 
 | Nível | OVR | Onde aparece |
 |---|---|---|
-| Tiriça | 60 a 69 | Nos lotes do leilão normal (alguns personagens do pool já têm esse OVR) e para preencher vagas vazias no fim do leilão normal (antes do Chorinho) |
-| Comum | 70 a 79 | Leilão |
-| Raro | 80 a 87 | Leilão |
-| Lendário | 88 a 95 | Leilão |
+| Tiriça | 62 a 67 | Nos lotes do leilão normal (alguns personagens do pool já têm esse OVR) e para preencher vagas vazias no fim do leilão normal (antes do Chorinho) |
+| Comum | 72 a 77 | Leilão |
+| Raro | 81 a 86 | Leilão |
+| Lendário | 89 a 94 | Leilão |
 
 - Atributo efetivo = base da classe x (OVR / 80), sem arredondar na conta
 - Na tela, cada atributo aparece de 0 a 100: base x 10 x (OVR / 80), arredondado. Ex.: Mago OVR 90 mostra Ataque 90; Tanque OVR 70 mostra Vida 70
-- Assim, um OVR 95 tem atributos cerca de 36% maiores que um OVR 70; o preço no leilão compensa a diferença
+- Assim, um OVR 94 tem atributos cerca de 31% maiores que um OVR 72; o preço no leilão compensa a diferença
 - Tiriça: a vaga vazia recebe um personagem que já é Tiriça no pool, com a classe e o OVR dele
-- Distribuição do pool de ~100 (proposta inicial): 20 por classe; em cada classe, cerca de 12 comuns, 6 raros e 2 lendários
+- Pirâmide de níveis (meta, no total e dentro de cada classe): Tiriça 35%, Comum 30%, Raro 25%, Lendário 10%. É só orientação na hora de aprovar sugestões
+- Entre o melhor de um nível e o pior do seguinte há um vão (5, 4 e 3 pontos). As faixas anteriores eram 60–69, 70–79, 80–87 e 88–95; a média de cada nível quase não mudou, para a zebra continuar igual (07/12/2026)
 - O equilíbrio (meta de 45% a 55% de vitória) é medido por classe com o mesmo OVR
 
 ### Números das habilidades (ajustados na simulação de 04/12/2026)
@@ -201,7 +202,7 @@ Tanques e Curandeiros de OVR alto quase não se destacavam: a Guarda era 40% fix
 
 ## Lista de personagens
 105 de ~100. Já basta para a maior sala (8 jogadores, time de 5 = 64 lotes).
-Classe e nível definidos na planilha "Jogadores RPG"; o OVR de cada um foi sorteado dentro da faixa do nível (Tiriça 60–69, Comum 70–79, Raro 80–87, Lendário 88–95) e está fixo em OVERRIDES (src/engine/characters.ts). Piada da habilidade a definir.
+Classe e nível definidos na planilha "Jogadores RPG"; o OVR de cada um foi sorteado dentro da faixa do nível (faixas antigas) e convertido em 07/12/2026 para as faixas atuais e está fixo em OVERRIDES (src/engine/characters.ts). Piada da habilidade a definir.
 
 Imagens: coloque o arquivo em src/assets/personagens/ com o Id da tabela no nome (ex.: juan-sem-acucar.png). Formatos png, jpg, webp, gif ou avif; quadradas ficam melhor. `npm run imagens` lista quem ainda está sem imagem.
 
@@ -209,109 +210,119 @@ Imagens: coloque o arquivo em src/assets/personagens/ com o Id da tabela no nome
 |---|---|---|---|---|
 | 1 | Badcalloto | badcalloto | Tanque | 91 |
 | 2 | Juan sem açúcar | juan-sem-acucar | Guerreiro | 64 |
-| 3 | Destruidor de Carolinas | destruidor-de-carolinas | Assassino | 86 |
-| 4 | Judeu Ditador | judeu-ditador | Mago | 81 |
-| 5 | Moto | moto | Tanque | 89 |
-| 6 | Levanto | levanto | Curandeiro | 81 |
+| 3 | Destruidor de Carolinas | destruidor-de-carolinas | Assassino | 85 |
+| 4 | Judeu Ditador | judeu-ditador | Mago | 82 |
+| 5 | Moto | moto | Tanque | 90 |
+| 6 | Levanto | levanto | Curandeiro | 82 |
 | 7 | Caio | caio | Curandeiro | 75 |
-| 8 | Henrique | henrique | Mago | 76 |
-| 9 | Wendel | wendel | Guerreiro | 72 |
-| 10 | Juan | juan | Assassino | 78 |
-| 11 | Lucas | lucas | Tanque | 79 |
-| 12 | Caique | caique | Assassino | 78 |
-| 13 | Germano | germano | Mago | 78 |
-| 14 | Adilson | adilson | Guerreiro | 73 |
-| 15 | Adilson Z | adilson-z | Tanque | 88 |
-| 16 | João | joao | Curandeiro | 71 |
+| 8 | Henrique | henrique | Mago | 75 |
+| 9 | Wendel | wendel | Guerreiro | 73 |
+| 10 | Juan | juan | Assassino | 76 |
+| 11 | Lucas | lucas | Tanque | 77 |
+| 12 | Caique | caique | Assassino | 76 |
+| 13 | Germano | germano | Mago | 76 |
+| 14 | Adilson | adilson | Guerreiro | 74 |
+| 15 | Adilson Z | adilson-z | Tanque | 89 |
+| 16 | João | joao | Curandeiro | 73 |
 | 17 | João Corintiano | joao-corintiano | Curandeiro | 84 |
-| 18 | João Red Dead | joao-red-dead | Curandeiro | 76 |
+| 18 | João Red Dead | joao-red-dead | Curandeiro | 75 |
 | 19 | Batman | batman | Assassino | 74 |
-| 20 | Edu | edu | Mago | 78 |
-| 21 | Fabio | fabio | Tanque | 79 |
+| 20 | Edu | edu | Mago | 76 |
+| 21 | Fabio | fabio | Tanque | 77 |
 | 22 | Caique Roacutan | caique-roacutan | Guerreiro | 82 |
 | 23 | Destruidor de Develop | destruidor-de-develop | Guerreiro | 90 |
 | 24 | Caio Neymarzete | caio-neymarzete | Tanque | 84 |
-| 25 | Caique Palmeirense | caique-palmeirense | Curandeiro | 62 |
-| 26 | Germano Tarado | germano-tarado | Assassino | 80 |
-| 27 | Lucas Racista | lucas-racista | Tanque | 81 |
+| 25 | Caique Palmeirense | caique-palmeirense | Curandeiro | 63 |
+| 26 | Germano Tarado | germano-tarado | Assassino | 81 |
+| 27 | Lucas Racista | lucas-racista | Tanque | 82 |
 | 28 | Malavazi | malavazi | Mago | 75 |
-| 29 | Malavazi mutado discord | malavazi-mutado-discord | Mago | 69 |
-| 30 | Dark Fabio | dark-fabio | Assassino | 86 |
-| 31 | Adilson Mestre Pokemon | adilson-mestre-pokemon | Guerreiro | 71 |
-| 32 | Juan Tiriça | juan-tirica | Guerreiro | 87 |
+| 29 | Malavazi mutado discord | malavazi-mutado-discord | Mago | 67 |
+| 30 | Dark Fabio | dark-fabio | Assassino | 85 |
+| 31 | Adilson Mestre Pokemon | adilson-mestre-pokemon | Guerreiro | 73 |
+| 32 | Juan Tiriça | juan-tirica | Guerreiro | 86 |
 | 33 | Queijadinha do Pirolla | queijadinha-do-pirolla | Assassino | 90 |
-| 34 | Ai que susto | ai-que-susto | Guerreiro | 63 |
-| 35 | Engenheira | engenheira | Curandeiro | 72 |
-| 36 | Magro Front ou Back? | magro-front-ou-back | Guerreiro | 81 |
-| 37 | Henrique Rebaixado | henrique-rebaixado | Mago | 80 |
+| 34 | Ai que susto | ai-que-susto | Guerreiro | 64 |
+| 35 | Engenheira | engenheira | Curandeiro | 73 |
+| 36 | Magro Front ou Back? | magro-front-ou-back | Guerreiro | 82 |
+| 37 | Henrique Rebaixado | henrique-rebaixado | Mago | 81 |
 | 38 | Magro Costela Quebrada | magro-costela-quebrada | Guerreiro | 64 |
-| 39 | Fabio Debaixo do Ônibus | fabio-debaixo-do-onibus | Tanque | 68 |
-| 40 | IBM | ibm | Assassino | 69 |
-| 41 | Negão | negao | Curandeiro | 81 |
+| 39 | Fabio Debaixo do Ônibus | fabio-debaixo-do-onibus | Tanque | 66 |
+| 40 | IBM | ibm | Assassino | 67 |
+| 41 | Negão | negao | Curandeiro | 82 |
 | 42 | Dark Adilson | dark-adilson | Curandeiro | 85 |
-| 43 | Adilson Tomando Cerveja | adilson-tomando-cerveja | Mago | 87 |
+| 43 | Adilson Tomando Cerveja | adilson-tomando-cerveja | Mago | 86 |
 | 44 | Guerreiro VR | guerreiro-vr | Guerreiro | 82 |
-| 45 | Joao Obeso | joao-obeso | Curandeiro | 66 |
+| 45 | Joao Obeso | joao-obeso | Curandeiro | 65 |
 | 46 | Adilson Na Globo | adilson-na-globo | Tanque | 85 |
-| 47 | Apple João | apple-joao | Mago | 80 |
-| 48 | Teams Barbearia | teams-barbearia | Mago | 78 |
-| 49 | Dal Bello Gorosei | dal-bello-gorosei | Mago | 71 |
+| 47 | Apple João | apple-joao | Mago | 81 |
+| 48 | Teams Barbearia | teams-barbearia | Mago | 76 |
+| 49 | Dal Bello Gorosei | dal-bello-gorosei | Mago | 73 |
 | 50 | Japonês do pau grande | japones-do-pau-grande | Assassino | 82 |
-| 51 | PH Legendários | ph-legendarios | Curandeiro | 69 |
-| 52 | Fresh Woman 3 | fresh-woman-3 | Assassino | 77 |
+| 51 | PH Legendários | ph-legendarios | Curandeiro | 67 |
+| 52 | Fresh Woman 3 | fresh-woman-3 | Assassino | 76 |
 | 53 | Yuiti no Fresh Woman | yuiti-no-fresh-woman | Tanque | 83 |
-| 54 | VAR pinto | var-pinto | Assassino | 88 |
+| 54 | VAR pinto | var-pinto | Assassino | 89 |
 | 55 | Enfermeira Joyce | enfermeira-joyce | Curandeiro | 84 |
 | 56 | Caio Traficante | caio-traficante | Curandeiro | 82 |
-| 57 | Jojo João | jojo-joao | Curandeiro | 71 |
-| 58 | GerQuico | gerquico | Assassino | 73 |
-| 59 | Germagro | germagro | Tanque | 60 |
-| 60 | Caique Cracudo | caique-cracudo | Mago | 63 |
-| 61 | Fabio Banguela | fabio-banguela | Tanque | 66 |
-| 62 | Lucas Obeso | lucas-obeso | Tanque | 69 |
+| 57 | Jojo João | jojo-joao | Curandeiro | 73 |
+| 58 | GerQuico | gerquico | Assassino | 74 |
+| 59 | Germagro | germagro | Tanque | 62 |
+| 60 | Caique Cracudo | caique-cracudo | Mago | 64 |
+| 61 | Fabio Banguela | fabio-banguela | Tanque | 65 |
+| 62 | Lucas Obeso | lucas-obeso | Tanque | 67 |
 | 63 | Juan ??? | juan-2 | Assassino | 75 |
-| 64 | Fabio Moisés | fabio-moises | Tanque | 80 |
-| 65 | Lucas morto | lucas-morto | Tanque | 68 |
+| 64 | Fabio Moisés | fabio-moises | Tanque | 81 |
+| 65 | Lucas morto | lucas-morto | Tanque | 66 |
 | 66 | Eu comi sua mãe | eu-comi-sua-mae | Mago | 82 |
-| 67 | Germano Cafetão | germano-cafetao | Assassino | 69 |
-| 68 | Germano Orebas | germano-orebas | Assassino | 78 |
+| 67 | Germano Cafetão | germano-cafetao | Assassino | 67 |
+| 68 | Germano Orebas | germano-orebas | Assassino | 76 |
 | 69 | Fabio Sleep | fabio-sleep | Tanque | 64 |
-| 70 | Edu banguela | edu-banguela | Mago | 68 |
-| 71 | Ventilador de Mesa do Edu | ventilador-de-mesa-do-edu | Curandeiro | 71 |
-| 72 | Fapeixe | fapeixe | Guerreiro | 81 |
-| 73 | Carlos HAHAHA | carlos-hahaha | Guerreiro | 78 |
-| 74 | Caique Curintia | caique-curintia | Guerreiro | 80 |
-| 75 | Juan Petista | juan-petista | Guerreiro | 71 |
-| 76 | Pedrão Absolute Cinema | pedrao-absolute-cinema | Guerreiro | 72 |
-| 77 | Fabio Hospitalizado | fabio-hospitalizado | Tanque | 71 |
-| 78 | Monitor em Chinês com Tela Verde | monitor-em-chines-com-tela-verde | Tanque | 63 |
+| 70 | Edu banguela | edu-banguela | Mago | 66 |
+| 71 | Ventilador de Mesa do Edu | ventilador-de-mesa-do-edu | Curandeiro | 73 |
+| 72 | Fapeixe | fapeixe | Guerreiro | 82 |
+| 73 | Carlos HAHAHA | carlos-hahaha | Guerreiro | 76 |
+| 74 | Caique Curintia | caique-curintia | Guerreiro | 81 |
+| 75 | Juan Petista | juan-petista | Guerreiro | 73 |
+| 76 | Pedrão Absolute Cinema | pedrao-absolute-cinema | Guerreiro | 73 |
+| 77 | Fabio Hospitalizado | fabio-hospitalizado | Tanque | 73 |
+| 78 | Monitor em Chinês com Tela Verde | monitor-em-chines-com-tela-verde | Tanque | 64 |
 | 79 | PETER Parker | peter-parker | Assassino | 64 |
 | 80 | Inha da Galera | inha-da-galera | Curandeiro | 64 |
 | 81 | Coldeneimes | coldeneimes | Mago | 82 |
-| 82 | Julio | julio | Guerreiro | 76 |
-| 83 | Peak | peak | Curandeiro | 88 |
-| 84 | Carolina Doce de Leite | carolina-doce-de-leite | Assassino | 80 |
+| 82 | Julio | julio | Guerreiro | 75 |
+| 83 | Peak | peak | Curandeiro | 89 |
+| 84 | Carolina Doce de Leite | carolina-doce-de-leite | Assassino | 81 |
 | 85 | Corinthians | corinthians | Guerreiro | 93 |
-| 86 | Markin | markin | Guerreiro | 67 |
-| 87 | Zelda | zelda | Mago | 68 |
+| 86 | Markin | markin | Guerreiro | 66 |
+| 87 | Zelda | zelda | Mago | 66 |
 | 88 | GTA 6 | gta-6 | Mago | 91 |
 | 89 | Germano Superchoque | germano-superchoque | Mago | 84 |
-| 90 | Henrique Motoca | henrique-motoca | Assassino | 80 |
-| 91 | Henrique Pescas | henrique-pescas | Assassino | 76 |
-| 92 | Henrique Roger | henrique-roger | Tanque | 79 |
-| 93 | Caio Filé de Frango | caio-file-de-frango | Curandeiro | 80 |
+| 90 | Henrique Motoca | henrique-motoca | Assassino | 81 |
+| 91 | Henrique Pescas | henrique-pescas | Assassino | 75 |
+| 92 | Henrique Roger | henrique-roger | Tanque | 77 |
+| 93 | Caio Filé de Frango | caio-file-de-frango | Curandeiro | 81 |
 | 94 | Adilson Toninho | adilson-toninho | Tanque | 74 |
-| 95 | Germano Kid | germano-kid | Assassino | 73 |
+| 95 | Germano Kid | germano-kid | Assassino | 74 |
 | 96 | Caio Sono | caio-sono | Mago | 74 |
 | 97 | Milla | milla | Assassino | 74 |
-| 98 | Adilson Xande | adilson-xande | Guerreiro | 71 |
+| 98 | Adilson Xande | adilson-xande | Guerreiro | 73 |
 | 99 | Vibrador de Açúcar do Juan | vibrador-de-acucar-do-juan | Curandeiro | 65 |
-| 100 | Caio Luigi | caio-luigi | Curandeiro | 67 |
+| 100 | Caio Luigi | caio-luigi | Curandeiro | 66 |
 | 101 | Murilo Halloween | murilo-halloween | Assassino | 82 |
-| 102 | Linkedisney | linkedisney | Tanque | 61 |
-| 103 | ed | ed | Guerreiro | 76 |
-| 104 | Murilo Sleep | murilo-sleep | Mago | 61 |
-| 105 | Toma Capgemini | toma-capgemini | Guerreiro | 88 |
+| 102 | Linkedisney | linkedisney | Tanque | 63 |
+| 103 | ed | ed | Guerreiro | 75 |
+| 104 | Murilo Sleep | murilo-sleep | Mago | 63 |
+| 105 | Toma Capgemini | toma-capgemini | Guerreiro | 92 |
+
+## Sugestões de personagens
+Tela `/sugerir` (link no início) e painel `/admin` (sem link, um usuário e senha nas variáveis `ADMIN_USUARIO` e `ADMIN_SENHA`).
+- A pessoa manda nome (até 40), foto (obrigatória, reduzida no navegador; GIF fica parado), classe, nível e, se quiser, o próprio nome. Limite de 5 envios por hora e 100 sugestões na fila
+- A tela mostra o que mais falta, em ordem: os níveis pela distância da meta da pirâmide; as classes por quem tem menos (a meta é todas iguais), com o nível que mais falta em cada uma. Conta só quem já está no pool, não a fila
+- O OVR é sorteado só na aprovação, dentro da faixa do nível final; dá para sortear de novo
+- No painel dá para mudar nome, classe, nível e foto, e ver antes → depois da pirâmide no pool e na classe. A pirâmide só orienta, não bloqueia
+- Nome repetido precisa mudar antes de aprovar. Rejeitada é apagada de vez
+- Aprovado entra no próximo leilão (o que está em andamento não muda). Quem veio de sugestão pode ser editado ou removido no painel; os 105 originais, só no código
+- Banco SQLite em `DATA_DIR/personagens.db`, com as fotos; botões de backup e de CSV (para a planilha). Só no servidor Node, não na Cloudflare
 
 ## Campeonato
 - Todos contra todos (8 jogadores = 28 partidas, 7 por jogador)
@@ -371,7 +382,8 @@ Usada só como referência de mecânica. Usar código, nome e arte próprios.
 - Jogar online: npm run dev:server e npm run dev (dois terminais), e abrir http://localhost:5173
 - Treinar contra bots (protótipo sem servidor): http://localhost:5173/bots (com ?rapido no fim do endereço, cada lote dura 1,5 s, para testes)
 - Testes: npm test
-- Servidor das salas (local): npm run dev:server (wrangler dev na porta 8787; o Vite repassa /api para ele)
+- Servidor das salas (local): npm run dev:server (servidor Node na porta 8787; o Vite repassa /api para ele). npm run dev:cloudflare roda a versão Worker, sem sugestões
+- Painel /admin local: copiar .env.example para .env e trocar a senha
 - Teste de ponta a ponta das salas: com o servidor rodando, npm run test:online
 - Equilíbrio das batalhas: npm run simulate
 - Duração e preços do leilão com bots: npm run simulate:auction

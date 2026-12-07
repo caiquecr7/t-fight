@@ -35,6 +35,11 @@ export default {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 
+    if (/^\/api\/(personagens|fotos|sugestoes|admin)(\/|$)/.test(url.pathname)) {
+      // O banco dos personagens só existe no servidor Node (server/node.ts).
+      return json({ erro: 'As sugestões de personagens não funcionam nesta versão do jogo.' }, 404);
+    }
+
     if (url.pathname === API.salas) {
       if (request.method !== 'POST') return json({ erro: 'Use POST.' }, 405);
       const body = await readBody<CriarSalaBody>(request);

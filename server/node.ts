@@ -3,11 +3,15 @@
 // a API das salas e o WebSocket, e anda o relógio de cada sala. As regras continuam em
 // src/server/room.ts, que não sabe onde está rodando.
 //
+// Só aqui existem as sugestões de personagens (/sugerir e /admin): os aprovados ficam num banco
+// SQLite em DATA_DIR/personagens.db e entram no próximo leilão.
+//
 // Diferença para a Cloudflare: o estado das salas fica em arquivos JSON (DATA_DIR/salas), não no
-// armazenamento do Durable Object. Mantenha esse diretório num volume para sobreviver a reinícios.
+// armazenamento do Durable Object. Mantenha esse diretório num volume: sem ele, um redeploy apaga
+// as salas e os personagens aprovados.
 //
 // Variáveis de ambiente: PORT (3000), HOST (0.0.0.0), DATA_DIR (./data), STATIC_DIR (./dist),
-// MAX_SALAS (500).
+// MAX_SALAS (500), ADMIN_USUARIO e ADMIN_SENHA (sem os dois, o painel /admin fica desligado).
 
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -31,6 +35,10 @@ import {
   type StatusResposta,
 } from '../src/shared/protocol';
 import { Room, TEMPOS, type RoomState } from '../src/server/room';
+import { POOL } from '../src/engine/characters';
+import { apiPersonagens } from './api-personagens';
+import { json, readBody } from './http';
+import { Personagens } from './personagens';
 
 const gzipAsync = promisify(gzip);
 
@@ -52,6 +60,27 @@ const HEARTBEAT_MS = 30_000;
 const SWEEP_MS = 60_000;
 
 const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...args);
+
+// ---------- Personagens ----------
+
+const ADMIN =
+  process.env.ADMIN_USUARIO && process.env.ADMIN_SENHA ? { usuario: process.env.ADMIN_USUARIO, senha: process.env.ADMIN_SENHA } : null;
+
+/** Abertos em main(), antes de carregar as salas. */
+let banco: Personagens | null = null;
+let personagens = apiPersonagens(null, ADMIN);
+const pool = () => banco?.pool() ?? POOL;
+
+async function abrirBanco() {
+  try {
+    await mkdir(DATA_DIR, { recursive: true });
+    banco = new Personagens(path.join(DATA_DIR, 'personagens.db'));
+  } catch (e) {
+    log(`ATENÇÃO: não deu para abrir o banco de personagens em ${DATA_DIR}; as sugestões ficam desligadas.`, e);
+  }
+  personagens = apiPersonagens(banco, ADMIN);
+  if (!ADMIN) log('Sem ADMIN_USUARIO e ADMIN_SENHA: o painel /admin está desligado.');
+}
 
 // ---------- Uma sala ----------
 
@@ -349,7 +378,7 @@ async function carregarSalas() {
         await rm(file, { force: true });
         continue;
       }
-      const room = Room.restore(state);
+      const room = Room.restore(state, undefined, undefined, pool);
       for (const m of room.s.members) if (!m.bot && m.online) room.disconnect(m.id, now);
       novaSala(room).changed(true);
       carregadas++;
@@ -362,49 +391,27 @@ async function carregarSalas() {
 
 // ---------- HTTP ----------
 
-const json = (res: ServerResponse, data: unknown, status = 200, headers: Record<string, string> = {}) => {
-  const body = JSON.stringify(data);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(body),
-    ...headers,
-  });
-  res.end(body);
-};
-
-async function readBody<T>(req: IncomingMessage): Promise<T | null> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > MAX_BODY) return null;
-    chunks.push(chunk as Buffer);
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as T;
-  } catch {
-    return null;
-  }
-}
-
 async function api(req: IncomingMessage, res: ServerResponse, pathname: string) {
   if (pathname === API.salas) {
     if (req.method !== 'POST') return json(res, { erro: 'Use POST.' }, 405);
-    const body = await readBody<CriarSalaBody>(req);
+    const body = await readBody<CriarSalaBody>(req, MAX_BODY);
     if (!body?.perfil) return json(res, { erro: 'Pedido inválido.' }, 400);
     if (salas.size >= MAX_SALAS) return json(res, { erro: 'O servidor está cheio agora. Tente de novo daqui a pouco.' }, 503);
     let code = newRoomCode(Math.random);
     while (salas.has(code)) code = newRoomCode(Math.random);
     let created;
     try {
-      created = Room.create({
-        code,
-        seed: crypto.getRandomValues(new Uint32Array(1))[0],
-        now: Date.now(),
-        host: body.perfil,
-        config: body.config,
-      });
+      created = Room.create(
+        {
+          code,
+          seed: crypto.getRandomValues(new Uint32Array(1))[0],
+          now: Date.now(),
+          host: body.perfil,
+          config: body.config,
+        },
+        undefined,
+        pool,
+      );
     } catch (e) {
       return json(res, { erro: e instanceof Error ? e.message : 'Não deu para criar a sala.' }, 400);
     }
@@ -427,7 +434,7 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string) 
 
   if (m[2] === '/entrar') {
     if (req.method !== 'POST') return json(res, { erro: 'Use POST.' }, 405);
-    const body = await readBody<EntrarBody>(req);
+    const body = await readBody<EntrarBody>(req, MAX_BODY);
     if (!body?.perfil) return json(res, { erro: 'Pedido inválido.' }, 400);
     const r = sala.entrar(body);
     return json(res, r, 'erro' in r ? 404 : 200);
@@ -528,6 +535,7 @@ const server = createServer((req, res) => {
   const pathname = new URL(req.url ?? '/', 'http://x').pathname;
   const handle = async () => {
     if (pathname === '/healthz') return json(res, { ok: true, salas: salas.size });
+    if (await personagens(req, res, pathname)) return;
     if (pathname.startsWith('/api/')) return api(req, res, pathname);
     return estatico(req, res, pathname);
   };
@@ -569,12 +577,14 @@ async function desligar(sinal: string) {
   server.close();
   for (const ws of wss.clients) ws.close(1001, 'servidor reiniciando');
   await Promise.all([...salas.values()].map((s) => s.flush()));
+  banco?.fechar();
   process.exit(0);
 }
 process.on('SIGTERM', () => void desligar('SIGTERM'));
 process.on('SIGINT', () => void desligar('SIGINT'));
 
 async function main() {
+  await abrirBanco();
   await carregarSalas();
   server.listen(PORT, HOST, () => log(`T-Fight no ar em http://${HOST}:${PORT} (jogo: ${STATIC_DIR}, dados: ${DATA_DIR})`));
 }

@@ -15,8 +15,11 @@ services:
     environment:
       # Máximo de salas ao mesmo tempo (cada uma fica na memória e em /data).
       MAX_SALAS: ${MAX_SALAS:-500}
+      # Login do painel /admin (aprovar personagens). Defina no Coolify; sem os dois, o painel fica desligado.
+      ADMIN_USUARIO: ${ADMIN_USUARIO:-}
+      ADMIN_SENHA: ${ADMIN_SENHA:-}
     volumes:
-      # Salas em andamento: sem isso, reiniciar ou fazer redeploy apaga as partidas.
+      # Salas em andamento e personagens aprovados: sem isso, um redeploy apaga tudo.
       - t-fight-data:/data
 
 volumes:

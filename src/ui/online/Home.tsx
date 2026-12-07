@@ -112,6 +112,9 @@ export function Home({ ficar, codigoInvalido }: { ficar: boolean; codigoInvalido
                 <button type="button" className="link-btn" onClick={() => navigate('/bots')}>
                   Treinar sozinho contra bots
                 </button>
+                <button type="button" className="link-btn" onClick={() => navigate('/sugerir')}>
+                  Sugerir personagem
+                </button>
               </div>
               {erro && (
                 <p className="field__help field__help--error" role="alert">

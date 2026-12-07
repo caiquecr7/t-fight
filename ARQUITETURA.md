@@ -24,7 +24,7 @@ Guia visual da arquitetura do projeto. Os diagramas são Mermaid (o GitHub, o VS
 ## 1. Resumo em 30 segundos
 
 - **O que é:** jogo de leilão de personagens + batalha RPG automática, jogado no navegador com amigos.
-- **Stack:** React 19 + TypeScript + Vite no cliente; Cloudflare Worker + **Durable Objects** no servidor; WebSocket para tempo real. Sem banco de dados, sem biblioteca de rotas, sem biblioteca de estado.
+- **Stack:** React 19 + TypeScript + Vite no cliente; Cloudflare Worker + **Durable Objects** no servidor; WebSocket para tempo real. Sem biblioteca de rotas, sem biblioteca de estado. O único banco é um SQLite com os personagens sugeridos, só no servidor Node (Docker/Coolify).
 - **Ideia central:** o **servidor manda em tudo** (relógio, saldo, lances, lutas). O navegador só envia *comandos* e desenha a última *view* que recebeu.
 - **Segredo da organização:** toda a regra do jogo vive em **funções puras** (`src/engine`), que não sabem de rede, de React nem de relógio. O mesmo código roda no navegador (treino contra bots), no servidor (salas online), nos testes e nos scripts de simulação.
 
@@ -94,7 +94,7 @@ flowchart TB
 
 Em termos de padrões clássicos, o fluxo cliente ⇄ sala se parece com um **CQRS enxuto**: *comandos* de escrita (`Command` → `CommandResult`) e uma *projeção de leitura* por jogador (`viewFor` → `RoomView`). A projeção também **esconde segredos**: a semente, o sal do campeonato e os lotes futuros nunca saem do servidor.
 
-> **O que o projeto *não* é:** não é microsserviços, não é MVC clássico, não usa Redux/Zustand nem React Router, e não tem banco. É um monólito pequeno e tipado, com a fronteira cliente/servidor bem marcada por um arquivo de contrato.
+> **O que o projeto *não* é:** não é microsserviços, não é MVC clássico, não usa Redux/Zustand nem React Router, e o estado das partidas não passa por banco. É um monólito pequeno e tipado, com a fronteira cliente/servidor bem marcada por um arquivo de contrato.
 
 ---
 
@@ -469,23 +469,31 @@ Isso funciona porque a identidade do jogador é **`playerId` + `token`** (guarda
 T-Fight/
 ├─ index.html, vite.config.ts      Entrada do cliente e proxy /api para o servidor local
 ├─ wrangler.jsonc                  Config do Worker, Durable Object e assets
+├─ server/                         Servidor Node (Docker/Coolify), no lugar do Worker
+│  ├─ node.ts                      API, WebSocket, relógio das salas e o dist
+│  ├─ personagens.ts               Banco SQLite das sugestões e dos aprovados
+│  ├─ api-personagens.ts           Rotas das sugestões e do painel, login
+│  └─ dev.ts                       npm run dev:server
+├─ docs/adr/                       Decisões registradas
 ├─ worker/
 │  ├─ index.ts                     Roteador HTTP: /api/* → sala; resto → assets
 │  └─ sala.ts                      SalaDO: WebSocket, relógio, persistência, alarmes
 ├─ src/
 │  ├─ main.tsx, Root.tsx           Bootstrap e escolha de tela por rota
 │  ├─ App.tsx, game.ts             Modo treino (estado local) e estado do campeonato
-│  ├─ shared/protocol.ts           Contrato cliente ⇄ servidor (tipos, limites, caminhos da API)
+│  ├─ shared/                      Contratos cliente ⇄ servidor: protocol.ts (salas) e sugestoes.ts
 │  ├─ engine/                      Domínio puro: leilão, batalha, campeonato, bots, formações, RNG
 │  ├─ server/
 │  │  ├─ room.ts                   Regras da sala: fases, comandos, viewFor
 │  │  └─ hub.ts                    Várias salas num processo (testes/dev)
 │  ├─ online/                      Cliente: api HTTP, useRoom (WS), adapt, storage, rotas
-│  ├─ ui/                          Telas e componentes React (+ ui/online para salas)
+│  ├─ ui/                          Telas e componentes React (+ ui/online para salas, ui/sugestoes)
 │  └─ styles/                      CSS por área, com tokens de design
 ├─ scripts/                        simulate, simulate-auction, online-smoke, check-images
 └─ dist/                           Build do Vite (ignorado pelo git)
 ```
+
+**Personagens sugeridos.** O pool de uma partida é o do código (`engine/characters.ts`) mais os aprovados no banco. O servidor Node injeta esse pool na `Room`; o navegador busca os aprovados em `/api/personagens` (`online/pool.ts`). O leilão em andamento guarda o próprio pool, então aprovar alguém não mexe nele. O porquê está em [docs/adr/0001](docs/adr/0001-sugestoes-em-sqlite-no-servidor-node.md).
 
 ---
 
@@ -493,13 +501,14 @@ T-Fight/
 
 | Decisão | Por quê | Custo |
 |---|---|---|
-| **Durable Object por sala** | Estado + relógio + WebSocket num lugar só; zero banco; escala por sala. | Preso ao modelo da Cloudflare; testes de integração exigem `wrangler dev`. |
+| **Durable Object por sala** | Estado + relógio + WebSocket num lugar só; sem banco para as partidas; escala por sala. | Preso ao modelo da Cloudflare; testes de integração exigem `wrangler dev`. |
 | **Servidor autoritativo** | Jogo competitivo com dinheiro fictício: o cliente não pode mentir. | Todo comando custa uma ida e volta de rede. |
 | **View completa a cada mudança** (não *diffs*) | Simples e à prova de perda de mensagem: a última view sempre basta. | Mais bytes; mitigado cortando o que pesa (luta lance a lance fora da view, lotes futuros escondidos). |
 | **Engine puro com `now` injetado** | Testável, determinístico, reaproveitável no cliente, no servidor e nos scripts. | Quem chama precisa passar o relógio explicitamente. |
 | **Luta refeita por semente** | Estado salvo pequeno; replay e anti-trapaça (o sal nunca sai da sala). | `battle()` refaz a luta se o objeto reiniciar no meio dela. |
 | **Rotas e estado sem biblioteca** | Poucas telas; menos dependências (só React). | Código de rota e de sincronização escrito à mão. |
 | **Estado da sala = JSON simples** (`RoomState`) | Serializa direto para o storage; `Room.restore` volta de qualquer ponto. | Todo campo novo precisa continuar serializável (sem `Map`, sem classes). |
+| **Sugestões em SQLite, só no Node** | Aprovar vale na hora, sem deploy; um arquivo no volume basta. | Precisa de volume persistente e de backup; a versão Cloudflare fica sem sugestões. |
 | **Modo treino mantido** (`/bots`) | Dá para jogar sozinho sem servidor e serve de laboratório de UI. | Duas "origens de estado" para as telas, resolvidas pelo `adapt.ts`. |
 
 ---
@@ -510,7 +519,7 @@ T-Fight/
 flowchart LR
     subgraph DEV["Desenvolvimento"]
         D1["npm run dev<br/>cliente Vite :5173"]
-        D2["npm run dev:server<br/>wrangler dev :8787"]
+        D2["npm run dev:server<br/>servidor Node :8787"]
         D1 -->|"proxy /api e ws"| D2
     end
 
@@ -531,10 +540,11 @@ flowchart LR
 | Quero... | Comando | Precisa de servidor? |
 |---|---|---|
 | Treinar sozinho contra bots | `npm run dev` e abrir `/bots` | Não |
-| Jogar online local | `npm run dev` + `npm run dev:server` | Sim (Worker local) |
+| Jogar online local | `npm run dev` + `npm run dev:server` | Sim (Node; `npm run dev:cloudflare` para o Worker local) |
 | Testar regras (engine e sala) | `npm test` | Não |
 | Testar o fluxo online completo | `npm run test:online` | Sim (`dev:server` rodando) |
 | Conferir equilíbrio de formações | `npm run simulate` ou `/balance` | Não |
-| Publicar | `npm run deploy` | Conta Cloudflare |
+| Sugerir e aprovar personagens | `/sugerir` e `/admin`, com `.env` | Sim (só o Node) |
+| Publicar | Coolify (ver README) ou `npm run deploy` | Coolify ou conta Cloudflare |
 
 > **Dica para quem vai mexer:** regra de jogo nova → comece em `src/engine` (com teste). Precisa de novo comando do jogador → `protocol.ts` (tipo `Command`) → `Room.run` → botão na tela. O compilador mostra o que falta.

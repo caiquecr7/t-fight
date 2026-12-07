@@ -1,0 +1,69 @@
+/* /sugerir e /admin. Mesmos tokens e controles do app.css; a carta é a do leilão (lotcard.css, modo still). */
+
+.sugerir { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--space-2xl); align-items: start; }
+.sugerir__previa { display: grid; gap: var(--space-sm); justify-items: center; position: sticky; top: 96px; }
+.sugerir__previa p { margin: 0; font-size: var(--text-sm); }
+.sugerir__enviado { display: grid; gap: var(--space-md); justify-items: start; margin-top: var(--space-xl); max-width: 32rem; }
+.sugerir__enviado p { margin: 0; }
+
+.prioridades { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-md); margin-top: var(--space-lg); max-width: 28rem; }
+.prioridades h2 { grid-column: 1 / -1; margin: 0; font-size: var(--text-md); }
+.prioridades h3 { margin: 0 0 var(--space-xs); font-size: var(--text-sm); color: var(--color-muted); }
+.prioridades ol { margin: 0; padding-left: 1.4em; display: grid; gap: var(--space-xs); }
+.prioridades li span { display: block; font-size: var(--text-sm); color: var(--color-ink-2); }
+.prioridades li[data-sobra] strong { font-weight: 400; color: var(--color-muted); }
+
+.arquivo { max-width: 100%; font: inherit; font-size: var(--text-sm); color: var(--color-ink-2); }
+.arquivo::file-selector-button { min-height: var(--control-h); margin-right: var(--space-sm); padding: 0 var(--space-md); background: transparent; color: var(--color-ink);
+  border: var(--rule-bar) solid var(--color-rule); border-radius: var(--radius-card); font: 700 var(--text-sm)/1 var(--font-body); cursor: pointer; }
+.arquivo::file-selector-button:hover { background: var(--color-paper-3); }
+.arquivo:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
+
+.painel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); }
+.painel section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
+.painel h2 { margin: 0; font-family: var(--font-outlier); font-size: var(--text-lg); text-transform: uppercase; }
+.painel__topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-md); }
+.painel__topo .btn { text-decoration: none; }
+.painel__recado { margin: 0; color: var(--color-success); font-weight: 700; }
+.painel__recado:empty { display: none; }
+
+.painel__lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
+.painel__linha { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: var(--space-md); padding: var(--space-sm);
+  background: var(--color-paper-2); border: var(--rule-bar) solid var(--color-rule); border-radius: var(--radius-card); }
+.painel__linha img { width: 56px; height: 56px; object-fit: cover; }
+.painel__linha div { display: grid; overflow-wrap: anywhere; }
+.painel__linha span { font-size: var(--text-sm); }
+
+.ficha { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-lg); margin-top: var(--space-sm); align-items: start; }
+.ficha__campos { display: grid; gap: var(--space-md); max-width: 28rem; }
+.ficha__rotulo { font-weight: 700; font-size: var(--text-sm); }
+.ficha__ovr { display: flex; align-items: center; gap: var(--space-md); }
+.ficha__ovr strong { font-size: var(--text-3xl); }
+.ficha__acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); padding-top: var(--space-xs); }
+.ficha .piramide { grid-column: 1 / -1; }
+
+.piramide { overflow-x: auto; }
+.piramide table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.piramide caption:not(.visually-hidden) { text-align: left; font-weight: 700; margin-bottom: var(--space-xs); }
+.piramide th, .piramide td { padding: var(--space-xs) var(--space-sm); text-align: left; border: var(--rule-hair) solid var(--color-rule); white-space: nowrap; }
+.piramide thead th small { display: block; font-weight: 400; color: var(--color-muted); }
+.piramide tr[data-geral] { background: var(--color-paper-3); }
+.piramide td[data-novo] { outline: 2px solid var(--color-accent-2); outline-offset: -3px; }
+.piramide td[data-acima] strong { color: var(--color-accent); }
+.piramide td[data-acima] strong::after { content: " ▲"; font-size: var(--text-xs); }
+
+@media (max-width: 800px) {
+  .sugerir { grid-template-columns: minmax(0, 1fr); }
+  .sugerir__previa { position: static; }
+  .prioridades { padding: var(--space-md); gap: var(--space-sm); }
+  .topbar .wordmark { white-space: nowrap; }
+  .ficha { grid-template-columns: minmax(0, 1fr); }
+  .ficha__carta { justify-self: center; }
+  .painel__linha .btn { grid-column: 1 / -1; }
+  /* No celular não cabem os quatro níveis: fica só o que o personagem vai ter. */
+  .piramide--impacto thead th:not(:first-child, :last-child, [data-novo]), .piramide--impacto tbody td:not(:last-child, [data-novo], [colspan]) { display: none; }
+  .piramide--impacto table { font-size: var(--text-xs); }
+  .piramide--impacto th { white-space: normal; }
+  .piramide--impacto th, .piramide--impacto td { padding-inline: var(--space-2xs); }
+  .piramide--impacto td span { display: block; }
+}

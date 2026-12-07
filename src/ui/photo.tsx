@@ -19,7 +19,11 @@ function show(next: Shown) {
 
 /** Preenche a moldura pai (que precisa ser `position: relative` e `overflow: hidden`). */
 export function Photo({ src, nome, zoom = true, priority = false }: { src: string; nome: string; zoom?: boolean; priority?: boolean }) {
-  const load = priority ? ({ fetchPriority: 'high' } as const) : ({ loading: 'lazy' } as const);
+  const load = {
+    ...(priority ? ({ fetchPriority: 'high' } as const) : ({ loading: 'lazy' } as const)),
+    // Foto que não existe mais (personagem removido no meio da partida) some, sem ícone de quebrada.
+    onError: (e: { currentTarget: HTMLImageElement }) => void (e.currentTarget.style.visibility = 'hidden'),
+  };
   return (
     <>
       <img className="photo-bg" src={src} alt="" aria-hidden="true" {...load} />

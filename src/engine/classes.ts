@@ -27,11 +27,23 @@ export const CLASSES: Record<ClassId, ClassDef> = {
 
 export const CLASS_IDS: ClassId[] = ['tanque', 'guerreiro', 'assassino', 'mago', 'curandeiro'];
 
+// Entre o melhor de um nível e o pior do seguinte sobra um vão, para não haver um Raro colado num Comum.
 export const TIER_RANGE: Record<Tier, [number, number]> = {
-  tirica: [60, 69],
-  comum: [70, 79],
-  raro: [80, 87],
-  lendario: [88, 95],
+  tirica: [62, 67],
+  comum: [72, 77],
+  raro: [81, 86],
+  lendario: [89, 94],
+};
+
+/** Do mais fraco para o mais forte. */
+export const TIERS: Tier[] = ['tirica', 'comum', 'raro', 'lendario'];
+
+/** Pirâmide: fatia que cada nível deveria ter no pool, no total e dentro de cada classe. Só orienta. */
+export const PIRAMIDE: Record<Tier, number> = {
+  tirica: 0.35,
+  comum: 0.3,
+  raro: 0.25,
+  lendario: 0.1,
 };
 
 export const TIER_NAME: Record<Tier, string> = {
@@ -42,9 +54,9 @@ export const TIER_NAME: Record<Tier, string> = {
 };
 
 export function tierOf(ovr: number): Tier {
-  if (ovr >= 88) return 'lendario';
-  if (ovr >= 80) return 'raro';
-  if (ovr >= 70) return 'comum';
+  if (ovr >= TIER_RANGE.lendario[0]) return 'lendario';
+  if (ovr >= TIER_RANGE.raro[0]) return 'raro';
+  if (ovr >= TIER_RANGE.comum[0]) return 'comum';
   return 'tirica';
 }
 

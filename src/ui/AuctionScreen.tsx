@@ -24,7 +24,7 @@ import {
 } from '../engine/auction';
 import { botDecide, botValuation } from '../engine/bots';
 import { CLASSES, type ClassId } from '../engine/classes';
-import { POOL } from '../engine/characters';
+import { getPool } from '../online/pool';
 import { formationName, formationsFor, LIVRE } from '../engine/formations';
 import { hashSeed, mulberry32, shuffle } from '../engine/rng';
 import { ME } from '../game';
@@ -69,7 +69,7 @@ export interface AuctionActions {
 /** Treino contra bots: o leilão roda no navegador (relógio + bots) e o tabuleiro mostra. */
 export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
   const [state, setState] = useState<AuctionState>(() =>
-    createAuction(room.teamSize, people, POOL, hashSeed(`${room.nome}:${Date.now()}`), Date.now(), {
+    createAuction(room.teamSize, people, getPool(), hashSeed(`${room.nome}:${Date.now()}`), Date.now(), {
       modo: room.modo,
       lotMs: room.lotMs,
       gapMs: room.lotMs < 5000 ? 900 : 2200,

@@ -94,16 +94,20 @@ interface Props {
   titleId?: string;
   /** Carta parada, já virada e sem efeitos de mesa nem som: para mostrar várias de uma vez (/list-players). */
   still?: boolean;
+  /** Foto que ainda não é de um personagem do pool (prévia de sugestão). */
+  foto?: string;
+  /** Prévia de quem ainda não tem OVR: mostra o nível (pelo OVR passado), mas esconde os números. */
+  semOvr?: boolean;
 }
 
 /** Remonte com `key` diferente a cada lote para a carta entrar de novo. */
-export function LotCard({ char, faceDown = false, titleId, still = false }: Props) {
+export function LotCard({ char, faceDown = false, titleId, still = false, foto, semOvr = false }: Props) {
   const tier = tierOf(char.ovr);
   const fx = fxOf(tier);
   const tilt = useRef<HTMLDivElement>(null);
   const played = useRef(false);
   const stats = displayStats(char.classe, char.ovr);
-  const src = imageFor(char.id);
+  const src = foto ?? imageFor(char.id);
   const cls = CLASSES[char.classe];
 
   useEffect(() => {
@@ -160,7 +164,7 @@ export function LotCard({ char, faceDown = false, titleId, still = false }: Prop
                   <div className="lotcard__in">
                     <div className="lotcard__top">
                       <span className="lotcard__ovr">
-                        {char.ovr} <small>OVR</small>
+                        {semOvr ? '??' : char.ovr} <small>OVR</small>
                       </span>
                       <span className="lotcard__tier">◆ {TIER_NAME[tier]}</span>
                     </div>
@@ -179,9 +183,9 @@ export function LotCard({ char, faceDown = false, titleId, still = false }: Prop
                       {STATS.map(([key, label]) => (
                         <div key={key}>
                           <dt>{label}</dt>
-                          <dd>{stats[key]}</dd>
+                          <dd>{semOvr ? '?' : stats[key]}</dd>
                           <span className="lotcard__bar" aria-hidden="true">
-                            <i style={{ width: `${Math.min(100, stats[key])}%` }} />
+                            <i style={{ width: semOvr ? 0 : `${Math.min(100, stats[key])}%` }} />
                           </span>
                         </div>
                       ))}

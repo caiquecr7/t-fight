@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { lotCount, type Modo, type TeamSize } from '../engine/auction';
 import { BOT_NAMES } from '../engine/bots';
-import { POOL } from '../engine/characters';
+import { usePool } from '../online/pool';
 import { AVATAR_ICONS, AvatarFace, AvatarPicker, botAvatars, type AvatarValue } from './avatar';
 
 export interface RoomSetup {
@@ -23,6 +23,7 @@ export function Lobby({ onStart }: { onStart: (s: RoomSetup, pularLeilao?: boole
   const [lotSeconds, setLotSeconds] = useState(10);
   const [erro, setErro] = useState('');
   const [avatar, setAvatar] = useState<AvatarValue>(AVATAR_ICONS[0]);
+  const pool = usePool();
 
   const lots = lotCount(teamSize, total);
   const minutes = Math.max(1, Math.round((lots * (lotSeconds + 2)) / 60));
@@ -151,7 +152,7 @@ export function Lobby({ onStart }: { onStart: (s: RoomSetup, pularLeilao?: boole
           </div>
           <div>
             <dt>No pool</dt>
-            <dd className="figure">{POOL.length}</dd>
+            <dd className="figure">{pool.length}</dd>
           </div>
         </dl>
       </aside>

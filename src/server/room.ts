@@ -5,7 +5,7 @@
 import { autoPlace, chooseSwap, createAuction, passLot, placeBid, placeReserve, reservaDe, setFormation, tick as auctionTick, type AuctionState } from '../engine/auction';
 import { createBattle, type BattleEvent, type LiveBattle, type Stance, type TeamInput } from '../engine/battle';
 import { botDecide, botFormation, botValuation, BOT_NAMES } from '../engine/bots';
-import { POOL } from '../engine/characters';
+import { POOL, type Character } from '../engine/characters';
 import { matchSeed, recordOf, type Fixture, type MatchRecord } from '../engine/championship';
 import { FORMATIONS, formationOf, formationsFor, lineupFrom, LIVRE } from '../engine/formations';
 import { hashSeed, mulberry32, shuffle } from '../engine/rng';
@@ -146,6 +146,8 @@ export class Room {
     public s: RoomState,
     private tempos: Tempos = TEMPOS,
     private newId: () => string = () => crypto.randomUUID(),
+    /** Personagens que podem entrar no próximo leilão (o servidor soma os aprovados). */
+    private pool: () => Character[] = () => POOL,
   ) {}
 
   static create(
@@ -158,6 +160,7 @@ export class Room {
       tempos?: Partial<Tempos>;
     },
     newId?: () => string,
+    pool?: () => Character[],
   ): { room: Room; cred: Credenciais } {
     const perfil = cleanPerfil(opts.host);
     if (typeof perfil === 'string') throw new Error(perfil);
@@ -182,6 +185,7 @@ export class Room {
       },
       { ...TEMPOS, ...opts.tempos },
       newId,
+      pool,
     );
     const host = room.addMember(perfil, 'jogador', opts.now);
     room.s.hostId = host.id;
@@ -193,8 +197,8 @@ export class Room {
   }
 
   /** Volta de um estado salvo (o servidor pode ter sido reiniciado no meio da sala). */
-  static restore(s: RoomState, tempos?: Partial<Tempos>, newId?: () => string): Room {
-    return new Room(structuredClone(s), { ...TEMPOS, ...tempos }, newId);
+  static restore(s: RoomState, tempos?: Partial<Tempos>, newId?: () => string, pool?: () => Character[]): Room {
+    return new Room(structuredClone(s), { ...TEMPOS, ...tempos }, newId, pool);
   }
 
   toJSON(): RoomState {
@@ -587,7 +591,7 @@ export class Room {
       bot: m.bot,
       formacao: m.formacao ?? formationsFor(s.config.teamSize)[0].id,
     }));
-    s.auction = createAuction(s.config.teamSize, people, POOL, hashSeed(`${s.seed}:leilao`), now, {
+    s.auction = createAuction(s.config.teamSize, people, this.pool(), hashSeed(`${s.seed}:leilao`), now, {
       modo: s.config.modo,
       lotMs: s.config.lotMs,
       gapMs: s.config.lotMs < 5000 ? 900 : 2200,

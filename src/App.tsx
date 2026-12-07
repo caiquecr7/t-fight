@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import type { AuctionState } from './engine/auction';
 import type { Stance, TeamInput } from './engine/battle';
 import { autoAuction, BOT_NAMES, botFormation } from './engine/bots';
-import { POOL } from './engine/characters';
 import { formationOf, formationsFor, lineupFrom, LIVRE } from './engine/formations';
 import { hashSeed, mulberry32 } from './engine/rng';
 import { createChamp, ME, type Champ } from './game';
@@ -12,6 +11,7 @@ import { ChampionshipScreen } from './ui/ChampionshipScreen';
 import { FormationScreen } from './ui/FormationScreen';
 import { Lobby, type RoomSetup } from './ui/Lobby';
 import { navigate } from './online/route';
+import { getPool } from './online/pool';
 import { Topbar } from './ui/Topbar';
 
 type Phase = 'sala' | 'formacao' | 'leilao' | 'campeonato';
@@ -62,7 +62,7 @@ export function App() {
 
   /** Modo teste: resolve o leilão na hora (todos jogam como bot) e vai direto para o time. */
   function skipAuction(setup: RoomSetup, everyone: Person[]) {
-    const final = autoAuction(setup.teamSize, everyone, POOL, hashSeed(`${setup.nome}:teste:${Date.now()}`), setup.modo);
+    const final = autoAuction(setup.teamSize, everyone, getPool(), hashSeed(`${setup.nome}:teste:${Date.now()}`), setup.modo);
     setAuction(final);
     setMyFormation(final.players.find((p) => p.id === ME)!.formacao);
     goChampionship(final);

@@ -4,8 +4,9 @@
 import { useMemo } from 'react';
 import { TIER_NAME, tierOf, type Tier } from '../engine/classes';
 import { POOL, type Character } from '../engine/characters';
+import { usePool } from '../online/pool';
 import { navigate } from '../online/route';
-import { imageFor, imageIds } from './images';
+import { hasLocalImage, imageIds } from './images';
 import { LotCard } from './LotCard';
 import '../styles/listplayers.css';
 
@@ -14,18 +15,23 @@ const TIER_ORDER: Tier[] = ['lendario', 'raro', 'comum', 'tirica'];
 /** OVR maior primeiro; no empate, ordem alfabética. */
 const byOvr = (a: Character, b: Character) => b.ovr - a.ovr || a.nome.localeCompare(b.nome, 'pt-BR');
 
+/** Os aprovados sempre têm foto (no servidor); dos do código, precisa existir o arquivo. */
+const NO_CODIGO = new Set(POOL.map((c) => c.id));
+const faltaFoto = (c: Character) => NO_CODIGO.has(c.id) && !hasLocalImage(c.id);
+
 export function ListPlayersPage() {
+  const pool = usePool();
   const { sorted, groups, semFoto, fotosSoltas } = useMemo(() => {
-    const sorted = [...POOL].sort(byOvr);
+    const sorted = [...pool].sort(byOvr);
     const groups = TIER_ORDER.map((tier) => ({ tier, list: sorted.filter((c) => tierOf(c.ovr) === tier) })).filter((g) => g.list.length > 0);
-    const ids = new Set(POOL.map((c) => c.id));
+    const ids = new Set(pool.map((c) => c.id));
     return {
       sorted,
       groups,
-      semFoto: sorted.filter((c) => !imageFor(c.id)),
+      semFoto: sorted.filter(faltaFoto),
       fotosSoltas: imageIds().filter((id) => !ids.has(id)).sort(),
     };
-  }, []);
+  }, [pool]);
 
   const rank = new Map(sorted.map((c, i) => [c.id, i + 1]));
 
@@ -43,15 +49,15 @@ export function ListPlayersPage() {
       <main className="screen listplayers">
         <h1 className="display">Jogadores</h1>
         <p className="lead">
-          As {POOL.length} cartas do leilão, da maior para a menor OVR. Passe o mouse para inclinar; dois cliques na foto abrem em tela cheia.
+          As {pool.length} cartas do leilão, da maior para a menor OVR. Passe o mouse para inclinar; dois cliques na foto abrem em tela cheia.
         </p>
 
         <ul className="listplayers__summary" aria-label="Resumo">
           <li>
-            <strong className="num">{POOL.length}</strong> no pool
+            <strong className="num">{pool.length}</strong> no pool
           </li>
           <li data-ok={semFoto.length === 0 || undefined} data-warn={semFoto.length > 0 || undefined}>
-            <strong className="num">{POOL.length - semFoto.length}</strong> com foto
+            <strong className="num">{pool.length - semFoto.length}</strong> com foto
           </li>
           <li data-warn={semFoto.length > 0 || undefined}>
             <strong className="num">{semFoto.length}</strong> sem foto
@@ -87,12 +93,12 @@ export function ListPlayersPage() {
             </h2>
             <ul className="listplayers__grid">
               {g.list.map((c) => (
-                <li key={c.id} className="listplayers__item" data-semfoto={!imageFor(c.id) || undefined}>
+                <li key={c.id} className="listplayers__item" data-semfoto={faltaFoto(c) || undefined}>
                   <LotCard char={c} still />
                   <p className="listplayers__caption">
                     <span className="num">#{rank.get(c.id)}</span>
                     <code>{c.id}</code>
-                    {!imageFor(c.id) && <strong>sem foto</strong>}
+                    {faltaFoto(c) && <strong>sem foto</strong>}
                   </p>
                 </li>
               ))}
