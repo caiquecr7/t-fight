@@ -9,7 +9,7 @@ import { POOL } from '../engine/characters';
 import { matchSeed, recordOf, type Fixture, type MatchRecord } from '../engine/championship';
 import { FORMATIONS, formationsFor, getFormation, lineupFrom } from '../engine/formations';
 import { hashSeed, mulberry32, shuffle } from '../engine/rng';
-import { applyFinalGame, applyRound, createChamp, leagueOver, nextFixtures, startFinal, type Champ } from '../game';
+import { applyKnockout, applyRound, createChamp, leagueOver, nextFixtures, startKnockout, todosOsJogos, type Champ, type Serie } from '../game';
 import {
   DEFAULT_ROOM_CONFIG,
   LIMITES,
@@ -87,7 +87,7 @@ interface LiveMatchState {
 }
 
 interface LiveState {
-  kind: 'liga' | 'final';
+  kind: 'liga' | 'mata';
   rodada: number;
   matches: LiveMatchState[];
   proximoPasso: number;
@@ -671,8 +671,8 @@ export class Room {
       this.bump();
       return;
     }
-    if (leagueOver(s.champ) && !s.champ.final) {
-      s.champ = startFinal(s.champ);
+    if (leagueOver(s.champ) && !s.champ.final && !s.champ.semis) {
+      s.champ = startKnockout(s.champ);
       s.prazo = t + this.tempos.pausaRodadaMs;
       this.bump();
       return;
@@ -744,7 +744,7 @@ export class Room {
       })) as [TeamInput, TeamInput];
       return recordOf(m.fixture.id, m.fixture.a, m.fixture.b, m.seed, times, b.result());
     });
-    s.champ = live.kind === 'liga' ? applyRound(s.champ!, records) : applyFinalGame(s.champ!, records[0]);
+    s.champ = live.kind === 'liga' ? applyRound(s.champ!, records) : applyKnockout(s.champ!, records);
     s.live = null;
     this.battles.clear();
     s.prazo = t + this.tempos.pausaRodadaMs;
@@ -769,7 +769,7 @@ export class Room {
   luta(fixtureId: string): MatchRecord['luta'] | null {
     const c = this.s.champ;
     if (!c) return null;
-    return [...c.records, ...(c.final?.records ?? [])].find((r) => r.fixtureId === fixtureId)?.luta ?? null;
+    return todosOsJogos(c).find((r) => r.fixtureId === fixtureId)?.luta ?? null;
   }
 
   viewFor(viewerId: string | null, now: number): RoomView {
@@ -801,16 +801,14 @@ export class Room {
     }
     let campeonato: RoomView['campeonato'] = null;
     if (s.champ) {
-      const { salt: _salt, records, final, ...rest } = s.champ;
+      const { salt: _salt, records, semis, final, ...rest } = s.champ;
       const semLuta = (rs: MatchRecord[]) => rs.map(({ luta: _luta, ...r }) => structuredClone(r));
+      const serie = (x: Serie): Serie => ({ a: x.a, b: x.b, records: semLuta(x.records) });
       campeonato = {
         ...structuredClone(rest),
         records: semLuta(records),
-        final: final && {
-          a: final.a,
-          b: final.b,
-          records: semLuta(final.records),
-        },
+        semis: semis ? [serie(semis[0]), serie(semis[1])] : null,
+        final: final && serie(final),
       };
     }
     return {

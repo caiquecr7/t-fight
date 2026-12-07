@@ -16,7 +16,7 @@ export interface LiveMatch {
 }
 
 export interface LiveSession {
-  kind: 'liga' | 'final';
+  kind: 'liga' | 'mata';
   rodada: number;
   matches: LiveMatch[];
   /** Todas as lutas acabaram e os resultados já foram para o campeonato. */
@@ -25,7 +25,7 @@ export interface LiveSession {
 
 export const matchOver = (m: LiveMatch) => m.battle.done && m.shown >= m.eventos.length;
 
-export function newSession(kind: 'liga' | 'final', rodada: number, fixtures: Fixture[], lineups: Record<string, TeamInput>, salt: string): LiveSession {
+export function newSession(kind: 'liga' | 'mata', rodada: number, fixtures: Fixture[], lineups: Record<string, TeamInput>, salt: string): LiveSession {
   return {
     kind,
     rodada,

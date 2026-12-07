@@ -170,7 +170,7 @@ stateDiagram-v2
     formacao --> leilao: prazo de 60 s, todos prontos ou host avança
     leilao --> time: lotes acabam ou todos os times completos
     time --> campeonato: prazo de 90 s, todos prontos ou host avança
-    campeonato --> campeonato: rodada da liga, depois final melhor de 3
+    campeonato --> campeonato: rodada da liga, depois semifinais (6+) e final melhor de 3
     campeonato --> fim: campeão definido
     fim --> [*]: sala expira sem ninguém conectado (2 h)
 
@@ -330,7 +330,7 @@ flowchart LR
     subgraph REGRAS["Regras"]
         AU["auction.ts<br/>lotes, lances, passar, reserva,<br/>Tiriças e Chorinho"]
         BT["battle.ts<br/>batalha por turnos, até 20 rodadas"]
-        CP["championship.ts<br/>liga + final melhor de 3"]
+        CP["championship.ts<br/>liga + semis (6+) + final melhor de 3"]
         BO["bots.ts<br/>avaliação e lances dos bots"]
         BL["balance.ts<br/>formação x postura<br/>(página /balance)"]
     end
@@ -388,7 +388,7 @@ flowchart TD
     FIM -->|sim| RES["BattleResult:<br/>vencedor, vivos, PV restante, eventos"]
     RES --> REC["MatchRecord (guardado no campeonato)"]
     REC --> STD["standings: 3 pts vitória, 1 empate"]
-    STD --> FINAL["Top 2 jogam a final (melhor de 3)"]
+    STD --> FINAL["6+ jogadores: top 4 nas semifinais (1º x 4º, 2º x 3º, melhor de 3); vencedores fazem a final<br/>menos de 6: top 2 jogam a final (melhor de 3)"]
 ```
 
 **Por que replay é barato?** A luta é função de `(times, semente, trocas de postura)`. O servidor não precisa guardar cada golpe para reconstruir a partida: `Room.battle()` refaz a luta do zero com as mesmas trocas e obtém os mesmos eventos. Já a tela de replay chama `GET /api/salas/:code/lutas/:fixture` e reconstrói a arena com `applyEvents` (`engine/playback.ts`).

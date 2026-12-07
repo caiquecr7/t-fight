@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { Stance, TeamInput } from '../engine/battle';
 import { replay, standings, type Fixture, type MatchRecord } from '../engine/championship';
 import { getFormation } from '../engine/formations';
-import { applyFinalGame, applyRound, entrantName, leagueOver, ME, nextFixtures, startFinal, type Champ } from '../game';
+import { applyKnockout, applyRound, classificados, entrantName, leagueOver, ME, nextFixtures, startKnockout, temSemis, todosOsJogos, type Champ } from '../game';
 import { Avatar } from './avatar';
 import { MatchViewer, SPEEDS } from './BattleView';
 import { FormationMap, slotsFromChars } from './field';
@@ -47,7 +47,7 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
     onAllEnd: (s) => {
       const records = s.matches.map(liveRecord);
       const c = champRef.current;
-      const next = s.kind === 'liga' ? applyRound(c, records) : applyFinalGame(c, records[0]);
+      const next = s.kind === 'liga' ? applyRound(c, records) : applyKnockout(c, records);
       onChange(next);
       championNotice(next.campeao, ME, name, push);
     },
@@ -75,16 +75,20 @@ export function ChampionshipScreen({ champ, lineups, onChange, postura, onPostur
       label: `Jogar rodada ${champ.rodada} de ${champ.totalRodadas}`,
       run: play,
     };
-  else if (upcoming?.kind === 'final')
+  else if (upcoming?.kind === 'mata')
     action = {
-      label: `Jogar jogo ${champ.final!.records.length + 1} da final`,
+      label: upcoming.fixtures[0].id.startsWith('final-')
+        ? `Jogar jogo ${champ.final!.records.length + 1} da final`
+        : upcoming.fixtures.length > 1
+          ? 'Jogar as semifinais'
+          : 'Jogar a semifinal',
       run: play,
     };
-  else if (leagueOver(champ) && !champ.final)
+  else if (leagueOver(champ) && !champ.final && !champ.semis)
     action = {
-      label: 'Ir para a final',
+      label: temSemis(champ) ? 'Ir para as semifinais' : 'Ir para a final',
       run: () => {
-        onChange(startFinal(champ));
+        onChange(startKnockout(champ));
         playSound('final');
       },
     };
@@ -217,18 +221,19 @@ export function ChampionshipBoard({
   const liveMatch = session?.matches.find((m) => m.fixture.id === selected);
   // Na tabela, só os dois times da luta que você está assistindo ganham destaque.
   const watchIds = new Set(liveMatch && !matchOver(liveMatch) ? [liveMatch.fixture.a, liveMatch.fixture.b] : []);
-  const allRecords = [...champ.records, ...(champ.final?.records ?? [])];
-  const record = !liveMatch ? allRecords.find((r) => r.fixtureId === selected) : undefined;
+  const record = !liveMatch ? todosOsJogos(champ).find((r) => r.fixtureId === selected) : undefined;
 
   const heading = running
     ? session!.kind === 'liga'
       ? `Rodada ${session!.rodada} ao vivo`
-      : `Final, jogo ${session!.matches[0].fixture.id.split('-')[1]} ao vivo`
+      : `${matchLabel(session!.matches[0].fixture, champ)} ao vivo`
     : champ.campeao
       ? 'Temos campeão'
       : champ.final
         ? 'Final'
-        : `Rodada ${Math.min(champ.rodada, champ.totalRodadas)}`;
+        : champ.semis
+          ? 'Semifinais'
+          : `Rodada ${Math.min(champ.rodada, champ.totalRodadas)}`;
 
   return (
     <div className="champ-live">
@@ -267,7 +272,7 @@ export function ChampionshipBoard({
             </thead>
             <tbody>
               {table.map((s, i) => (
-                <tr key={s.id} aria-current={s.id === me ? 'true' : undefined} data-final={i < 2 || undefined} data-watch={watchIds.has(s.id) || undefined}>
+                <tr key={s.id} aria-current={s.id === me ? 'true' : undefined} data-final={i < classificados(champ) || undefined} data-watch={watchIds.has(s.id) || undefined}>
                   <td className="num">{i + 1}</td>
                   <th scope="row">
                     <span className="with-avatar">
@@ -286,7 +291,9 @@ export function ChampionshipBoard({
               ))}
             </tbody>
           </table>
-          <p className="panel__note">Vitória 3, empate 1. Os 2 primeiros fazem a final.</p>
+          <p className="panel__note">
+            Vitória 3, empate 1. {temSemis(champ) ? 'Os 4 primeiros vão às semifinais.' : 'Os 2 primeiros fazem a final.'}
+          </p>
         </section>
 
         <GamesPanel champ={champ} session={session?.matches ?? []} selected={selected} onSelect={setSelected} name={name} />
@@ -349,6 +356,7 @@ export function ChampionshipBoard({
 function matchLabel(f: { fixtureId?: string; id?: string }, champ: Champ) {
   const id = f.fixtureId ?? f.id ?? '';
   if (id.startsWith('final-')) return `Final, jogo ${id.split('-')[1]}`;
+  if (id.startsWith('semi-')) return `Semifinal, jogo ${id.split('-')[2]}`;
   const fx = champ.fixtures.find((x) => x.id === id);
   return fx ? `Rodada ${fx.rodada}` : '';
 }
@@ -470,13 +478,22 @@ function Pregame({
     return (
       <div className="pregame">
         <h2 className="pregame__title">Fase de liga encerrada</h2>
-        <p className="muted">Os dois primeiros da classificação disputam a final em melhor de 3.</p>
+        <p className="muted">
+          {temSemis(champ)
+            ? 'Os 4 primeiros disputam as semifinais (1º x 4º e 2º x 3º), em melhor de 3. Os vencedores fazem a final.'
+            : 'Os dois primeiros da classificação disputam a final em melhor de 3.'}
+        </p>
       </div>
     );
   }
   const mine = fixtures.find((f) => sideFor(f, me) !== undefined) ?? (me === null ? fixtures[0] : undefined);
   if (!mine)
-    return (
+    return champ.rodada > champ.totalRodadas ? (
+      <div className="pregame">
+        <h2 className="pregame__title">Você ficou fora do mata-mata</h2>
+        <p className="muted">Você assiste aos próximos jogos ao vivo, no centro da tela.</p>
+      </div>
+    ) : (
       <div className="pregame">
         <h2 className="pregame__title">Você folga nesta rodada</h2>
         <p className="muted">Quando a rodada começar, você assiste aos outros jogos ao vivo e vê a tabela mexer.</p>
@@ -524,21 +541,26 @@ interface GamesProps {
 
 function GamesPanel({ champ, session, selected, onSelect, name }: GamesProps) {
   const me = useMe();
-  const rounds = Array.from({ length: champ.totalRodadas }, (_, i) => i + 1);
-  const finalGames = champ.final
-    ? [
-        ...champ.final.records.map((r) => ({
-          id: r.fixtureId,
-          a: r.a,
-          b: r.b,
-        })),
-        ...session.filter((m) => m.fixture.id.startsWith('final-') && !champ.final!.records.some((r) => r.fixtureId === m.fixture.id)).map((m) => m.fixture),
-      ]
-    : [];
+  // Mais recente primeiro: a rodada atual no topo, as anteriores descendo até a 1ª. As que ainda não começaram ficam no fim, em ordem.
+  const atual = Math.min(champ.rodada, champ.totalRodadas);
+  const rounds = [
+    ...Array.from({ length: atual }, (_, i) => atual - i),
+    ...Array.from({ length: champ.totalRodadas - atual }, (_, i) => atual + 1 + i),
+  ];
+
+  /** Jogos de uma fase do mata-mata (prefixo 'semi-' ou 'final-'): os já jogados e os que estão rolando. */
+  const jogosDe = (prefixo: string) => {
+    const lista = new Map<string, { id: string; a: string; b: string }>();
+    for (const r of todosOsJogos(champ)) if (r.fixtureId.startsWith(prefixo)) lista.set(r.fixtureId, { id: r.fixtureId, a: r.a, b: r.b });
+    for (const m of session) if (m.fixture.id.startsWith(prefixo) && !lista.has(m.fixture.id)) lista.set(m.fixture.id, m.fixture);
+    return [...lista.values()];
+  };
+  const semiGames = champ.semis ? jogosDe('semi-') : [];
+  const finalGames = champ.final ? jogosDe('final-') : [];
 
   function row(f: { id: string; a: string; b: string }) {
     const m = session.find((x) => x.fixture.id === f.id);
-    const rec = [...champ.records, ...(champ.final?.records ?? [])].find((r) => r.fixtureId === f.id);
+    const rec = todosOsJogos(champ).find((r) => r.fixtureId === f.id);
     const isLive = !!m && !matchOver(m);
     // Rodada da liga inteira ao vivo: a etiqueta da classificação basta (a final, jogo único, mantém a do jogo); ela volta nos jogos que seguem quando outros já acabaram.
     const allLive = session.length > 1 && session.every((x) => !matchOver(x));
@@ -576,14 +598,6 @@ function GamesPanel({ champ, session, selected, onSelect, name }: GamesProps) {
         Jogos
       </h2>
       <p className="panel__note">Placar: quantos adversários cada time derrubou. Toque num jogo para assistir.</p>
-      {rounds.map((n) => (
-        <div key={n} className="games__round">
-          <h3 className="games__label" data-current={n === champ.rodada || undefined}>
-            Rodada {n}
-          </h3>
-          <ul className="games">{champ.fixtures.filter((f) => f.rodada === n).map(row)}</ul>
-        </div>
-      ))}
       {champ.final && (
         <div className="games__round">
           <h3 className="games__label" data-current>
@@ -598,6 +612,28 @@ function GamesPanel({ champ, session, selected, onSelect, name }: GamesProps) {
           )}
         </div>
       )}
+      {champ.semis && (
+        <div className="games__round">
+          <h3 className="games__label" data-current={!champ.final || undefined}>
+            Semifinais · melhor de 3
+          </h3>
+          {semiGames.length ? (
+            <ul className="games">{semiGames.map(row)}</ul>
+          ) : (
+            <p className="panel__note">
+              {champ.semis.map((s) => `${name(s.a)} x ${name(s.b)}`).join(' · ')}, a jogar.
+            </p>
+          )}
+        </div>
+      )}
+      {rounds.map((n) => (
+        <div key={n} className="games__round">
+          <h3 className="games__label" data-current={n === champ.rodada || undefined}>
+            Rodada {n}
+          </h3>
+          <ul className="games">{champ.fixtures.filter((f) => f.rodada === n).map(row)}</ul>
+        </div>
+      ))}
     </section>
   );
 }

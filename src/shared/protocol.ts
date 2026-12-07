@@ -125,7 +125,8 @@ export interface LiveMatchView {
 }
 
 export interface LiveView {
-  kind: 'liga' | 'final';
+  /** 'liga': rodada da tabela; 'mata': jogos de semifinal ou da final. */
+  kind: 'liga' | 'mata';
   rodada: number;
   matches: LiveMatchView[];
 }

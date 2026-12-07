@@ -2,6 +2,7 @@
 // campeonato), alimentadas pela sala no servidor. Cada ação vira um comando; o relógio é o do servidor.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { temSemis } from '../../game';
 import { toAuctionState, toChamp, toSession, lineupsOf, winnerOf } from '../../online/adapt';
 import { buscarLuta } from '../../online/api';
 import { useTicker } from '../../online/useRoom';
@@ -154,23 +155,24 @@ function OnlineChampionship({ view, send, serverNow, onLeave }: Props) {
   const seen = useRef<{
     live: string | null;
     ended: Set<string>;
-    final: boolean;
+    mata: boolean;
     campeao: string | null;
   } | null>(null);
   const liveKey = view.aoVivo ? `${view.aoVivo.kind}:${view.aoVivo.rodada}:${view.aoVivo.matches[0]?.fixture.id}` : null;
   useEffect(() => {
     const ended = new Set((view.aoVivo?.matches ?? []).filter((m) => m.fim).map((m) => m.fixture.id));
     const prev = seen.current;
+    const mata = !!(champ.semis || champ.final);
     seen.current = {
       live: liveKey,
       ended,
-      final: !!champ.final,
+      mata,
       campeao: champ.campeao,
     };
     // Primeira view (entrou ou voltou no meio): nada toca.
     if (!prev) return;
     if (liveKey && liveKey !== prev.live) playSound('apito');
-    if (champ.final && !prev.final) playSound('final');
+    if (mata && !prev.mata) playSound('final');
     for (const m of view.aoVivo?.matches ?? []) {
       if (!m.fim || prev.ended.has(m.fixture.id)) continue;
       const side = sideOf(m.fixture, me);
@@ -189,7 +191,14 @@ function OnlineChampionship({ view, send, serverNow, onLeave }: Props) {
   else if (view.voce?.host && !view.aoVivo)
     action = {
       ...advance,
-      label: champ.final ? 'Próximo jogo agora' : champ.rodada > champ.totalRodadas ? 'Ir para a final agora' : 'Começar agora',
+      label:
+        champ.final || champ.semis
+          ? 'Próximo jogo agora'
+          : champ.rodada > champ.totalRodadas
+            ? temSemis(champ)
+              ? 'Ir para as semifinais agora'
+              : 'Ir para a final agora'
+            : 'Começar agora',
     };
 
   return (
@@ -206,7 +215,9 @@ function OnlineChampionship({ view, send, serverNow, onLeave }: Props) {
         note={
           left !== null && !champ.campeao ? (
             <span className="center-bar__note num" role="status">
-              {champ.rodada > champ.totalRodadas && !champ.final ? `Final em ${left} s` : `Começa em ${left} s`}
+              {champ.rodada > champ.totalRodadas && !champ.final && !champ.semis
+                ? `${temSemis(champ) ? 'Semifinais' : 'Final'} em ${left} s`
+                : `Começa em ${left} s`}
             </span>
           ) : null
         }
