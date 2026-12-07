@@ -456,6 +456,42 @@ describe('batalha', () => {
     expect(erros).toBeGreaterThan(0);
     expect(criticos).toBeGreaterThan(0);
   });
+
+  const lutador = (id: string, classe: Character['classe'], ovr: number): Character => ({ id, nome: id, classe, ovr });
+  const time = (...chars: Character[]): TeamInput => ({ nome: 'T', postura: 'equilibrada', membros: defaultLines(chars) });
+
+  /** Eventos antes da fadiga (que começa na rodada 8) de várias lutas entre os mesmos times. */
+  function antesDaFadiga(a: TeamInput, b: TeamInput) {
+    return Array.from({ length: 200 }, (_, seed) => {
+      const eventos = simulateBattle(a, b, seed).eventos;
+      const fim = eventos.findIndex((e) => e.tipo === 'rodada' && e.n === 8);
+      return fim < 0 ? eventos : eventos.slice(0, fim);
+    }).flat();
+  }
+
+  it('a Guarda protege mais quanto maior o OVR do Tanque (40% no 80)', () => {
+    // Assassino 80 no Mago 80: (19 a 24) x 0,85 x 1,25 = 20 a 26 sem Guarda.
+    const guardados = (ovr: number) =>
+      antesDaFadiga(time(lutador('t', 'tanque', ovr), lutador('m', 'mago', 80)), time(lutador('a', 'assassino', 80)))
+        .flatMap((e) => (e.tipo === 'ataque' && e.guarda && !e.errou && !e.critico ? [e.dano] : []));
+    const no80 = guardados(80);
+    expect(Math.min(...no80)).toBe(12); // 40% a menos
+    expect(Math.max(...no80)).toBe(15);
+    const no95 = guardados(95);
+    expect(Math.min(...no95)).toBe(9); // 56% a menos
+    expect(Math.max(...no95)).toBe(11);
+  });
+
+  it('a cura cresce forte com o OVR do Curandeiro (18 + 1d6 no 80)', () => {
+    const maiorCura = (ovr: number) =>
+      Math.max(
+        ...antesDaFadiga(time(lutador('g', 'guerreiro', 80), lutador('c', 'curandeiro', ovr)), time(lutador('x', 'guerreiro', 80), lutador('y', 'guerreiro', 80)))
+          .flatMap((e) => (e.tipo === 'cura' ? [e.valor] : [])),
+      );
+    expect(maiorCura(80)).toBe(24);
+    expect(maiorCura(95)).toBe(42);
+    expect(maiorCura(62)).toBe(12);
+  });
 });
 
 describe('campeonato', () => {

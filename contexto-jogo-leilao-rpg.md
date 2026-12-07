@@ -128,11 +128,11 @@ Cada personagem tem uma nota geral de 0 a 100, mas a escala é comprimida: ningu
 ### Números das habilidades (ajustados na simulação de 04/12/2026)
 | Habilidade | Efeito |
 |---|---|
-| Guarda (Tanque) | Enquanto o Tanque estiver vivo, o aliado com menor % de PV (fora o Tanque) recebe 40% menos dano |
+| Guarda (Tanque) | Enquanto o Tanque estiver vivo, o aliado com menor % de PV (fora o Tanque) recebe menos dano: 40% x (OVR do melhor Tanque vivo / 80)² (OVR 70: 31%; 80: 40%; 88: 48%) |
 | Golpe forte (Guerreiro) | A cada 3ª ação do Guerreiro, o dano é x1,8 |
 | Furtivo (Assassino) | Pode atacar a linha de trás; sempre mira o inimigo com menos PV, em qualquer linha; causa 85% do dano |
 | Explosão (Mago) | Atinge todos os inimigos vivos; o dano total (140%) se divide entre eles, no máximo 60% por alvo (3 alvos: ~47% cada; 5 alvos: 28% cada) |
-| Cura (Curandeiro) | Se algum aliado estiver abaixo de 70% do PV, cura o mais ferido em Ataque x 6 + 1d6; senão, ataca |
+| Cura (Curandeiro) | Se algum aliado estiver abaixo de 70% do PV, cura o mais ferido em 18 x (OVR / 80)⁴ + 1d6 (média no OVR 70: 14; 80: 21,5; 88: 30); senão, ataca |
 
 ### Regras da rodada
 - Rodada: cada personagem vivo age uma vez, em ordem de velocidade decrescente
@@ -195,6 +195,9 @@ Antes, o favorito quase nunca perdia: um time de Comuns ganhava de um de Lendár
 - Depois da mudança, `npm run simulate`: classes entre 46% e 53% (meta 45% a 55%); formações entre 47% e 53% na média
 - Ainda não mexemos no peso do OVR; se a zebra continuar pouca, o próximo passo é reduzir o expoente do OVR nos atributos (testado no protótipo: expoente 0,6 dá 25% de zebra com 10 pontos de diferença no time de 3)
 - O que mudou em relação à proposta: PV de Vida x 10 para x 15, Defesa x 1,5 na fórmula, Explosão dividida entre os alvos (140%), Furtivo 85% do dano, Guarda 40%, Cura Ataque x 6, Defensiva recebe -20% (era -25%), fadiga a partir da rodada 8
+
+### OVR nas habilidades (07/12/2026)
+Tanques e Curandeiros de OVR alto quase não se destacavam: a Guarda era 40% fixos e a cura usava o menor atributo da classe. Agora as duas crescem com o OVR (fórmulas na tabela de habilidades); no OVR 80 nada mudou. Chance de vitória que uma carta OVR 88 soma em relação a uma 80 da mesma classe (time de 5): Tanque de 8 para 11 pontos, Curandeiro de 5 para 11 (Guerreiro: 10). Do outro lado, Tanques e Curandeiros de OVR baixo ficaram mais fracos.
 
 ## Lista de personagens
 105 de ~100. Já basta para a maior sala (8 jogadores, time de 5 = 64 lotes).

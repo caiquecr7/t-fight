@@ -1,6 +1,6 @@
 // Batalha automática por rodadas. Pura e determinística: mesma entrada + mesma semente = mesma luta.
 
-import { CLASSES, effectiveStats, type ClassId } from './classes';
+import { CLASSES, effectiveStats, OVR_BASE, type ClassId } from './classes';
 import type { Character } from './characters';
 import { d6, mulberry32, pick, type Rng } from './rng';
 
@@ -15,7 +15,9 @@ export const RULES = {
   damageDefMult: 1.5,
   furtiveMult: 0.85,
   advantageMult: 1.25,
+  /** Guarda: corte de dano no OVR 80; cresce com (OVR do Tanque / 80) ^ guardExp. */
   guardReduction: 0.4,
+  guardExp: 2,
   /** Zebra: cada ataque (e cada alvo da Explosão) pode errar, ou acertar em cheio com dano dobrado. */
   missChance: 0.2,
   critChance: 0.1,
@@ -26,7 +28,9 @@ export const RULES = {
   blastTotal: 1.4,
   blastMax: 0.6,
   healThreshold: 0.7,
-  healAtkMult: 6,
+  /** Cura (fora o dado) no OVR 80; cresce com (OVR do Curandeiro / 80) ^ healExp. */
+  healBase: 18,
+  healExp: 4,
   /** Fadiga: a partir desta rodada, o dano cresce a cada rodada e a cura cai pela metade (evita lutas sem fim). */
   fatigueFrom: 8,
   fatigueStep: 0.35,
@@ -157,6 +161,15 @@ export function createBattle(a: TeamInput, b: TeamInput, seed: number): LiveBatt
     return lowestRatio(team.filter((f) => f.classe !== 'tanque'));
   }
 
+  /** Quanto o OVR pesa numa habilidade: 1 no OVR 80. */
+  const peso = (ovr: number, exp: number) => (ovr / OVR_BASE) ** exp;
+
+  /** Fração do dano que a Guarda tira, pelo melhor Tanque vivo do time. */
+  function guardCut(side: 0 | 1): number {
+    const ovr = Math.max(...teamOf(side).filter((f) => f.classe === 'tanque').map((f) => f.ovr));
+    return RULES.guardReduction * peso(ovr, RULES.guardExp);
+  }
+
   function damage(attacker: Fighter, target: Fighter, mult: number) {
     const raw = Math.max(1, attacker.ataque * RULES.damageAtkMult - target.defesa * RULES.damageDefMult + d6(rng));
     const vantagem = ADVANTAGE[attacker.classe] === target.classe;
@@ -165,7 +178,7 @@ export function createBattle(a: TeamInput, b: TeamInput, seed: number): LiveBatt
     const critico = !errou && rng() < RULES.critChance;
     let total = raw * mult;
     if (vantagem) total *= RULES.advantageMult;
-    if (guarda) total *= 1 - RULES.guardReduction;
+    if (guarda) total *= 1 - guardCut(target.team);
     total *= RULES.stance[stances[attacker.team]].dealt;
     total *= RULES.stance[stances[target.team]].taken;
     total *= fatigue();
@@ -194,7 +207,7 @@ export function createBattle(a: TeamInput, b: TeamInput, seed: number): LiveBatt
     if (f.classe === 'curandeiro') {
       const hurt = lowestRatio(teamOf(f.team));
       if (hurt && hpRatio(hurt) < RULES.healThreshold) {
-        const valor = Math.min(hurt.pvMax - hurt.pv, Math.round((f.ataque * RULES.healAtkMult + d6(rng)) * (fatigue() > 1 ? RULES.fatigueHeal : 1)));
+        const valor = Math.min(hurt.pvMax - hurt.pv, Math.round((RULES.healBase * peso(f.ovr, RULES.healExp) + d6(rng)) * (fatigue() > 1 ? RULES.fatigueHeal : 1)));
         hurt.pv += valor;
         eventos.push({ tipo: 'cura', ator: f.uid, alvo: hurt.uid, valor });
         return;
