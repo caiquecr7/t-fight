@@ -48,7 +48,7 @@ Com formações e Passar, o leilão anda mais rápido: lote que ninguém pode co
 - Lote que ninguém pode comprar é pulado sem abrir; o leilão normal acaba quando os lotes acabam ou todos os times estão completos
 - Intervalo de 2,2 s entre lotes, com o carimbo do resultado (É seu!, Vendido, Sem dono) e o nome do próximo lote
 - Lote sem lance fica sem dono e sai do jogo
-- Quando os lotes normais acabam (ou todos completam o time), quem tiver vaga vazia recebe de graça personagens de nível **Tiriça** (o pior, OVR 60 a 69), sorteados entre os personagens do pool que não foram vendidos, da classe da vaga na formação que o time está usando naquele momento (de outra classe só se aquela acabou). Cada um vê quais Tiriças recebeu antes do Chorinho, como motivação
+- Quando os lotes normais acabam (ou todos completam o time), quem tiver vaga vazia recebe de graça personagens de nível **Tiriça** (o pior, OVR 60 a 69), sorteados entre os personagens que já são Tiriça no pool, sempre da classe da vaga na formação que o time está usando naquele momento. Saem primeiro os que ninguém tem; quando acabam, o mesmo Tiriça se repete em outro time (nunca de outra classe nem um personagem de nível maior rebaixado). Na passagem para o Chorinho (11 s) uma porta de aço desce sobre a tela e vira, carta por carta, os Tiriças de todos os jogadores, explicando que são das vagas que ficaram vazias; a porta sobe e a tela passa para um fundo azul-petróleo, que vale até o fim do Chorinho. Se os lotes acabam e alguém ainda não escolheu a vaga do último lutador, a espera acontece na própria tela do leilão, e a passagem só começa depois
 - **Chorinho**: depois dos Tiriças vêm rodadas extras. Cada rodada leiloa um lutador de cada classe que aparece em alguma formação, sorteado entre os que sobraram, com níveis altos raros de propósito (comum 80%, raro 16%, lendário 4%; no leilão normal é a proporção do pool, ~60/30/10). Há tantas rodadas quanto o maior número de Tiriças de uma mesma classe num time (no mínimo uma)
 - No Chorinho todos podem dar lance, mesmo com o time completo, usando o saldo inteiro. Quem ganha escolhe qual lutador daquela classe sai do próprio time (pode manter um de OVR mais baixo, se gostar dele); o que sai deixa o jogo. O próximo lote espera a escolha; se o tempo acabar (12 s), sai o de menor OVR. Bots e quem só tem uma vaga da classe trocam na hora. Só paga quando a troca fecha. Dá para usar só para atrapalhar quem precisa. A formação fica travada durante o Chorinho. No leilão normal continua impossível comprar além das vagas ou substituir quem já foi comprado
 - Durante o leilão dá para trocar de formação, desde que todos os lutadores (inclusive o da reserva) caibam nas vagas da própria classe
@@ -63,7 +63,7 @@ Escolhido na criação da partida (sala online ou treino). Vale tudo do leilão 
 - Com o time cheio dá para continuar dando lance em qualquer lote, usando o saldo inteiro. Quem ganha escolhe qual dos seus sai (qualquer classe); o que sai deixa o jogo, sem reembolso, e só paga quando a troca fecha. Se o tempo acabar (12 s), sai o de menor OVR
 - O leilão normal só acaba quando os lotes acabam (time cheio não encerra)
 - Posição automática pela classe: Tanque e Guerreiro na frente, os outros atrás; sem nenhum dos dois, o de mais PV vai para a frente. Não existe "fora de posição"
-- Vaga vazia no fim vira Tiriça da classe que o time menos tem. Depois vem o Chorinho com uma rodada só (um lutador de cada classe)
+- Vaga vazia no fim recebe um Tiriça do pool, da classe que o time menos tem. Depois vem o Chorinho com uma rodada só (um lutador de cada classe)
 - Atenção ao equilíbrio: sem formação algumas composições são bem mais fortes que outras (com OVR igual, as melhores vencem ~80% contra a média de todas as composições)
 
 ## Formações (mapa)
@@ -121,7 +121,7 @@ Cada personagem tem uma nota geral de 0 a 100, mas a escala é comprimida: ningu
 - Atributo efetivo = base da classe x (OVR / 80), sem arredondar na conta
 - Na tela, cada atributo aparece de 0 a 100: base x 10 x (OVR / 80), arredondado. Ex.: Mago OVR 90 mostra Ataque 90; Tanque OVR 70 mostra Vida 70
 - Assim, um OVR 95 tem atributos cerca de 36% maiores que um OVR 70; o preço no leilão compensa a diferença
-- Tiriça: o personagem não vendido mantém nome e classe, mas recebe OVR sorteado entre 60 e 69
+- Tiriça: a vaga vazia recebe um personagem que já é Tiriça no pool, com a classe e o OVR dele
 - Distribuição do pool de ~100 (proposta inicial): 20 por classe; em cada classe, cerca de 12 comuns, 6 raros e 2 lendários
 - O equilíbrio (meta de 45% a 55% de vitória) é medido por classe com o mesmo OVR
 

@@ -138,7 +138,7 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
 .portrait__mono { font-family: var(--font-display); color: var(--color-ink); line-height: 1; }
 .portrait--xl { width: 220px; }
 .portrait--xl .portrait__mono { font-size: var(--text-stamp); }
-.portrait--md { width: 72px; }
+.portrait--md { width: 72px; max-width: 100%; }
 .portrait--md .portrait__mono { font-size: var(--text-xl); }
 .portrait--sm { width: 56px; }
 .portrait--sm .portrait__mono { font-size: var(--text-lg); }
@@ -148,7 +148,7 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
 /* Cards in the class ink */
 .card { position: relative; background: color-mix(in oklab, var(--cls) 14%, var(--color-paper-2)); border: var(--rule-bar) solid var(--cls); border-radius: var(--radius-card); }
 .card__name { font-weight: 900; line-height: 1.15; overflow-wrap: anywhere; min-width: 0; }
-.card__meta { display: flex; flex-wrap: nowrap; align-items: baseline; justify-content: space-between; gap: var(--space-2xs); width: 100%; font-size: var(--text-xs); font-weight: 700; color: var(--color-ink-2); white-space: nowrap; }
+.card__meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; column-gap: var(--space-xs); max-width: 100%; font-size: var(--text-xs); font-weight: 700; color: var(--color-ink-2); white-space: nowrap; }
 .card__ovr { flex-shrink: 0; font-weight: 900; color: var(--color-ink); }
 .card__ovr-badge { position: absolute; top: 2px; right: 3px; font-size: var(--text-xs); font-weight: 900; line-height: 1.2; color: var(--color-ink); }
 .card__flag { font-size: var(--text-xs); font-weight: 700; color: var(--color-accent-2); }
@@ -160,7 +160,7 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
 .lane__name { font-size: var(--text-xs); font-weight: 700; color: var(--color-muted); }
 .lane__slots { display: flex; flex-wrap: wrap; gap: var(--space-sm); min-width: 0; }
 .lane__empty { font-size: var(--text-sm); color: var(--color-muted); padding: var(--space-xs) 0; }
-.slot { position: relative; display: grid; justify-items: center; align-content: start; gap: var(--space-2xs); text-align: center; border-radius: var(--radius-card); }
+.slot { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-wrap: anywhere; justify-items: center; align-content: start; gap: var(--space-2xs); text-align: center; border-radius: var(--radius-card); }
 .field-map--full .slot { width: 8.5rem; min-height: 10rem; padding: var(--space-sm) var(--space-xs); }
 .field-map--mini .lane { grid-template-columns: 2.5rem minmax(0, 1fr); padding: var(--space-xs); gap: var(--space-xs); }
 .field-map--mini .lane__slots { gap: var(--space-2xs); }
@@ -265,7 +265,6 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
 .room-list__item[data-idle] .room-list__state { color: var(--color-muted); }
 
 /* Auction */
-.auction { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--space-xl) var(--space-2xl); align-items: start; }
 .lot { position: relative; overflow: hidden; background: color-mix(in oklab, var(--cls) 8%, var(--color-paper-2)); border: var(--rule-bar) solid var(--cls); border-radius: var(--radius-card); }
 .lot[data-urgent] { animation: alarm 1s steps(2) infinite; }
 .timebar { height: 10px; background: var(--color-paper-3); overflow: hidden; }
@@ -324,7 +323,6 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
   rotate: -6deg; animation: stamp-in var(--dur-long) var(--ease-out); }
 .stamp__detail { font-weight: 900; font-size: var(--text-lg); max-width: 32ch; }
 .stamp--chorinho .stamp__word { color: var(--color-accent-2); border-color: var(--color-accent-2); }
-.stamp--chorinho .stamp__detail { max-width: 44ch; font-size: var(--text-md); }
 .stamp__note { max-width: 44ch; font-size: var(--text-sm); color: var(--color-ink-2); }
 .stamp--swap { background: color-mix(in oklab, var(--color-paper) 92%, transparent); }
 .swap-options { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-sm); }
@@ -435,7 +433,7 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
   .formation__rivals { grid-column: 1 / -1; }
 }
 @media (max-width: 60rem) {
-  .lobby, .auction, .setup, .champ__grid, .formation, .next-match__maps { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); }
+  .lobby, .setup, .champ__grid, .formation, .next-match__maps { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); }
   .arena { grid-template-columns: minmax(0, 1fr); }
   .lot__body { grid-template-columns: minmax(0, 1fr); }
   .portrait--xl { width: 140px; }

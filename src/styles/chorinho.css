@@ -1,0 +1,41 @@
+/* Passagem para o Chorinho: porta de aço com o placar dos Tiriças. */
+.porta { position: fixed; inset: 0; z-index: var(--z-modal); display: flex; flex-direction: column; overflow: auto; pointer-events: none;
+  transform: translateY(-104%); transition: transform 800ms var(--ease-in-out); color: var(--color-ink);
+  background: repeating-linear-gradient(180deg, oklch(40% 0.015 300) 0 26px, oklch(27% 0.015 300) 26px 30px, oklch(46% 0.015 300) 30px 33px);
+  border-bottom: 18px solid var(--color-accent-2); box-shadow: 0 18px 40px oklch(0% 0 0 / 0.7); }
+.porta[data-etapa="fechada"] { transform: translateY(0); pointer-events: auto; }
+.porta__dentro { display: grid; gap: var(--space-md); width: min(100% - 2 * var(--space-md), 76rem); margin: auto; padding-block: var(--space-lg); }
+.porta__aviso { display: grid; justify-items: center; gap: var(--space-2xs); padding: var(--space-md) var(--space-lg); background: var(--color-shade); text-align: center; }
+.porta__aviso h2 { margin: 0; font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-3xl); line-height: 1.1; text-transform: uppercase; color: var(--color-accent-2); }
+.porta__aviso p { margin: 0; font-weight: 700; font-size: var(--text-lg); }
+.porta__aviso .porta__regra { font-size: var(--text-sm); font-weight: 400; color: var(--color-ink-2); }
+
+.porta__placar { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr)); gap: var(--space-sm); }
+.porta__linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding: var(--space-sm); border: 3px solid transparent; background: color-mix(in oklab, var(--color-shade) 92%, transparent); }
+.porta__linha[data-me] { border-color: var(--color-accent-2); }
+.porta__quem { display: grid; justify-items: start; gap: var(--space-2xs); width: 11rem; line-height: 1.2; }
+.porta__quem span:last-child { font-size: var(--text-sm); color: var(--color-ink-2); }
+
+.porta__cartas { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-xs); perspective: 900px; }
+.porta__carta { width: 7rem; height: 10rem; }
+/* Antes da porta fechar a carta está de costas; ao fechar, vira uma de cada vez. */
+.porta__vira { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transform: rotateY(180deg); transition: transform 500ms var(--ease-out); }
+.porta:not([data-etapa="venda"]) .porta__vira { transform: rotateY(0deg); transition-delay: calc(900ms + var(--i) * 400ms); }
+.porta__frente, .porta__verso { position: absolute; inset: 0; backface-visibility: hidden; border-radius: var(--radius-card); }
+.porta__frente { display: grid; justify-items: center; align-content: center; gap: 2px; padding: var(--space-2xs); border: 2px dashed var(--color-muted); background: var(--color-paper); text-align: center; line-height: 1.1; }
+.porta__frente .portrait { filter: grayscale(0.8); }
+.porta__frente b { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-lg); }
+.porta__nome { font-size: var(--text-xs); font-weight: 900; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.porta__frente small { font-size: var(--text-xs); color: var(--color-muted); }
+/* Sala grande (5 a 8): cartas menores para o placar inteiro caber na tela, sem rolar. */
+.porta[data-cheia] .porta__dentro { width: min(100% - 2 * var(--space-md), 88rem); gap: var(--space-xs); padding-block: var(--space-sm); }
+.porta[data-cheia] .porta__aviso { padding-block: var(--space-xs); }
+.porta[data-cheia] .porta__placar { gap: var(--space-xs); }
+.porta[data-cheia] .porta__linha { padding: var(--space-2xs) var(--space-xs); gap: var(--space-xs); }
+.porta[data-cheia] .porta__quem { width: 9rem; }
+.porta[data-cheia] .porta__carta { width: 5.75rem; height: 7.5rem; }
+.porta[data-cheia] .porta__nome { -webkit-line-clamp: 2; }
+.porta[data-cheia] .porta__frente .portrait { width: 36px; }
+.porta[data-cheia] .porta__frente b { font-size: var(--text-md); }
+
+.porta__verso { display: grid; place-items: center; transform: rotateY(180deg); border: 3px solid var(--color-rule); background: var(--color-paper-2); font-family: var(--font-display); font-size: var(--text-3xl); color: var(--color-muted); }

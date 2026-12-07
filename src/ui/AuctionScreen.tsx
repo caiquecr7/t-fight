@@ -3,7 +3,6 @@ import { play } from './sound';
 import {
   canStillBid,
   chooseSwap,
-  CHORINHO_ODDS,
   chorinhoStarting,
   createAuction,
   currentLot,
@@ -24,13 +23,14 @@ import {
   type Owned,
 } from '../engine/auction';
 import { botDecide, botValuation } from '../engine/bots';
-import { CLASSES, TIER_NAME, type ClassId } from '../engine/classes';
+import { CLASSES, type ClassId } from '../engine/classes';
 import { POOL } from '../engine/characters';
 import { formationName, formationsFor, LIVRE } from '../engine/formations';
 import { hashSeed, mulberry32, shuffle } from '../engine/rng';
 import { ME } from '../game';
 import { money } from './common';
 import { Avatar } from './avatar';
+import { ChorinhoDoor, etapaDaPorta } from './ChorinhoDoor';
 import { FormationMap, FormationStrip, mapSlots, Portrait } from './field';
 import { LotCard } from './LotCard';
 import { AuctionStage, teamStrength, type AuctionView } from './AuctionStage';
@@ -132,7 +132,7 @@ export function AuctionScreen({ room, people, onDone, onContinue }: Props) {
     bid: (valor) => apply(placeBid(ref.current, ME, valor, Date.now())),
     pass: () => apply(passLot(ref.current, ME, Date.now())),
     pickOut: (slot) => apply(chooseSwap(ref.current, ME, slot, Date.now())),
-    placeSlot: (slot) => apply(placeReserve(ref.current, ME, slot)),
+    placeSlot: (slot) => apply(placeReserve(ref.current, ME, slot, Date.now())),
     changeFormation: (id) => apply(setFormation(ref.current, ME, id)),
   };
 
@@ -167,6 +167,17 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
     lastLeader.current = leader;
   }, [state, meId]);
 
+  const porta = state.status === 'rodando' && chorinhoStarting(state, now) ? etapaDaPorta(state, now) : null;
+  // Fundo de outra cor no Chorinho; a troca acontece com a porta fechada.
+  const noChorinho = state.status === 'rodando' && state.fase === 'chorinho' && porta !== 'venda';
+  useEffect(() => {
+    if (!noChorinho) return;
+    document.documentElement.dataset.fase = 'chorinho';
+    return () => {
+      delete document.documentElement.dataset.fase;
+    };
+  }, [noChorinho]);
+
   async function bid(valor: number) {
     const e = await actions.bid(valor);
     if (e) return setErro(e);
@@ -179,16 +190,19 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
   }
 
   if (state.status === 'encerrado') return <AuctionOver state={state} onContinue={onContinue} />;
-  // Troca no último lote: não há próximo, mas quem ganhou ainda precisa da tela para escolher quem sai.
-  const lot = currentLot(state) ?? state.troca?.char;
-  if (!lot) return <AguardaVaga state={state} now={now} meId={meId} actions={actions} />;
-
+  const aberto = currentLot(state);
+  // Os lotes acabaram e falta alguém escolher a vaga do lutador ganho: a tela continua a mesma, só espera.
+  const lot = aberto ?? state.lots.at(-1)!;
   const me = meId ? state.players.find((p) => p.id === meId) : undefined;
-  const open = lotOpen(state, now);
   const inGap = now < state.lotStartsAt;
-  const remaining = Math.max(0, state.lotEndsAt - now);
+  const waiting = !aberto && !inGap;
+  const open = !!aberto && lotOpen(state, now);
+  const remaining = Math.max(0, waiting ? (state.esperaDesde ?? now) + state.config.reservaMs - now : state.lotEndsAt - now);
+  const barra = waiting ? state.config.reservaMs : state.config.lotMs;
   const secondsLeft = Math.ceil(remaining / 1000);
   const urgent = open && remaining <= 3000;
+  const esperando = state.players.filter((p) => p.id !== meId && reservaDe(p)).map((p) => p.nome);
+  const reserva = me ? reservaDe(me) : undefined;
   // O lote que acabou de fechar (os pulados por falta de interessados vêm depois dele na lista).
   let skipped = 0;
   while (skipped < state.vendas.length && state.vendas.at(-1 - skipped)!.motivo === 'sem-interessados') skipped++;
@@ -196,13 +210,12 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
   // No intervalo entre lotes, o card continua mostrando quem acabou de ser vendido, embaixo do carimbo.
   const troca = state.troca;
   const myTroca = me && troca?.playerId === me.id ? troca : null;
-  const shown = troca ? troca.char : inGap && lastSale ? lastSale.char : lot;
-  const shownIndex = troca ? state.lotIndex - 1 : inGap && lastSale ? state.lotIndex - skipped - 1 : state.lotIndex;
+  // Com a porta fechada o resultado do último lote já passou: o que aparece depois é o Chorinho.
+  const showSale = (inGap || waiting) && !!lastSale && (!porta || porta === 'venda');
+  const shown = troca ? troca.char : showSale ? lastSale.char : lot;
+  const shownIndex = troca ? state.lotIndex - 1 : showSale ? state.lotIndex - skipped - 1 : state.lotIndex;
   const info = lotInfo(state, shownIndex);
-  const cardDown = !troca && inGap && !lastSale;
-  const startingChorinho = chorinhoStarting(state, now);
-  const odds = CHORINHO_ODDS.map(([t, p]) => `${TIER_NAME[t]} ${Math.round(p * 100)}%`).join(', ');
-  const myTiricas = me?.time.filter((o) => o.tirica) ?? [];
+  const cardDown = !troca && inGap && !showSale;
   const nameOf = (id: string) => state.players.find((p) => p.id === id)?.nome ?? '?';
 
   const stage = (
@@ -210,7 +223,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
         <div className="timebar" aria-hidden="true">
           <span
             className="timebar__fill"
-            style={{ transform: `scaleX(${inGap ? 1 : Math.min(1, remaining / state.config.lotMs)})` }}
+            style={{ transform: `scaleX(${inGap ? 1 : Math.min(1, remaining / barra)})` }}
           />
         </div>
         <div className="lot__table">
@@ -233,19 +246,19 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
             <LotCard key={`${shown.id}:${cardDown ? 'verso' : 'frente'}`} char={shown} faceDown={cardDown} titleId="lote-nome" />
           </div>
         </div>
-        {startingChorinho && (
+        {porta && porta !== 'venda' && (
           <div className="stamp stamp--chorinho" role="status">
             <span className="stamp__word">Chorinho</span>
+            <span className="stamp__detail">O primeiro lote vai abrir.</span>
+          </div>
+        )}
+        {waiting && !troca && (
+          <div className="stamp" role="status">
+            <span className="stamp__word">Quase lá</span>
             <span className="stamp__detail">
-              {!me
-                ? 'As vagas vazias dos times viraram Tiriça.'
-                : myTiricas.length
-                  ? `Suas vagas vazias viraram Tiriça: ${myTiricas.map((o) => `${o.char.nome} (${CLASSES[o.char.classe].nome}, OVR ${o.char.ovr})`).join(', ')}.`
-                  : 'Você completou o time no leilão: nenhum Tiriça para você.'}
-            </span>
-            <span className="stamp__note">
-              Agora todos podem dar lance, um lutador de cada classe por rodada, com níveis altos raros ({odds}). Quem ganha
-              escolhe qual lutador {modoLivre(state) ? '' : 'daquela classe '}sai do próprio time.
+              {reserva
+                ? `${reserva.char.nome} ganhou o último lote. Escolha a vaga dele no seu mapa: em ${secondsLeft} s o jogo escolhe por você.`
+                : `Esperando ${esperando.join(' e ')} escolher a vaga do lutador que ganhou (${secondsLeft} s).`}
             </span>
           </div>
         )}
@@ -285,7 +298,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
             </span>
           </div>
         )}
-        {!troca && !startingChorinho && inGap && lastSale && (
+        {!troca && !waiting && inGap && showSale && (
           <div className="stamp" role="status">
             <span className="stamp__word">
               {meId && lastSale.playerId === meId ? 'É seu!' : lastSale.playerId ? 'Vendido' : 'Sem dono'}
@@ -298,7 +311,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
             </span>
           </div>
         )}
-        {!troca && !startingChorinho && inGap && !lastSale && (
+        {!troca && !porta && inGap && !lastSale && (
           <div className="stamp" role="status">
             <span className="stamp__word">Prepare-se</span>
             <span className="stamp__detail">O primeiro lote vai abrir.</span>
@@ -307,13 +320,12 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
       </section>
   );
 
-  const reserva = me ? reservaDe(me) : undefined;
   const canAct = !!me && open && canStillBid(state, me);
   const iLead = !!me && state.bid?.playerId === me.id;
   const myMap = me ? (
     <MyMap
       state={state}
-      me={me}
+      me={porta === 'venda' ? { ...me, time: me.time.filter((o) => !o.tirica) } : me}
       highlight={reserva ? reserva.char.classe : (myTroca ? myTroca.char.classe : canAct || iLead ? lot.classe : null)}
       onPick={reserva ? (slot) => void run(() => actions.placeSlot(slot)) : undefined}
       onChangeFormation={(id) => run(() => actions.changeFormation(id))}
@@ -321,13 +333,20 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
     />
   ) : null;
 
+  // Antes da porta fechar os mapas ainda mostram as vagas vazias: os Tiriças são revelados nela.
+  const naTela = porta === 'venda' ? { ...state, players: state.players.map((p) => ({ ...p, time: p.time.filter((o) => !o.tirica) })) } : state;
   const view: AuctionView = {
-    state, now, meId, me, lot, open, inGap, urgent, secondsLeft, myTroca, stage, myMap,
+    state: naTela, now, meId, me: naTela.players.find((p) => p.id === meId), lot, open, inGap, waiting, urgent, secondsLeft, myTroca, stage, myMap,
     bid: (valor) => void bid(valor),
     pass: () => void run(actions.pass),
     erro,
   };
-  return <AuctionStage v={view} />;
+  return (
+    <>
+      <AuctionStage v={view} />
+      {porta && <ChorinhoDoor state={state} meId={meId} etapa={porta} />}
+    </>
+  );
 }
 
 interface MyMapProps {
@@ -382,51 +401,6 @@ function MyMap({ state, me, highlight, onPick, onChangeFormation, reserva }: MyM
         />
       )}
     </section>
-  );
-}
-
-/**
- * Os lotes acabaram, mas quem ganhou um lutador ainda não escolheu a vaga dele: o leilão espera por
- * isso. Quem está só assistindo vê quem falta.
- */
-function AguardaVaga({ state, now, meId, actions }: { state: AuctionState; now: number; meId: string | null; actions: AuctionActions }) {
-  const [erro, setErro] = useState('');
-  const me = meId ? state.players.find((p) => p.id === meId) : undefined;
-  const reserva = me ? reservaDe(me) : undefined;
-  const esperando = state.players.filter((p) => p.id !== meId && reservaDe(p)).map((p) => p.nome);
-  const left = Math.max(0, Math.ceil(((state.esperaDesde ?? now) + state.config.reservaMs - now) / 1000));
-  return (
-    <div className="auction">
-      <section className="lot" aria-labelledby="aguarda-titulo">
-        <div className="stamp" role="status">
-          <span id="aguarda-titulo" className="stamp__word">
-            Quase lá
-          </span>
-          <span className="stamp__detail">
-            {reserva
-              ? `${reserva.char.nome} ganhou o último lote. Escolha a vaga dele no seu mapa: em ${left} s o jogo escolhe por você.`
-              : `Esperando ${esperando.join(' e ')} escolher a vaga do lutador que ganhou (${left} s).`}
-          </span>
-        </div>
-      </section>
-      {me && (
-        <>
-          <MyMap
-            state={state}
-            me={me}
-            highlight={reserva ? reserva.char.classe : null}
-            onPick={(slot) => void actions.placeSlot(slot).then((e) => setErro(e ?? ''))}
-            onChangeFormation={(id) => void actions.changeFormation(id).then((e) => setErro(e ?? ''))}
-            reserva={reserva}
-          />
-          {erro && (
-            <p className="field__help field__help--error" role="alert">
-              {erro}
-            </p>
-          )}
-        </>
-      )}
-    </div>
   );
 }
 

@@ -1,10 +1,10 @@
 // Modo sem formação: monta o time que quiser até o limite e, com ele cheio, compra e substitui.
 
 import { describe, expect, it } from 'vitest';
-import { type AuctionState, chooseSwap, createAuction, currentLot, freeSlots, maxBid, type Owned, placeBid, reservaDe, setFormation, tick } from './auction';
+import { type AuctionState, chooseSwap, createAuction, currentLot, finish, freeSlots, maxBid, type Owned, placeBid, reservaDe, setFormation, tick } from './auction';
 import { autoAuction } from './bots';
 import { POOL, type Character } from './characters';
-import type { ClassId } from './classes';
+import { tierOf, type ClassId } from './classes';
 import { formacaoLivre, formationOf, lineupFrom, LIVRE } from './formations';
 
 const people = ['eu', 'b1', 'b2', 'b3'].map((id) => ({ id, nome: id, bot: false, formacao: 'vanguarda' }));
@@ -82,6 +82,15 @@ describe('modo sem formação', () => {
         expect(p.time.map((o) => o.slot)).toEqual([0, 1, 2, 3, 4]);
         expect(new Set(p.time.map((o) => o.char.id)).size).toBe(5);
       }
+    }
+  });
+
+  it('time vazio recebe Tiriças do pool, de classes diferentes', () => {
+    const s = finish(create(5));
+    for (const p of s.players) {
+      for (const o of p.time) expect(POOL).toContain(o.char);
+      expect(p.time.every((o) => o.tirica && tierOf(o.char.ovr) === 'tirica')).toBe(true);
+      expect(new Set(p.time.map((o) => o.char.classe)).size).toBe(5);
     }
   });
 
