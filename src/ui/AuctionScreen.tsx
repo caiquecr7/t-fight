@@ -23,7 +23,7 @@ import {
   type Owned,
 } from '../engine/auction';
 import { botDecide, botValuation } from '../engine/bots';
-import { CLASSES, tierOf, TIER_NAME, type ClassId } from '../engine/classes';
+import { CLASSES, TIER_NAME, type ClassId } from '../engine/classes';
 import { POOL } from '../engine/characters';
 import { formationsFor, getFormation } from '../engine/formations';
 import { hashSeed, mulberry32, shuffle } from '../engine/rng';
@@ -33,7 +33,6 @@ import { Avatar } from './avatar';
 import { FormationMap, FormationStrip, Portrait, slotsFromOwned } from './field';
 import { LotCard } from './LotCard';
 import { AuctionStage, teamStrength, type AuctionView } from './AuctionStage';
-import { Toasts, useToasts } from './fx';
 import type { RoomSetup } from './Lobby';
 import { useMe } from './me';
 
@@ -151,34 +150,20 @@ interface BoardProps {
 export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
   const meId = useMe();
   const [erro, setErro] = useState('');
-  const { toasts, push } = useToasts();
 
-  // Conquistas e avisos quando um lote fecha ou alguém cobre seu lance.
+  // Sons quando um lote fecha ou alguém cobre seu lance.
   const seenSales = useRef(state.vendas.length);
   const lastLeader = useRef<string | null>(null);
   useEffect(() => {
     const sales = state.vendas.slice(seenSales.current);
     seenSales.current = state.vendas.length;
     for (const v of sales) {
-      if (v.playerId && v.playerId !== meId) play('vendido');
-      if (!meId || v.playerId !== meId) continue;
-      play('compra');
-      if (v.substituiu) push('Trocou!', `${v.char.nome} entrou no lugar de ${v.substituiu.nome} por ${money(v.valor)}.`);
-      else push('Arrematou!', `${v.char.nome} é seu por ${money(v.valor)}. Escolha a vaga dele no mapa.`);
-      if (tierOf(v.char.ovr) === 'lendario') push('Lendário no time', `${v.char.nome} tem OVR ${v.char.ovr}.`);
-      if (v.valor <= 5 && v.char.ovr >= 80) push('Pechincha', `OVR ${v.char.ovr} por ${money(v.valor)}.`);
-      if (v.lanceRestante !== null && v.lanceRestante < 1500) push('No último segundo', 'Lance dado com o relógio quase zerado.');
-      const me = state.players.find((p) => p.id === meId)!;
-      if (state.fase === 'leilao' && freeSlots(state, me) === 0) push('Time completo', 'Agora é torcer pelos outros lotes.', 'info');
+      if (v.playerId) play(v.playerId === meId ? 'compra' : 'vendido');
     }
     const leader = state.bid?.playerId ?? null;
-    if (meId && lastLeader.current === meId && leader && leader !== meId) {
-      const who = state.players.find((p) => p.id === leader)!.nome;
-      push('Cobriram seu lance', `${who} ofereceu ${money(state.bid!.valor)}.`, 'alerta');
-      play('cobriram');
-    }
+    if (meId && lastLeader.current === meId && leader && leader !== meId) play('cobriram');
     lastLeader.current = leader;
-  }, [state, push, meId]);
+  }, [state, meId]);
 
   async function bid(valor: number) {
     const e = await actions.bid(valor);
@@ -339,12 +324,7 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
     pass: () => void run(actions.pass),
     erro,
   };
-  return (
-    <>
-      <Toasts toasts={toasts} />
-      <AuctionStage v={view} />
-    </>
-  );
+  return <AuctionStage v={view} />;
 }
 
 interface MyMapProps {
