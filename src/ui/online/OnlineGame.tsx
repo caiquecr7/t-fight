@@ -8,6 +8,7 @@ import { buscarLuta } from '../../online/api';
 import { useTicker } from '../../online/useRoom';
 import type { Command, CommandResult, RoomView } from '../../shared/protocol';
 import { AuctionBoard, type AuctionActions } from '../AuctionScreen';
+import { CartasBoard, type CartasActions } from '../CartasScreen';
 import { championNotice, ChampionshipBoard, LutaLoader, matchEndNotice } from '../ChampionshipScreen';
 import { FormationScreen, FormationsAside } from '../FormationScreen';
 import { useToasts } from '../fx';
@@ -29,6 +30,8 @@ export function OnlineGame({ view, send, serverNow, onLeave }: Props) {
       return <OnlineFormation view={view} send={send} serverNow={serverNow} />;
     case 'leilao':
       return <OnlineAuction view={view} send={send} serverNow={serverNow} />;
+    case 'cartas':
+      return <OnlineCartas view={view} send={send} serverNow={serverNow} />;
     default:
       return <OnlineChampionship view={view} send={send} serverNow={serverNow} onLeave={onLeave} />;
   }
@@ -121,6 +124,29 @@ function OnlineAuction({ view, send, serverNow }: PhaseProps) {
     changeFormation: async (id) => errOf(await send({ t: 'formacao', id })),
   };
   return <AuctionBoard state={state} now={serverNow()} actions={actions} />;
+}
+
+function OnlineCartas({ view, send, serverNow }: PhaseProps) {
+  useTicker(200);
+  const [erro, setErro] = useState('');
+  if (!view.cartas) return null;
+  const actions: CartasActions = {
+    escolher: async (indice) => errOf(await send({ t: 'escolherCarta', indice })),
+    guardar: async () => errOf(await send({ t: 'guardarCarta' })),
+    jogar: async (jogada) => errOf(await send({ t: 'jogarCarta', jogada })),
+    segurar: async () => errOf(await send({ t: 'segurarCarta' })),
+    passar: async () => errOf(await send({ t: 'passarVez' })),
+  };
+  const adiantar =
+    view.voce?.host && view.cartas.etapa === 'escolha' ? (
+      <>
+        <button type="button" className="link-btn" onClick={async () => setErro(errOf(await send({ t: 'avancar' })) ?? '')}>
+          Adiantar para todos
+        </button>
+        {erro && <p className="field__help field__help--error">{erro}</p>}
+      </>
+    ) : null;
+  return <CartasBoard view={view.cartas} now={serverNow()} actions={actions} note={adiantar} />;
 }
 
 function OnlineChampionship({ view, send, serverNow, onLeave }: Props) {

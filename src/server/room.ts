@@ -5,6 +5,21 @@
 import { autoPlace, chooseSwap, createAuction, passLot, placeBid, placeReserve, reservaDe, setFormation, tick as auctionTick, type AuctionState } from '../engine/auction';
 import { createBattle, type BattleEvent, type LiveBattle, type Stance, type TeamInput } from '../engine/battle';
 import { botDecide, botFormation, botValuation, BOT_NAMES } from '../engine/bots';
+import {
+  CARTAS_TEMPOS,
+  CARTAS_TEMPOS_RAPIDOS,
+  cartasAcabaram,
+  cartasView,
+  comecarRodadas,
+  createCartas,
+  escolherCarta,
+  guardarCarta,
+  jogarCarta,
+  passarVez,
+  segurarCarta,
+  tickCartas,
+  type CartasState,
+} from '../engine/cartas';
 import { POOL, type Character } from '../engine/characters';
 import { matchSeed, recordOf, type Fixture, type MatchRecord } from '../engine/championship';
 import { FORMATIONS, formationOf, formationsFor, lineupFrom, LIVRE } from '../engine/formations';
@@ -109,6 +124,7 @@ export interface RoomState {
   prazo: number | null;
   auction: AuctionState | null;
   botLimits: { lot: number; values: Record<string, number> };
+  cartas: CartasState | null;
   champ: Champ | null;
   live: LiveState | null;
 }
@@ -180,6 +196,7 @@ export class Room {
         prazo: null,
         auction: null,
         botLimits: { lot: -1, values: {} },
+        cartas: null,
         champ: null,
         live: null,
       },
@@ -314,7 +331,7 @@ export class Room {
   nextWakeAt(): number | null {
     const s = this.s;
     const times: number[] = [];
-    if (s.fase === 'leilao') times.push(s.relogio + this.tempos.tickMs);
+    if (s.fase === 'leilao' || s.fase === 'cartas') times.push(s.relogio + this.tempos.tickMs);
     if (s.live) times.push(s.live.proximoPasso);
     if (s.prazo !== null) times.push(s.prazo);
     const host = this.member(s.hostId);
@@ -342,6 +359,9 @@ export class Room {
         break;
       case 'leilao':
         this.stepAuction(t);
+        break;
+      case 'cartas':
+        this.stepCartas(t);
         break;
       case 'campeonato':
         this.stepChampionship(t);
@@ -465,6 +485,10 @@ export class Room {
       case 'avancar':
         if (!isHost) return fail('Só o host adianta a partida.');
         if (s.fase === 'formacao') return this.startAuction(now);
+        if (s.fase === 'cartas' && s.cartas?.etapa === 'escolha') {
+          this.setCartas(comecarRodadas(s.cartas, now));
+          return OK;
+        }
         if (s.fase === 'campeonato' && !s.live) {
           s.prazo = now;
           this.stepChampionship(now);
@@ -495,6 +519,27 @@ export class Room {
         if (!r.ok) return fail(r.erro);
         s.auction = r.state;
         this.bump();
+        return OK;
+      }
+      case 'escolherCarta':
+      case 'guardarCarta':
+      case 'jogarCarta':
+      case 'segurarCarta':
+      case 'passarVez': {
+        if (!jogador) return fail('Quem assiste não joga cartas.');
+        if (s.fase !== 'cartas' || !s.cartas) return fail('Não é hora de cartas.');
+        const r =
+          cmd.t === 'escolherCarta'
+            ? escolherCarta(s.cartas, m.id, Number(cmd.indice))
+            : cmd.t === 'guardarCarta'
+              ? guardarCarta(s.cartas, m.id, now)
+              : cmd.t === 'jogarCarta'
+                ? jogarCarta(s.cartas, m.id, cmd.jogada ?? {}, now)
+                : cmd.t === 'segurarCarta'
+                  ? segurarCarta(s.cartas, m.id, now)
+                  : passarVez(s.cartas, m.id, now);
+        if (!r.ok) return fail(r.erro);
+        this.setCartas(r.state);
         return OK;
       }
       default:
@@ -643,9 +688,33 @@ export class Room {
         const m = this.member(p.id);
         if (m) m.formacao = p.formacao;
       }
-      // O time já está montado (formação escolhida e lutadores arrematados): vai direto ao campeonato.
-      this.startChampionship(t);
+      // Antes do campeonato vem a rodada das cartas de poder.
+      this.startCartas(t);
     }
+  }
+
+  private startCartas(now: number) {
+    const s = this.s;
+    s.fase = 'cartas';
+    s.prazo = null;
+    this.setCartas(createCartas(s.auction!, now, s.config.lotMs < 5000 ? CARTAS_TEMPOS_RAPIDOS : CARTAS_TEMPOS));
+  }
+
+  /** As cartas mexem nos times do leilão, que é de onde saem as escalações do campeonato. */
+  private setCartas(c: CartasState) {
+    const s = this.s;
+    s.cartas = c;
+    s.auction = { ...s.auction!, players: c.players };
+    this.bump();
+  }
+
+  private stepCartas(t: number) {
+    const s = this.s;
+    if (!s.cartas) return;
+    const c = tickCartas(s.cartas, t, this.autopilots(t).map((m) => m.id));
+    if (c !== s.cartas) this.setCartas(c);
+    // Depois da última vez, um tempo para todos verem como ficaram os times.
+    if (cartasAcabaram(c, t - c.config.fimMs)) this.startChampionship(t);
   }
 
   private startChampionship(now: number): CommandResult {
@@ -797,7 +866,7 @@ export class Room {
         host: m.id === s.hostId,
         pronto: m.pronto,
         formacao: m.formacao,
-        piloto: s.fase === 'leilao' && !m.bot && m.papel === 'jogador' && !m.online && now - m.desde >= this.tempos.pilotoMs,
+        piloto: (s.fase === 'leilao' || s.fase === 'cartas') && !m.bot && m.papel === 'jogador' && !m.online && now - m.desde >= this.tempos.pilotoMs,
       }));
     let leilao: AuctionView | null = null;
     if (s.auction) {
@@ -837,6 +906,7 @@ export class Room {
       membros,
       prazo: s.prazo,
       leilao,
+      cartas: s.cartas && s.fase === 'cartas' ? structuredClone(cartasView(s.cartas, me?.papel === 'jogador' ? me.id : null)) : null,
       campeonato,
       aoVivo: s.live
         ? {

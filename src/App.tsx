@@ -7,6 +7,7 @@ import { hashSeed, mulberry32 } from './engine/rng';
 import { createChamp, ME, type Champ } from './game';
 import { AuctionScreen, type Person } from './ui/AuctionScreen';
 import { AvatarContext, botAvatars, type AvatarMap } from './ui/avatar';
+import { CartasScreen } from './ui/CartasScreen';
 import { ChampionshipScreen } from './ui/ChampionshipScreen';
 import { FormationScreen } from './ui/FormationScreen';
 import { Lobby, type RoomSetup } from './ui/Lobby';
@@ -14,12 +15,13 @@ import { navigate } from './online/route';
 import { getPool } from './online/pool';
 import { Topbar } from './ui/Topbar';
 
-type Phase = 'sala' | 'formacao' | 'leilao' | 'campeonato';
+type Phase = 'sala' | 'formacao' | 'leilao' | 'cartas' | 'campeonato';
 
 const STEPS: { id: Phase; label: string }[] = [
   { id: 'sala', label: 'Sala' },
   { id: 'formacao', label: 'Formação' },
   { id: 'leilao', label: 'Leilão' },
+  { id: 'cartas', label: 'Cartas' },
   { id: 'campeonato', label: 'Campeonato' },
 ];
 
@@ -60,15 +62,15 @@ export function App() {
     else setPhase(livre ? 'leilao' : 'formacao');
   }
 
-  /** Modo teste: resolve o leilão na hora (todos jogam como bot) e vai direto para o time. */
+  /** Modo teste: resolve o leilão na hora (todos jogam como bot) e vai direto para as cartas. */
   function skipAuction(setup: RoomSetup, everyone: Person[]) {
     const final = autoAuction(setup.teamSize, everyone, getPool(), hashSeed(`${setup.nome}:teste:${Date.now()}`), setup.modo);
     setAuction(final);
     setMyFormation(final.players.find((p) => p.id === ME)!.formacao);
-    goChampionship(final);
+    setPhase('cartas');
   }
 
-  /** O time já está montado (formação + leilão): vai direto ao campeonato, onde só a postura muda. */
+  /** Time fechado (leilão + cartas): vai para o campeonato, onde só a postura muda. */
   function goChampionship(a: AuctionState) {
     setChamp(createChamp(a.players.map((p) => ({ id: p.id, nome: p.nome }))));
     setPhase('campeonato');
@@ -118,7 +120,17 @@ export function App() {
               setAuction(final);
               setMyFormation(final.players.find((p) => p.id === ME)!.formacao);
             }}
-            onContinue={() => auction && goChampionship(auction)}
+            onContinue={() => auction && setPhase('cartas')}
+          />
+        )}
+        {phase === 'cartas' && auction && (
+          <CartasScreen
+            auction={auction}
+            onDone={(players) => {
+              const final = { ...auction, players };
+              setAuction(final);
+              goChampionship(final);
+            }}
           />
         )}
         {phase === 'campeonato' && champ && (

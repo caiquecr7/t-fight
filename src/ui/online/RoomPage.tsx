@@ -17,8 +17,9 @@ const STEP: Record<Fase, number> = {
   espera: 0,
   formacao: 1,
   leilao: 2,
-  campeonato: 3,
-  fim: 3,
+  cartas: 3,
+  campeonato: 4,
+  fim: 4,
 };
 
 type Etapa = { t: 'carregando' } | { t: 'nao-existe' } | { t: 'erro'; erro: string } | { t: 'entrar'; fase: Fase } | { t: 'na-sala'; cred: Credenciais };

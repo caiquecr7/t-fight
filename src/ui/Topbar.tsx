@@ -1,6 +1,6 @@
 import { setMuted, useMuted } from './sound';
 
-export const STEP_LABELS = ['Sala', 'Formação', 'Leilão', 'Campeonato'];
+export const STEP_LABELS = ['Sala', 'Formação', 'Leilão', 'Cartas', 'Campeonato'];
 
 /** Barra do topo: marca (volta ao início), as cinco etapas da partida e o som. */
 export function Topbar({ current, onHome, homeLabel, semFormacao }: { current: number; onHome: () => void; homeLabel: string; semFormacao?: boolean }) {

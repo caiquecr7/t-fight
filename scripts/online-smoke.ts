@@ -168,7 +168,11 @@ async function main() {
   await caioAba.until((x) => x.fechado === 'expulso', 'Caio recebe "expulso"');
 
   console.log('\nLeilão até o fim, campeonato ao vivo');
-  await ana.until((x) => x.view?.fase === 'campeonato', 'leilão termina sozinho e vai direto ao campeonato (Bia e Ana sem dar lance)', 120_000);
+  await ana.until((x) => x.view?.fase === 'cartas', 'leilão termina sozinho e vai para as cartas (Bia e Ana sem dar lance)', 120_000);
+  check((await ana.cmd({ t: 'escolherCarta', indice: 0 })).ok, 'Ana pega uma carta');
+  await ana.until((x) => !!x.view?.cartas?.eu?.carta, 'Ana vê a própria carta');
+  await zecaAba.until((x) => !!x.view?.cartas && x.view.cartas.eu === null, 'espectador não vê carta de ninguém');
+  await ana.until((x) => x.view?.fase === 'campeonato', 'as cartas terminam sozinhas e começa o campeonato', 120_000);
   check((await ana.cmd({ t: 'avancar' })).ok, 'host começa a primeira rodada');
   await zecaAba.until((x) => (x.view?.aoVivo?.matches[0]?.eventos.length ?? 0) > 3, 'espectador assiste a luta ao vivo');
   check((await biaAba3.cmd({ t: 'postura', postura: 'agressiva' })).ok, 'Bia troca a postura no meio da luta');

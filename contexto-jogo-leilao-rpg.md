@@ -3,8 +3,8 @@
 Criado em 04/12/2026. Última revisão: 05/12/2026.
 
 ## Objetivo
-Jogo para brincar com amigos: leilão de personagens > montar time > simular campeonato. Sem tema de futebol.
-Status: jogo completo no navegador (escolha de formação no mapa, leilão com passar e efeitos, montagem do time, campeonato e arena animada das lutas), online com salas, convite e espectadores, e também em treino sozinho contra bots. Rodando localmente; falta publicar.
+Jogo para brincar com amigos: leilão de personagens > cartas de poder > simular campeonato. Sem tema de futebol.
+Status: jogo completo no navegador (escolha de formação no mapa, leilão com passar e efeitos, cartas de poder, campeonato e arena animada das lutas), online com salas, convite e espectadores, e também em treino sozinho contra bots. Rodando localmente; falta publicar.
 
 ## Decisões tomadas
 
@@ -65,6 +65,33 @@ Escolhido na criação da partida (sala online ou treino). Vale tudo do leilão 
 - Posição automática pela classe: Tanque e Guerreiro na frente, os outros atrás, sempre (sem nenhum dos dois, a frente fica vazia). Não existe "fora de posição"
 - Vaga vazia no fim recebe um Tiriça do pool, da classe que o time menos tem. Depois vem o Chorinho com uma rodada só (um lutador de cada classe)
 - Atenção ao equilíbrio: sem formação algumas composições são bem mais fortes que outras (com OVR igual, as melhores vencem ~80% contra a média de todas as composições)
+
+## Cartas de poder
+Etapa entre o Chorinho e o campeonato. Regras em `src/engine/cartas.ts`.
+- Cada um vê 5 cartas viradas, escolhe uma e descobre em segredo qual é (40 s). Depois vêm as vezes, uma por jogador (30 s), do time mais forte (soma de OVR) para o mais fraco: quem está pior fica com a última palavra
+- Na vez, joga a carta, com animação e som para todos, ou segura na manga (pode ser blefe). Prazo esgotado vale como segurar. Bots e quem saiu jogam sozinhos
+- Quando o efeito termina, a carta jogada (e a defesa, se disparou) aparece ao lado, com a descrição e quem mudou. A vez só passa quando quem jogou aperta "Passar a vez" (sozinha depois de 60 s; bots, depois de 7 s)
+- Com formação, o lutador que entra é da mesma classe do que sai (menos no Rodízio e no Comunismo, que podem deixar gente fora de posição). Sem formação, vale qualquer classe
+- Cada jogador só pode ser atacado uma vez
+- Defesa fica escondida e dispara sozinha no primeiro ataque; a vez de quem a gastou é pulada. Não protege das cartas de caos
+- Carta rara (menos chance de aparecer): Praga do Tiriça, Entrou na marmita do Renan, Rodízio e Comunismo
+
+| Tipo | Carta | Efeito |
+|---|---|---|
+| Melhoria | Promoção | Um lutador seu vira outro, um nível acima |
+| Melhoria | Roleta | Troca um seu por um sorteado, de qualquer nível |
+| Melhoria | Olheiro | Mostra 3 que estão fora dos times; pode ficar com um |
+| Melhoria | Segunda chance | Recupera um que ficou sem dono no leilão |
+| Ataque | Troca forçada | Troca um lutador seu com um de outro jogador |
+| Ataque | Praga do Tiriça | Um lutador de outro vira um Tiriça |
+| Ataque | Rebaixamento | Um lutador de outro desce um nível |
+| Ataque | Entrou na marmita do Renan | Rouba um lutador: ele entra no lugar de um seu e o dono fica com um Tiriça |
+| Ataque | Mandou pro RH | O atacante escolhe quem sai; entra outro do mesmo nível |
+| Defesa | Habeas corpus | Bloqueia o ataque |
+| Defesa | Uno reverso | Devolve o ataque: no melhor lutador do atacante e, se for troca, entregando o pior do defensor |
+| Caos | Rodízio | O melhor de cada um passa para o próximo da ordem |
+| Caos | Comunismo | Os melhores de todos os times são embaralhados |
+| Caos | Peter | Não faz nada |
 
 ## Formações (mapa)
 O mapa tem duas linhas: Frente (apanha primeiro) e Trás. Cada formação diz a classe de cada vaga e em que linha ela fica.
@@ -344,12 +371,13 @@ No servidor (`worker/`), cada sala é um Durable Object com o nome igual ao cód
 - Na espera: quem chega vira jogador, no lugar de um bot se a sala estiver cheia; com 8 pessoas, o resto assiste
 - Depois que a partida começa, quem chega só assiste: vê leilão, mapas, tabela e lutas, mas não joga
 - Host: muda as regras, tira alguém (só na espera), passa o posto, começa e adianta as fases. Fora do ar por 30 s, o posto vai para o próximo jogador conectado (e não volta sozinho)
-- Formação (60 s) e time (90 s): avança quando todos os conectados dão "pronto", no fim do prazo ou quando o host adianta
+- Formação (60 s): avança quando todos os conectados dão "pronto", no fim do prazo ou quando o host adianta
+- Cartas de poder: a escolha acaba quando todos guardam a carta, no fim do prazo ou quando o host adianta; as vezes seguem os próprios prazos
 - Leilão: jogador fora do ar há 5 s tem os lances dados por um bot até voltar
 - Campeonato: a próxima rodada começa sozinha depois de 12 s (ou quando o host adianta). Velocidade das lutas é a mesma para a sala toda. A rodada só fecha um passo depois do último lance, para todo mundo ver o fim de cada luta
 - Telas: as mesmas do treino. Cada uma tem um tabuleiro (só mostra e chama ações) e quem o alimenta: no treino, o relógio e os bots do navegador; no online, a sala (`src/ui/online/OnlineGame.tsx`, com a view convertida em `src/online/adapt.ts`). Quem assiste vê os mesmos tabuleiros sem os controles
 - A view não leva as lutas já jogadas lance a lance (pesariam em toda atualização); o replay busca a luta quando alguém abre
-- O que nunca sai para o navegador: tokens, sementes, pool, lotes depois do próximo e o sal do campeonato (com ele daria para simular a luta antes e escolher a postura)
+- O que nunca sai para o navegador: tokens, sementes, pool, lotes depois do próximo, as cartas dos outros e o sal do campeonato (com ele daria para simular a luta antes e escolher a postura)
 - Sala sem ninguém conectado por 2 h é apagada. O estado é JSON: se o servidor reiniciar no meio de uma luta, ela é refeita igual (mesma semente e mesmas trocas de postura)
 
 ## Referência: https://100pracada.thefenomeno.com/

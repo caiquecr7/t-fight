@@ -1,0 +1,191 @@
+/* Cartas de poder: a etapa entre o Chorinho e o campeonato. */
+
+[data-tipo="melhoria"] { --tipo: var(--color-accent-2); }
+[data-tipo="ataque"] { --tipo: var(--color-error); }
+[data-tipo="defesa"] { --tipo: var(--color-crt-c); }
+[data-tipo="caos"] { --tipo: var(--color-accent); }
+
+.cartas { display: grid; gap: var(--space-lg); }
+.cartas__topo { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-sm); }
+.cartas__relogio { color: var(--color-ink-2); }
+.cartas__centro { display: grid; justify-items: center; gap: var(--space-lg); text-align: center; min-width: 0; }
+.cartas__centro > p { color: var(--color-ink-2); max-width: 60ch; }
+.cartas__titulo { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-2xl); margin: 0; }
+.cartas__segredo { color: var(--color-accent-2); font-family: var(--font-outlier); font-size: var(--text-sm); }
+
+/* Face de uma carta */
+.pcarta { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-xs); width: 230px; padding: var(--space-sm); text-align: left;
+  border: 4px solid var(--tipo); border-radius: 14px; background: var(--color-paper-3); box-shadow: 0 0 28px color-mix(in oklab, var(--tipo) 55%, transparent); }
+.pcarta__tipo { font-family: var(--font-outlier); font-size: var(--text-xs); text-transform: uppercase; color: var(--tipo); }
+.pcarta__arte { display: grid; place-items: center; height: 130px; border: var(--rule-bar) solid var(--color-rule); color: var(--tipo);
+  background: repeating-linear-gradient(135deg, var(--color-paper) 0 10px, var(--color-paper-2) 10px 20px); }
+.pcarta__arte svg { width: 96px; height: 96px; }
+.pcarta__nome { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-lg); line-height: 1.15; }
+.pcarta__efeito { font-size: var(--text-sm); line-height: 1.35; color: var(--color-ink-2); }
+.pcarta--sm { width: 100%; max-width: 230px; border-width: 3px; box-shadow: none; }
+.pcarta--sm .pcarta__arte { height: 66px; }
+.pcarta--sm .pcarta__arte svg { width: 48px; height: 48px; }
+.pcarta--sm .pcarta__nome { font-size: var(--text-md); }
+.pcarta--vira { animation: ct-vira 0.7s var(--ease-out) both; }
+@keyframes ct-vira { from { transform: perspective(900px) rotateY(180deg) scale(0.7); } to { transform: perspective(900px) rotateY(0) scale(1); } }
+
+/* As 5 viradas */
+.mao { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-md); padding: var(--space-md) 0; }
+.mao__carta { width: min(170px, 28vw); aspect-ratio: 2 / 3; padding: var(--space-xs); cursor: pointer; border: 4px solid var(--color-accent); border-radius: 14px; background: var(--color-paper-2);
+  box-shadow: var(--shadow-stage); rotate: var(--giro); translate: 0 var(--queda); transition: translate var(--dur-short) var(--ease-out); }
+.mao__carta:hover, .mao__carta:focus-visible { translate: 0 calc(var(--queda) - 14px); }
+.mao__carta:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
+.mao__verso { display: grid; place-items: center; width: 100%; height: 100%; border: var(--rule-bar) solid var(--color-rule); border-radius: 8px; color: var(--color-accent);
+  font-family: var(--font-display); font-size: var(--text-3xl); background: repeating-linear-gradient(45deg, var(--color-paper) 0 12px, var(--color-paper-3) 12px 24px); }
+
+/* Quem já está pronto */
+.prontos { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 150px)); justify-content: center; gap: var(--space-sm); width: 100%; list-style: none; margin: 0; padding: 0; }
+.prontos li { display: grid; justify-items: center; gap: var(--space-xs); padding: var(--space-sm); border: 3px solid var(--color-rule); background: var(--color-paper-2); overflow-wrap: anywhere; }
+.prontos li[data-pronto] { border-color: var(--color-accent-2); }
+.prontos small { font-family: var(--font-outlier); color: var(--color-muted); }
+.prontos li[data-pronto] small { color: var(--color-accent-2); }
+
+/* Rodadas: a ordem de um lado, a mesa no meio */
+.rodadas { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: var(--space-lg); align-items: start; }
+@media (max-width: 60rem) { .rodadas { grid-template-columns: minmax(0, 1fr); } .rodadas__lado { order: 2; } }
+.rodadas__lado { display: grid; gap: var(--space-md); justify-items: center; }
+.ordem { display: grid; gap: var(--space-2xs); width: 100%; list-style: none; margin: 0; padding: 0; }
+.ordem li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); padding: var(--space-xs); border: var(--rule-bar) solid transparent; background: var(--color-paper-2); }
+.ordem li[data-estado="agora"] { border-color: var(--color-accent-2); font-weight: 900; }
+.ordem li[data-estado="jogou"] { color: var(--color-muted); }
+.ordem small { font-family: var(--font-outlier); }
+.mudancas { display: grid; gap: var(--space-2xs); list-style: none; margin: 0; padding: 0; text-align: left; font-size: var(--text-sm); }
+.mudancas li { padding: var(--space-xs) var(--space-sm); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule); }
+
+/* A jogada na mesa: o palco e, quando o efeito termina, a carta ao lado */
+.jogada { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-lg); }
+.jogada__cartas { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-md); }
+.jogada__carta { display: grid; justify-items: center; gap: var(--space-xs); margin: 0; }
+.jogada__carta figcaption { color: var(--color-ink-2); font-size: var(--text-sm); }
+.depois-do-efeito { opacity: 0; visibility: hidden; translate: 0 12px; transition: opacity 0.5s var(--ease-out), translate 0.5s var(--ease-out), visibility 0.5s; }
+.depois-do-efeito[data-visivel] { opacity: 1; visibility: visible; translate: 0; }
+.cartas__centro--jogada { gap: var(--space-sm); }
+/* O botão fica à vista mesmo em tela baixa. */
+.passar { position: sticky; bottom: 0; z-index: 7; display: grid; justify-items: center; gap: var(--space-2xs); padding: var(--space-xs) var(--space-md); background: var(--color-paper); }
+
+/* Escolhas de quem está na vez */
+.escolhas { display: grid; gap: var(--space-md); justify-items: center; width: 100%; }
+.escolhas h3 { font-size: var(--text-md); }
+.opcoes-carta { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-sm); }
+.opcao-carta { display: grid; justify-items: center; align-content: start; gap: 2px; width: 132px; min-height: 44px; padding: var(--space-xs); cursor: pointer; text-align: center;
+  border: 3px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); line-height: 1.2; }
+.opcao-carta:hover { background: var(--color-paper-3); }
+.opcao-carta:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.opcao-carta[aria-pressed="true"] { border-color: var(--color-accent-2); background: var(--color-paper-3); box-shadow: 4px 4px 0 var(--color-accent-2); }
+.opcao-carta strong { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.opcao-carta small { color: var(--color-muted); font-size: var(--text-xs); }
+.cartas__botoes { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-md); }
+
+/* Times no fim da etapa */
+.cartas .teams-grid { width: 100%; text-align: left; }
+
+/* ---------- Palco ---------- */
+.palco-caixa { width: 362px; height: 358px; }
+.palco { position: relative; width: 226px; height: 224px; overflow: hidden; scale: 1.6; transform-origin: top left; background: var(--color-paper); border: 1px solid var(--color-rule); box-sizing: border-box; text-align: center; }
+@media (max-width: 30rem) { .palco-caixa { width: 282px; height: 280px; } .palco { scale: 1.25; } }
+.peca { position: absolute; top: 56px; width: 68px; height: 100px; }
+.n1 .m1 { left: 78px; }
+.n2 .m1 { left: 20px; } .n2 .m2 { left: 136px; }
+.n3 .m1 { left: 4px; } .n3 .m2 { left: 78px; } .n3 .m3 { left: 152px; }
+.face { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 2px;
+  border: 3px solid var(--color-muted); border-radius: 8px; background: var(--color-paper-2); color: var(--color-ink); line-height: 1.1; overflow: hidden; }
+.face b { font-family: var(--font-display); font-weight: var(--display-weight); font-size: 24px; }
+.face span:not(.portrait):not(.portrait__mono) { font-size: 9px; font-weight: 900; max-height: 20px; overflow: hidden; overflow-wrap: anywhere; }
+.face small { font-family: var(--font-outlier); font-size: 7px; color: var(--color-ink-2); }
+.face[data-nivel="tirica"] { border: 2px dashed var(--color-muted); background: var(--color-paper); color: var(--color-muted); rotate: -3deg; }
+.face[data-nivel="raro"] { border-color: var(--color-accent); box-shadow: 0 0 12px var(--color-accent); }
+.face[data-nivel="lendario"] { border-color: var(--color-accent-2); box-shadow: 0 0 14px var(--color-accent-2); }
+.face--depois { opacity: 0; animation: ct-mostra 1ms linear var(--vira) forwards; }
+.face--some { animation: ct-esconde 1ms linear var(--vira) forwards; }
+.objeto { position: absolute; left: 73px; top: 66px; width: 80px; height: 80px; opacity: 0; z-index: 4; color: var(--tipo); pointer-events: none; }
+.palavra { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; opacity: 0; z-index: 6; color: var(--tipo); animation: ct-carimbo 0.35s var(--ease-out) var(--carimbo) forwards; }
+.palavra span { padding: 4px 10px; border: 3px solid currentColor; background: var(--color-paper); font-family: var(--font-display); font-size: 15px; rotate: -6deg; white-space: nowrap; }
+.particula { position: absolute; left: 109px; top: 104px; width: 8px; height: 8px; opacity: 0; z-index: 5; }
+.particula.faisca { background: var(--color-accent-2); animation: ct-estoura 1s ease-out var(--vira) forwards; }
+.particula.moeda { width: 11px; height: 11px; border-radius: 50%; background: oklch(86% 0.17 92); animation: ct-estoura 1.2s ease-out calc(0.4s + var(--d)) forwards; }
+.particula.mosca { width: 9px; height: 7px; border-radius: 50%; background: var(--color-ink); box-shadow: -5px -3px 0 -2px var(--color-muted), 5px -3px 0 -2px var(--color-muted); animation: ct-enxame 1.7s ease-in-out var(--d) forwards; }
+.particula.bolha { width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--color-crt-g); animation: ct-bolha 1.3s ease-out var(--d) forwards; }
+.bola { position: absolute; left: 48px; top: 92px; width: 26px; height: 26px; border-radius: 50%; background: var(--color-error); box-shadow: 0 0 14px var(--color-error), -12px 0 0 -6px var(--color-error); opacity: 0; z-index: 5; }
+.rolo { position: absolute; left: 81px; top: 61px; width: 62px; height: 90px; overflow: hidden; z-index: 3; background: var(--color-paper-3); animation: ct-some-no-fim 1.35s linear forwards; }
+.rolo div { display: flex; flex-direction: column; animation: ct-rolo 1.35s cubic-bezier(0.1, 0.6, 0.2, 1) forwards; }
+.rolo span { height: 30px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 900; }
+
+@keyframes ct-esconde { to { opacity: 0; } }
+@keyframes ct-mostra { to { opacity: 1; } }
+@keyframes ct-carimbo { from { opacity: 0; transform: scale(2.4); } to { opacity: 1; transform: scale(1); } }
+@keyframes ct-treme { 0%, 100% { translate: 0; } 20% { translate: -7px; } 40% { translate: 7px; } 60% { translate: -5px; } 80% { translate: 5px; } }
+@keyframes ct-pop { 0% { opacity: 0; transform: scale(0.2); } 20% { opacity: 1; transform: scale(1.15); } 80% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes ct-estoura { 0% { opacity: 0; transform: translate(0, 0) scale(0.4); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.2); } }
+@keyframes ct-bolha { 0% { opacity: 0; transform: translateY(40px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(var(--dx) * 0.4), -90px); } }
+@keyframes ct-enxame { 0% { opacity: 0; transform: translate(var(--dx), var(--dy)); } 20% { opacity: 1; } 55% { transform: translate(calc(var(--dx) * 0.15), calc(var(--dy) * 0.15)); } 70% { transform: translate(calc(var(--dy) * -0.2), calc(var(--dx) * 0.2)); } 85% { opacity: 1; transform: translate(calc(var(--dx) * 0.1), calc(var(--dy) * -0.15)); } 100% { opacity: 0; transform: translate(var(--dy), var(--dx)); } }
+@keyframes ct-some-no-fim { 0%, 99% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ct-rolo { to { transform: translateY(-360px); } }
+
+/* Promoção */
+.p-sobe .m1 { animation: ct-sobe 1.4s ease-in-out forwards; }
+@keyframes ct-sobe { 0% { transform: none; } 35% { transform: translateY(22px) scale(0.94); } 70% { transform: translateY(-26px) scale(1.18); } 100% { transform: none; } }
+/* Olheiro */
+.p-lupa .objeto { animation: ct-lupa 1.6s ease-in-out forwards; }
+@keyframes ct-lupa { 0% { opacity: 0; transform: translate(-100px, 0); } 10% { opacity: 1; transform: translate(-74px, 0); } 35% { transform: translate(-74px, 0); } 55% { transform: translate(0, 0); } 85% { opacity: 1; transform: translate(74px, 0); } 100% { opacity: 0; transform: translate(100px, 0); } }
+/* Segunda chance */
+.p-pesca .m1 { animation: ct-pesca 1.4s ease-out both; }
+.p-pesca .objeto { animation: ct-linha 1.4s ease-out forwards; }
+@keyframes ct-pesca { 0%, 25% { transform: translateY(180px) rotate(20deg); } 80% { transform: translateY(-14px) rotate(-6deg); } 100% { transform: none; } }
+@keyframes ct-linha { 0% { opacity: 1; transform: translateY(-120px); } 25% { opacity: 1; transform: translateY(50px); } 80% { opacity: 1; transform: translateY(-64px); } 100% { opacity: 0; transform: translateY(-120px); } }
+/* Troca forçada */
+.p-cruza .m1 { animation: ct-cruza-a 1.2s ease-in-out 0.15s forwards; }
+.p-cruza .m2 { animation: ct-cruza-b 1.2s ease-in-out 0.15s forwards; }
+@keyframes ct-cruza-a { 50% { transform: translate(58px, -46px) rotate(180deg); } 100% { transform: translate(116px, 0) rotate(360deg); } }
+@keyframes ct-cruza-b { 50% { transform: translate(-58px, 46px) rotate(-180deg); } 100% { transform: translate(-116px, 0) rotate(-360deg); } }
+/* Praga */
+.p-enxame .m1 { animation: ct-treme 0.35s linear 0.5s 3; }
+/* Rebaixamento */
+.p-desce .m1 { animation: ct-desce 1.4s linear forwards; }
+.p-desce .objeto { animation: ct-pop 1s linear forwards; }
+@keyframes ct-desce { 0% { transform: translateY(-40px); } 15%, 25% { transform: translateY(-20px); } 40%, 50% { transform: translateY(0); } 65%, 75% { transform: translateY(22px); } 100% { transform: translateY(6px); } }
+/* Marmita */
+.p-furta .objeto { animation: ct-mao 1.4s ease-in-out forwards; }
+.p-furta .m1 { animation: ct-furtada 1.4s ease-in-out forwards; }
+@keyframes ct-mao { 0% { opacity: 1; transform: translate(150px, 10px) rotate(-70deg); } 40% { opacity: 1; transform: translate(26px, 10px) rotate(-70deg); } 55% { opacity: 1; transform: translate(150px, 10px) rotate(-70deg); } 100% { opacity: 0; transform: translate(150px, 10px); } }
+@keyframes ct-furtada { 0%, 40% { transform: none; } 49% { transform: translateX(150px) rotate(25deg); } 50% { transform: translateY(-140px); } 75% { transform: translateY(10px); } 100% { transform: none; } }
+/* Mandou pro RH */
+.p-selo .objeto { animation: ct-pop 0.6s ease-out forwards; }
+.p-selo .m1 { animation: ct-demitido 1.7s linear forwards; }
+@keyframes ct-demitido { 0%, 34% { transform: none; } 38% { transform: scale(0.88); } 45%, 60% { transform: none; } 76% { transform: translateY(160px) rotate(35deg); } 77% { transform: translateX(-160px); } 100% { transform: none; } }
+/* Habeas corpus */
+.p-liminar .bola { animation: ct-bloqueia 0.9s linear 0.1s forwards; }
+.p-liminar .objeto { animation: ct-martelo 1.2s ease-in forwards; }
+@keyframes ct-bloqueia { 0% { opacity: 1; transform: translateX(0); } 55% { opacity: 1; transform: translateX(62px) scale(1); } 100% { opacity: 0; transform: translateX(52px) scale(3); } }
+@keyframes ct-martelo { 0% { opacity: 0; transform: translate(46px, -52px) rotate(40deg); } 20%, 24% { opacity: 1; transform: translate(46px, -52px) rotate(40deg); } 30% { transform: translate(46px, -40px) rotate(-20deg); } 45% { transform: translate(46px, -52px) rotate(40deg); } 56% { transform: translate(46px, -40px) rotate(-20deg); } 85% { opacity: 1; } 100% { opacity: 0; transform: translate(46px, -52px); } }
+/* Uno reverso */
+.p-reflete .bola { animation: ct-volta 1.15s linear 0.05s forwards; }
+.p-reflete .m1 { animation: ct-treme 0.4s linear 1.15s; }
+.p-reflete .objeto { animation: ct-gira 1.3s ease-in-out forwards; }
+@keyframes ct-volta { 0% { opacity: 1; transform: translateX(0); } 48% { opacity: 1; transform: translateX(82px); } 96% { opacity: 1; transform: translateX(0) scale(1.2); } 100% { opacity: 0; transform: translateX(0) scale(3); } }
+@keyframes ct-gira { 0% { opacity: 0; transform: translateX(46px) scale(0.3); } 30% { opacity: 1; transform: translateX(46px) rotate(0) scale(1); } 60% { transform: translateX(46px) rotate(360deg) scale(1.1); } 100% { opacity: 0; transform: translateX(46px) rotate(360deg); } }
+/* Rodízio */
+.p-ciclo .m1, .p-ciclo .m2 { animation: ct-arco-a 1.3s ease-in-out 0.1s forwards; }
+.p-ciclo .m3 { animation: ct-arco-b 1.3s ease-in-out 0.1s forwards; }
+.p-ciclo .objeto { animation: ct-roda 1.4s linear forwards; }
+@keyframes ct-arco-a { 50% { transform: translate(37px, -46px) rotate(14deg); } 100% { transform: translateX(74px); } }
+@keyframes ct-arco-b { 50% { transform: translate(-74px, 56px) rotate(-18deg); } 100% { transform: translateX(-148px); } }
+@keyframes ct-roda { 0% { opacity: 0; } 20%, 80% { opacity: 0.5; } 100% { opacity: 0; transform: rotate(360deg); } }
+/* Comunismo */
+.p-junta .m1 { animation: ct-junta-a 1.5s ease-in-out forwards; }
+.p-junta .m2 { animation: ct-junta-b 1.5s ease-in-out forwards; }
+.p-junta .m3 { animation: ct-junta-c 1.5s ease-in-out forwards; }
+.p-junta .objeto { animation: ct-pop 1.1s ease-out 0.2s forwards; }
+@keyframes ct-junta-a { 40%, 60% { transform: translateX(74px) rotate(-12deg); } 100% { transform: translateX(148px); } }
+@keyframes ct-junta-b { 40%, 60% { transform: none; } 100% { transform: translateX(-74px); } }
+@keyframes ct-junta-c { 40%, 60% { transform: translateX(-74px) rotate(12deg); } 100% { transform: translateX(-74px); } }
+/* Peter */
+.p-nada .objeto { width: 34px; height: 34px; top: 162px; animation: ct-grilo 1.7s linear forwards; }
+@keyframes ct-grilo { 0% { opacity: 1; transform: translate(-110px, 0); } 20% { transform: translate(-60px, -16px); } 30% { transform: translate(-40px, 0); } 60% { transform: translate(-40px, 0); } 75% { transform: translate(30px, -18px); } 90% { opacity: 1; transform: translate(70px, 0); } 100% { opacity: 0; transform: translate(110px, 0); } }
+
+/* Movimento reduzido: a regra geral encurta as animações; aqui some também a espera delas. */
+@media (prefers-reduced-motion: reduce) { .palco, .palco * { animation-delay: 0ms !important; } }

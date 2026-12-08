@@ -13,6 +13,7 @@ const FASE_NOME: Record<Fase, string> = {
   espera: 'na sala de espera',
   formacao: 'na escolha de formação',
   leilao: 'no leilão',
+  cartas: 'nas cartas de poder',
   campeonato: 'no campeonato',
   fim: 'encerrada',
 };

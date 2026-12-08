@@ -254,6 +254,28 @@ describe('campeonato ao vivo', () => {
   });
 });
 
+describe('cartas de poder', () => {
+  it('vêm depois do leilão, escondem as cartas dos outros e os times jogados vão para o campeonato', () => {
+    const { room, host } = newRoom({ bots: 2 });
+    const bia = join(room, 'Bia');
+    room.command(host.playerId, { t: 'iniciar' }, T0);
+    room.command(host.playerId, { t: 'avancar' }, T0);
+    let now = runUntil(room, T0, () => room.s.fase === 'cartas');
+    expect(room.command(host.playerId, { t: 'escolherCarta', indice: 1 }, now)).toEqual({ ok: true });
+    const minha = room.viewFor(host.playerId, now).cartas!.eu!.carta;
+    expect(minha).toBeTruthy();
+    expect(room.viewFor(bia.cred.playerId, now).cartas!.eu!.carta).toBeNull();
+    expect(JSON.stringify(room.viewFor(null, now).cartas)).not.toContain('maos');
+    expect(room.command(bia.cred.playerId, { t: 'avancar' }, now)).toMatchObject({ ok: false });
+    expect(room.command(host.playerId, { t: 'avancar' }, now)).toEqual({ ok: true });
+    expect(room.s.cartas!.etapa).toBe('rodadas');
+    now = runUntil(room, now, () => room.s.fase === 'campeonato');
+    expect(room.viewFor(host.playerId, now).cartas).toBeNull();
+    expect(room.s.auction!.players).toEqual(room.s.cartas!.players);
+    expect(room.s.cartas!.etapa).toBe('fim');
+  });
+});
+
 describe('leilão no servidor', () => {
   it('troca no Chorinho: quem assiste não troca e sem troca pendente não há o que escolher', () => {
     const { room, host } = newRoom({ bots: 2 });

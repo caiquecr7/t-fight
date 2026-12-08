@@ -2,12 +2,13 @@
 // lances, lutas); o navegador só manda comandos e mostra a última `RoomView` que recebeu.
 
 import type { AuctionState, Modo } from '../engine/auction';
+import type { CartasView, Opcao } from '../engine/cartas';
 import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
 import type { Fixture } from '../engine/championship';
 import type { TeamSize } from '../engine/formations';
 import type { Champ } from '../game';
 
-export type Fase = 'espera' | 'formacao' | 'leilao' | 'campeonato' | 'fim';
+export type Fase = 'espera' | 'formacao' | 'leilao' | 'cartas' | 'campeonato' | 'fim';
 
 /** Quem joga ocupa uma vaga no leilão e no campeonato; quem assiste só vê. */
 export type Papel = 'jogador' | 'espectador';
@@ -82,7 +83,13 @@ export type Command =
   /** Quem ganhou o lote com o time cheio (Chorinho ou modo livre) escolhe qual lutador sai (pela vaga). */
   | { t: 'trocar'; slot: number }
   /** Quem ganhou um lutador põe ele na vaga escolhida da formação atual (a reserva espera por isso). */
-  | { t: 'posicionar'; slot: number };
+  | { t: 'posicionar'; slot: number }
+  /** Cartas de poder: pega uma das 5 viradas, guarda na manga (pronto), joga ou segura na sua vez e, depois de jogar, passa a vez. */
+  | { t: 'escolherCarta'; indice: number }
+  | { t: 'guardarCarta' }
+  | { t: 'jogarCarta'; jogada: Opcao }
+  | { t: 'segurarCarta' }
+  | { t: 'passarVez' };
 
 export type CommandResult = { ok: true } | { ok: false; erro: string };
 
@@ -98,7 +105,7 @@ export interface MemberView {
   host: boolean;
   pronto: boolean;
   formacao: string | null;
-  /** Fora do ar há algum tempo durante o leilão: um bot dá os lances por ele até voltar. */
+  /** Fora do ar há algum tempo no leilão ou nas cartas: um bot joga por ele até voltar. */
   piloto: boolean;
 }
 
@@ -147,6 +154,8 @@ export interface RoomView {
   /** Fim da fase de formação/time ou início da próxima rodada do campeonato. */
   prazo: number | null;
   leilao: AuctionView | null;
+  /** Etapa das cartas de poder, sem as cartas dos outros. */
+  cartas: CartasView | null;
   campeonato: ChampView | null;
   aoVivo: LiveView | null;
 }

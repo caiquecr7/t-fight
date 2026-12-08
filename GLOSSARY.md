@@ -32,5 +32,9 @@ Meta de proporção entre os **Níveis** no **Pool**, tanto no total quanto dent
 Pedido de um **Personagem** novo, ainda fora do **Pool**, à espera de ser aprovado ou rejeitado.
 _Evitar_: Solicitação, pedido
 
+**Carta de poder**:
+Poder de uso único que um **Jogador** pega em segredo depois do leilão, para melhorar o próprio time, atacar outro, se defender ou bagunçar todos. Não é um **Personagem**.
+_Evitar_: Poder, item
+
 **Zebra**:
 Vitória do time mais fraco.

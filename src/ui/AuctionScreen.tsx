@@ -435,7 +435,7 @@ export function AuctionOver({ state, onContinue }: { state: AuctionState; onCont
       </ul>
       {onContinue && (
         <button type="button" className="btn" onClick={onContinue}>
-          Ir para o campeonato
+          Ir para as cartas
         </button>
       )}
     </div>

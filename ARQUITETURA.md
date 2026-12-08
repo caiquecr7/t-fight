@@ -130,7 +130,7 @@ flowchart TB
 
     subgraph CORE["Domínio (puro)"]
         direction LR
-        ENG["src/engine<br/>auction, battle, championship,<br/>formations, classes, bots, rng"]
+        ENG["src/engine<br/>auction, cartas, battle, championship,<br/>formations, classes, bots, rng"]
     end
 
     PROTO{{"src/shared/protocol.ts<br/>tipos e constantes do contrato"}}
@@ -168,8 +168,8 @@ stateDiagram-v2
     [*] --> espera: criar sala
     espera --> formacao: host inicia (mín. 4 participantes, pessoas + bots)
     formacao --> leilao: prazo de 60 s, todos prontos ou host avança
-    leilao --> time: lotes acabam ou todos os times completos
-    time --> campeonato: prazo de 90 s, todos prontos ou host avança
+    leilao --> cartas: lotes acabam e o Chorinho termina
+    cartas --> campeonato: todos tiveram a sua vez
     campeonato --> campeonato: rodada da liga, depois semifinais (6+) e final melhor de 3
     campeonato --> fim: campeão definido
     fim --> [*]: sala expira sem ninguém conectado (2 h)
@@ -187,7 +187,7 @@ stateDiagram-v2
 | `espera` | Sala aberta, host configura (tamanho do time, bots, tempo do lote). Quem chega depois da partida começar vira espectador. | Host (`iniciar`) |
 | `formacao` | Cada jogador escolhe uma formação no mapa. Bots escolhem sozinhos. | Prazo / todos prontos / host (`avancar`) |
 | `leilao` | Lotes abrem um a um; lances, passar, posicionar, trocar (Chorinho). | Relógio do leilão (tick de 200 ms) |
-| `time` | Ajuste de formação e **postura** (agressiva, equilibrada, defensiva). | Prazo / todos prontos / host |
+| `cartas` | Cada um pega em segredo uma carta de poder e, na sua vez, joga ou segura. | Prazo da escolha e de cada vez, botão de quem jogou (`passarVez`) / host adianta a escolha |
 | `campeonato` | Liga todos contra todos, lutas ao vivo, depois final. | Relógio das lutas |
 | `fim` | Campeão e tabela finais. | Expiração da sala |
 
@@ -332,6 +332,7 @@ flowchart LR
         BT["battle.ts<br/>batalha por turnos, até 20 rodadas"]
         CP["championship.ts<br/>liga + semis (6+) + final melhor de 3"]
         BO["bots.ts<br/>avaliação e lances dos bots"]
+        CA["cartas.ts<br/>cartas de poder: escolha secreta,<br/>vezes e efeitos nos times"]
         BL["balance.ts<br/>formação x postura<br/>(página /balance)"]
     end
 
@@ -345,6 +346,8 @@ flowchart LR
     RNG --> BT
     BT --> CP
     AU --> BO
+    AU --> CA
+    CA --> CP
     BT --> BL
     FM --> BL
 ```
@@ -424,7 +427,7 @@ flowchart TD
         direction LR
         FS["FormationScreen"]
         AB["AuctionBoard"]
-        TS["TeamSetup"]
+        CT["CartasBoard"]
         CB2["ChampionshipBoard"]
         BV["BattleView"]
     end

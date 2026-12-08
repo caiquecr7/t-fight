@@ -181,6 +181,22 @@ export function play(name: SoundName, delaySec = 0) {
   }
 }
 
+/** Um som montado nota a nota: ['t', início, freq, duração, onda, volume, freqFinal] ou ['n', início, duração, volume, freq, filtro]. */
+export type Nota = ['t', number, number, number, Wave, number, number] | ['n', number, number, number, number, BiquadFilterType];
+
+export function playNotas(notas: Nota[], ritmo = 1) {
+  if (muted) return;
+  try {
+    const t = audio().c.currentTime + 0.01;
+    for (const n of notas) {
+      if (n[0] === 't') tone(t + n[1] * ritmo, n[2], n[3] * ritmo, { wave: n[4], vol: n[5], slide: n[6] || undefined });
+      else noise(t + n[1] * ritmo, n[2] * ritmo, { vol: n[3], freq: n[4], type: n[5] });
+    }
+  } catch {
+    // Navegador sem áudio: o jogo segue mudo.
+  }
+}
+
 export function setMuted(m: boolean) {
   muted = m;
   localStorage.setItem(KEY, m ? 'off' : 'on');
