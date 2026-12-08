@@ -2,15 +2,25 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CLASSES, TIER_NAME, tierOf } from '../../engine/classes';
-import { withExtras } from '../../engine/characters';
+import { comAjustes, POOL, withExtras, type Character } from '../../engine/characters';
 import { aprovar, buscarPainel, editar, ehFalha, entrar, rejeitar, remover, sair, type Falha } from '../../online/admin';
 import { API_PERSONAGENS as API, sortearOvr, type Painel, type SugestaoItem } from '../../shared/sugestoes';
-import { imageFor } from '../images';
+import { imageFor, usarFotosTrocadas } from '../images';
 import { Cabecalho } from './comum';
+import { Existentes } from './Existentes';
 import { Ficha } from './Ficha';
 import { PiramideAtual } from './Piramide';
 
 type Tela = { t: 'carregando' } | { t: 'login' } | { t: 'erro'; erro: string } | { t: 'painel'; painel: Painel };
+
+type Aba = 'sugestoes' | 'existentes';
+
+const ABAS: { id: Aba; nome: string }[] = [
+  { id: 'sugestoes', nome: 'Sugestões e aprovados' },
+  { id: 'existentes', nome: 'Editar personagens' },
+];
+
+const NO_CODIGO = new Set(POOL.map((c) => c.id));
 
 const erroDe = (r: unknown) => (ehFalha(r) ? r.erro : null);
 
@@ -18,11 +28,14 @@ export function AdminPage() {
   const [tela, setTela] = useState<Tela>({ t: 'carregando' });
   const [aberto, setAberto] = useState<string | null>(null);
   const [recado, setRecado] = useState('');
+  const [aba, setAba] = useState<Aba>('sugestoes');
 
   const carregar = useCallback(async () => {
     const r = await buscarPainel();
-    if (!ehFalha(r)) setTela({ t: 'painel', painel: r });
-    else setTela(r.status === 401 ? { t: 'login' } : { t: 'erro', erro: r.erro });
+    if (!ehFalha(r)) {
+      usarFotosTrocadas(r.fotos);
+      setTela({ t: 'painel', painel: r });
+    } else setTela(r.status === 401 ? { t: 'login' } : { t: 'erro', erro: r.erro });
   }, []);
 
   useEffect(() => void carregar(), [carregar]);
@@ -56,12 +69,46 @@ export function AdminPage() {
     );
   }
 
-  const { sugestoes, aprovados } = tela.painel;
-  const pool = withExtras(aprovados);
+  const { sugestoes, aprovados, ajustes } = tela.painel;
+  const pool = withExtras(aprovados, comAjustes(ajustes));
+  const alterados = new Set(ajustes.map((c) => c.id));
+  const recentes = [...aprovados].reverse();
 
   function abrir(chave: string) {
     setRecado('');
     setAberto(aberto === chave ? null : chave);
+  }
+
+  /** Uma linha de quem já está no pool, com a ficha de edição quando aberta. */
+  function personagem(c: Character) {
+    const original = NO_CODIGO.has(c.id);
+    const alterado = alterados.has(c.id);
+    return (
+      <li key={c.id}>
+        <Linha
+          foto={imageFor(c.id)}
+          nome={c.nome}
+          detalhe={`${CLASSES[c.classe].nome} · ${TIER_NAME[tierOf(c.ovr)]} · OVR ${c.ovr}${alterado ? ' · alterado' : ''}`}
+          botao="Editar"
+          aberta={aberto === c.id}
+          onClick={() => abrir(c.id)}
+        />
+        {aberto === c.id && (
+          <Ficha
+            inicial={c}
+            nomeAtual={c.nome}
+            fotoAtual={imageFor(c.id)}
+            pool={pool.filter((x) => x.id !== c.id)}
+            salvar="Salvar"
+            apagar={!original ? 'Remover do jogo' : alterado ? 'Voltar ao original' : undefined}
+            confirmarApagar={original ? 'Desfazer as mudanças' : 'Remover de vez'}
+            onSalvar={async (f) => depois(await editar(c.id, f), `${f.nome} atualizado.`)}
+            onApagar={async () => depois(await remover(c.id), original ? `${c.nome} voltou ao original.` : `${c.nome} saiu do pool.`)}
+            onFechar={() => setAberto(null)}
+          />
+        )}
+      </li>
+    );
   }
 
   return (
@@ -89,70 +136,68 @@ export function AdminPage() {
           <PiramideAtual pool={pool} />
         </section>
 
+        <fieldset className="segmented painel__abas" aria-label="O que mostrar">
+          {ABAS.map((a) => (
+            <label key={a.id} className="segmented__option">
+              <input
+                type="radio"
+                name="painel-aba"
+                checked={aba === a.id}
+                onChange={() => {
+                  setAba(a.id);
+                  setAberto(null);
+                  setRecado('');
+                }}
+              />
+              <span>{a.nome}</span>
+            </label>
+          ))}
+        </fieldset>
+
         <p className="painel__recado" role="status">
           {recado}
         </p>
 
-        <section aria-labelledby="painel-sugestoes">
-          <h2 id="painel-sugestoes">
-            Sugestões <span className="muted num">{sugestoes.length}</span>
-          </h2>
-          {!sugestoes.length && <p className="muted">Nenhuma sugestão esperando.</p>}
-          <ul className="painel__lista">
-            {sugestoes.map((s) => (
-              <li key={s.id}>
-                <Linha foto={API.sugestaoFoto(s.id)} nome={s.nome} detalhe={detalheDe(s)} botao="Analisar" aberta={aberto === s.id} onClick={() => abrir(s.id)} />
-                {aberto === s.id && (
-                  <Ficha
-                    inicial={{ nome: s.nome, classe: s.classe, ovr: sortearOvr(s.nivel) }}
-                    fotoAtual={API.sugestaoFoto(s.id)}
-                    pool={pool}
-                    salvar="Aprovar"
-                    apagar="Rejeitar"
-                    confirmarApagar="Apagar de vez"
-                    onSalvar={async (f) => depois(await aprovar(s.id, f), `${f.nome} entrou no pool.`)}
-                    onApagar={async () => depois(await rejeitar(s.id), `Sugestão de ${s.nome} apagada.`)}
-                    onFechar={() => setAberto(null)}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
+        {aba === 'existentes' ? (
+          <Existentes pool={pool} item={personagem} />
+        ) : (
+          <>
+            <section aria-labelledby="painel-sugestoes">
+              <h2 id="painel-sugestoes">
+                Sugestões <span className="muted num">{sugestoes.length}</span>
+              </h2>
+              {!sugestoes.length && <p className="muted">Nenhuma sugestão esperando.</p>}
+              <ul className="painel__lista">
+                {sugestoes.map((s) => (
+                  <li key={s.id}>
+                    <Linha foto={API.sugestaoFoto(s.id)} nome={s.nome} detalhe={detalheDe(s)} botao="Analisar" aberta={aberto === s.id} onClick={() => abrir(s.id)} />
+                    {aberto === s.id && (
+                      <Ficha
+                        inicial={{ nome: s.nome, classe: s.classe, ovr: sortearOvr(s.nivel) }}
+                        fotoAtual={API.sugestaoFoto(s.id)}
+                        pool={pool}
+                        salvar="Aprovar"
+                        apagar="Rejeitar"
+                        confirmarApagar="Apagar de vez"
+                        onSalvar={async (f) => depois(await aprovar(s.id, f), `${f.nome} entrou no pool.`)}
+                        onApagar={async () => depois(await rejeitar(s.id), `Sugestão de ${s.nome} apagada.`)}
+                        onFechar={() => setAberto(null)}
+                      />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
 
-        <section aria-labelledby="painel-aprovados">
-          <h2 id="painel-aprovados">
-            Aprovados <span className="muted num">{aprovados.length}</span>
-          </h2>
-          {!aprovados.length && <p className="muted">Quem for aprovado aparece aqui. Os personagens originais do jogo só mudam pelo código.</p>}
-          <ul className="painel__lista">
-            {aprovados.map((c) => (
-              <li key={c.id}>
-                <Linha
-                  foto={imageFor(c.id)}
-                  nome={c.nome}
-                  detalhe={`${CLASSES[c.classe].nome} · ${TIER_NAME[tierOf(c.ovr)]} · OVR ${c.ovr}`}
-                  botao="Editar"
-                  aberta={aberto === `p:${c.id}`}
-                  onClick={() => abrir(`p:${c.id}`)}
-                />
-                {aberto === `p:${c.id}` && (
-                  <Ficha
-                    inicial={c}
-                    fotoAtual={imageFor(c.id)}
-                    pool={pool.filter((x) => x.id !== c.id)}
-                    salvar="Salvar"
-                    apagar="Remover do jogo"
-                    confirmarApagar="Remover de vez"
-                    onSalvar={async (f) => depois(await editar(c.id, f), `${f.nome} atualizado.`)}
-                    onApagar={async () => depois(await remover(c.id), `${c.nome} saiu do pool.`)}
-                    onFechar={() => setAberto(null)}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
+            <section aria-labelledby="painel-aprovados">
+              <h2 id="painel-aprovados">
+                Aprovados <span className="muted num">{aprovados.length}</span>
+              </h2>
+              {!aprovados.length && <p className="muted">Quem for aprovado aparece aqui.</p>}
+              <ul className="painel__lista">{recentes.map(personagem)}</ul>
+            </section>
+          </>
+        )}
       </main>
     </>
   );

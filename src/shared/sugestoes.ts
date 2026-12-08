@@ -53,8 +53,16 @@ export interface FichaBody {
   foto?: string;
 }
 
-export interface Painel {
+/** O que o painel mudou nos personagens do código. */
+export interface Mudancas {
+  ajustes: Character[];
+  /** Fotos trocadas: id → versão (muda a cada troca, para o cache do navegador). */
+  fotos: Record<string, number>;
+}
+
+export interface Painel extends Mudancas {
   sugestoes: SugestaoItem[];
+  /** Na ordem em que foram aprovados. */
   aprovados: Character[];
 }
 

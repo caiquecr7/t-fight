@@ -95,7 +95,7 @@ export function apiPersonagens(banco: Personagens | null, admin: Admin | null) {
       return json(res, { erro: 'Pedido inválido.' }, 415);
     }
 
-    if (pathname === API.personagens && metodo === 'GET') return json(res, { personagens: banco.aprovados() });
+    if (pathname === API.personagens && metodo === 'GET') return json(res, { personagens: banco.aprovados(), ...banco.mudancas() });
 
     const foto = /^\/api\/fotos\/([^/]+)$/.exec(pathname);
     if (foto && metodo === 'GET') return enviarFoto(req, res, banco.foto(decodeURIComponent(foto[1])), true);
@@ -128,7 +128,7 @@ export function apiPersonagens(banco: Personagens | null, admin: Admin | null) {
 
     if (!logado(req)) return json(res, { erro: 'Entre de novo.' }, 401);
 
-    if (pathname === API.painel && metodo === 'GET') return json(res, { sugestoes: banco.sugestoes(), aprovados: banco.aprovados() } satisfies Painel);
+    if (pathname === API.painel && metodo === 'GET') return json(res, { sugestoes: banco.sugestoes(), aprovados: banco.aprovados(), ...banco.mudancas() } satisfies Painel);
 
     if (pathname === API.csv && metodo === 'GET') {
       const csv = banco.csv();

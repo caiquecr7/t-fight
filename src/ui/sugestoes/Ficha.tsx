@@ -11,18 +11,21 @@ import { PiramideImpacto } from './Piramide';
 interface Props {
   inicial: { nome: string; classe: ClassId; ovr: number };
   fotoAtual: string;
+  /** Nome que ele já tem no pool: mantê-lo não conta como repetido. */
+  nomeAtual?: string;
   /** O pool sem este personagem. */
   pool: readonly Character[];
   salvar: string;
-  apagar: string;
-  confirmarApagar: string;
+  /** Sem ele, não há o que apagar. */
+  apagar?: string;
+  confirmarApagar?: string;
   /** Devolvem a mensagem de erro, ou null se deu certo. */
   onSalvar: (ficha: FichaBody) => Promise<string | null>;
   onApagar: () => Promise<string | null>;
   onFechar: () => void;
 }
 
-export function Ficha({ inicial, fotoAtual, pool, salvar, apagar, confirmarApagar, onSalvar, onApagar, onFechar }: Props) {
+export function Ficha({ inicial, fotoAtual, nomeAtual, pool, salvar, apagar, confirmarApagar, onSalvar, onApagar, onFechar }: Props) {
   const [nome, setNome] = useState(inicial.nome);
   const [classe, setClasse] = useState<ClassId>(inicial.classe);
   const [ovr, setOvr] = useState(inicial.ovr);
@@ -33,7 +36,7 @@ export function Ficha({ inicial, fotoAtual, pool, salvar, apagar, confirmarApaga
 
   const nivel = tierOf(ovr);
   const limpo = limparNome(nome);
-  const repetido = pool.find((c) => slug(c.nome) === slug(limpo));
+  const repetido = limpo === nomeAtual ? undefined : pool.find((c) => slug(c.nome) === slug(limpo));
   const aviso = !limpo ? 'Escreva o nome.' : repetido ? `Já existe um personagem chamado ${repetido.nome}. Mude o nome.` : '';
   const novo: Character = { id: 'previa', nome: limpo || '?', classe, ovr };
 
@@ -80,7 +83,7 @@ export function Ficha({ inicial, fotoAtual, pool, salvar, apagar, confirmarApaga
           <button type="submit" className="btn" disabled={ocupado || !!aviso}>
             {salvar}
           </button>
-          {confirmando ? (
+          {!apagar ? null : confirmando ? (
             <>
               <button type="button" className="btn btn--pass" disabled={ocupado} onClick={() => void executar(onApagar)}>
                 {confirmarApagar}

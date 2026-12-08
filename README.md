@@ -30,7 +30,7 @@ Para ligar o painel no seu PC, copie o `.env.example` para `.env`, troque a senh
 Copy-Item .env.example .env
 ```
 
-Os aprovados ficam em `data/personagens.db` (SQLite, com as fotos). Eles não entram no código nem no git: o painel tem **Baixar backup** (o banco inteiro) e **Baixar CSV** (para colar na planilha). Só funciona no servidor Node; a versão Cloudflare (`npm run dev:cloudflare`) não tem sugestões.
+Na aba **Editar personagens** dá para mudar qualquer um do pool, até os do código (a mudança fica no banco e pode ser desfeita). Os aprovados ficam em `data/personagens.db` (SQLite, com as fotos). Eles não entram no código nem no git: o painel tem **Baixar backup** (o banco inteiro) e **Baixar CSV** (para colar na planilha). Só funciona no servidor Node; a versão Cloudflare (`npm run dev:cloudflare`) não tem sugestões.
 
 - Testes: `npm test`
 - Equilíbrio das batalhas: `npm run simulate`

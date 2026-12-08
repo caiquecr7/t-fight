@@ -75,9 +75,31 @@ describe('banco de personagens', () => {
     const banco = bancoNovo();
     const c = aprovado(banco, 'Novo Herói');
     expect(banco.editar(c.id, { nome: 'Herói Velho', classe: 'guerreiro', ovr: 74 })).toEqual({ id: c.id, nome: 'Herói Velho', classe: 'guerreiro', ovr: 74 });
-    expect(banco.editar('batman', { nome: 'Robin', classe: 'mago', ovr: 74 })).toMatchObject({ status: 404 });
+    expect(banco.editar('ninguem', { nome: 'Robin', classe: 'mago', ovr: 74 })).toMatchObject({ status: 404 });
     expect(banco.remover(c.id)).toBe(true);
     expect(banco.pool()).toHaveLength(POOL.length);
+  });
+
+  it('muda um personagem do código e depois volta ao original', () => {
+    const banco = bancoNovo();
+    const batman = () => banco.pool().find((c) => c.id === 'batman');
+    const original = batman();
+    banco.editar('batman', { nome: 'Robin', classe: 'mago', ovr: 91, foto: FOTO });
+    // Salvar de novo sem foto mantém a que já foi trocada.
+    banco.editar('batman', { nome: 'Robin', classe: 'tanque', ovr: 90 });
+    expect(batman()).toEqual({ id: 'batman', nome: 'Robin', classe: 'tanque', ovr: 90 });
+    expect(banco.pool()).toHaveLength(POOL.length);
+    expect(banco.aprovados()).toEqual([]);
+    expect(banco.mudancas().fotos).toHaveProperty('batman');
+    expect(banco.foto('batman')?.tipo).toBe('image/png');
+
+    expect(banco.remover('batman')).toBe(true);
+    expect(batman()).toEqual(original);
+    expect(banco.foto('batman')).toBeNull();
+  });
+
+  it('quem mantém o nome pode ser salvo mesmo havendo um quase igual no código', () => {
+    expect(bancoNovo().editar('juan-2', { nome: 'Juan ???', classe: 'assassino', ovr: 76 })).toMatchObject({ ovr: 76 });
   });
 
   it('o CSV traz o pool inteiro e não deixa um nome virar fórmula', () => {
@@ -188,7 +210,7 @@ describe('API dos personagens', () => {
 
     const ficha = { nome: 'Novo Herói', classe: 'mago', ovr: 83 };
     expect((await pedir(`/api/admin/sugestoes/${id}/aprovar`, { method: 'POST', body: ficha, cookie })).status).toBe(201);
-    expect(await (await pedir('/api/personagens')).json()).toEqual({ personagens: [{ id: 'novo-heroi', ...ficha }] });
+    expect(await (await pedir('/api/personagens')).json()).toEqual({ personagens: [{ id: 'novo-heroi', ...ficha }], ajustes: [], fotos: {} });
     expect((await pedir('/api/fotos/novo-heroi')).status).toBe(200);
     expect((await pedir('/api/fotos/ninguem')).status).toBe(404);
     expect((await pedir('/api/admin/backup', { cookie })).headers.get('content-disposition')).toContain('.db');

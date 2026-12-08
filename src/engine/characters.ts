@@ -189,6 +189,12 @@ export function buildPool(names: readonly string[] = NAMES): Character[] {
 
 export const POOL: Character[] = buildPool();
 
+/** Os personagens do código com o que o painel mudou neles. */
+export function comAjustes(ajustes: readonly Character[], base: readonly Character[] = POOL): Character[] {
+  const porId = new Map(ajustes.map((c) => [c.id, c]));
+  return base.map((c) => porId.get(c.id) ?? c);
+}
+
 /** O pool do jogo mais os personagens aprovados no servidor. Em caso de id repetido, vale o do código. */
 export function withExtras(extras: readonly Character[], base: readonly Character[] = POOL): Character[] {
   const ids = new Set(base.map((c) => c.id));

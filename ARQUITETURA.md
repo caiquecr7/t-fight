@@ -496,7 +496,7 @@ T-Fight/
 └─ dist/                           Build do Vite (ignorado pelo git)
 ```
 
-**Personagens sugeridos.** O pool de uma partida é o do código (`engine/characters.ts`) mais os aprovados no banco. O servidor Node injeta esse pool na `Room`; o navegador busca os aprovados em `/api/personagens` (`online/pool.ts`). O leilão em andamento guarda o próprio pool, então aprovar alguém não mexe nele. O porquê está em [docs/adr/0001](docs/adr/0001-sugestoes-em-sqlite-no-servidor-node.md).
+**Personagens sugeridos.** O pool de uma partida é o do código (`engine/characters.ts`), com o que o painel mudou nele, mais os aprovados no banco. O servidor Node injeta esse pool na `Room`; o navegador busca os aprovados em `/api/personagens` (`online/pool.ts`). O leilão em andamento guarda o próprio pool, então aprovar alguém não mexe nele. O porquê está em [docs/adr/0001](docs/adr/0001-sugestoes-em-sqlite-no-servidor-node.md).
 
 ---
 

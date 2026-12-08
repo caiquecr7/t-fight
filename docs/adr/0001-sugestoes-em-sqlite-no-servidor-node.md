@@ -11,5 +11,6 @@ Aprovar uma **Sugestão** precisa colocar o personagem no **Pool** sem commit ne
 
 ## Consequences
 
-- Sem volume persistente em `DATA_DIR`, um redeploy apaga os aprovados.
+- O que o painel muda num personagem do código fica no banco e vale mais que o código naquela instalação, até alguém usar **Voltar ao original**.
+- Sem volume persistente em `DATA_DIR`, um redeploy apaga os aprovados e essas mudanças.
 - O backup é por conta do jogo (botão no `/admin`), e cada instalação tem os seus próprios aprovados.

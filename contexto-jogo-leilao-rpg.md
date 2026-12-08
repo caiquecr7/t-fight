@@ -346,9 +346,9 @@ Tela `/sugerir` (link no início) e painel `/admin` (sem link, um usuário e sen
 - A pessoa manda nome (até 40), foto (obrigatória, reduzida no navegador; GIF fica parado), classe, nível e, se quiser, o próprio nome. Sem limite de envios nem de sugestões na fila
 - A tela mostra o que mais falta, em ordem: os níveis pela distância da meta da pirâmide; as classes por quem tem menos (a meta é todas iguais), com o nível que mais falta em cada uma. Conta só quem já está no pool, não a fila
 - O OVR é sorteado só na aprovação, dentro da faixa do nível final; dá para sortear de novo
-- No painel dá para mudar nome, classe, nível e foto, e ver antes → depois da pirâmide no pool e na classe. A pirâmide só orienta, não bloqueia
+- No painel dá para mudar nome, classe, nível e foto, e ver antes → depois da pirâmide no pool e na classe. A pirâmide só orienta, não bloqueia. A cor de cada nível cresce com a distância da meta (laranja ▲ acima, azul ▼ abaixo), cheia a partir de 10 pontos
 - Nome repetido precisa mudar antes de aprovar. Rejeitada é apagada de vez
-- Aprovado entra no próximo leilão (o que está em andamento não muda). Quem veio de sugestão pode ser editado ou removido no painel; os 105 originais, só no código
+- Aprovado entra no próximo leilão (o que está em andamento não muda). Na aba **Editar personagens** qualquer um do pool muda (nome, classe, nível e foto), filtrando por nível e classe e ordenando por OVR. Quem veio de sugestão também pode ser removido; um dos 105 originais não sai, mas pode voltar ao que está no código. A lista de aprovados vai do mais novo ao mais antigo
 - Banco SQLite em `DATA_DIR/personagens.db`, com as fotos; botões de backup e de CSV (para a planilha). Só no servidor Node, não na Cloudflare
 
 ## Campeonato

@@ -27,6 +27,8 @@
 .painel__recado { margin: 0; color: var(--color-success); font-weight: 700; }
 .painel__recado:empty { display: none; }
 
+.painel__abas { justify-self: start; }
+.painel__filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--space-md); max-width: 40rem; }
 .painel__lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
 .painel__linha { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: var(--space-md); padding: var(--space-sm);
   background: var(--color-paper-2); border: var(--rule-bar) solid var(--color-rule); border-radius: var(--radius-card); }
@@ -49,8 +51,12 @@
 .piramide thead th small { display: block; font-weight: 400; color: var(--color-muted); }
 .piramide tr[data-geral] { background: var(--color-paper-3); }
 .piramide td[data-novo] { outline: 2px solid var(--color-accent-2); outline-offset: -3px; }
-.piramide td[data-acima] strong { color: var(--color-accent); }
-.piramide td[data-acima] strong::after { content: " ▲"; font-size: var(--text-xs); }
+.piramide td[data-meta="acima"] { --cor-meta: var(--color-accent); }
+.piramide td[data-meta="abaixo"] { --cor-meta: var(--color-pass); }
+.piramide td[data-meta] strong { color: color-mix(in oklab, var(--cor-meta) var(--forca), var(--color-ink)); }
+.piramide td[data-meta="acima"] strong::after { content: " ▲"; font-size: var(--text-xs); }
+.piramide td[data-meta="abaixo"] strong::after { content: " ▼"; font-size: var(--text-xs); }
+.piramide__legenda { margin: 0; font-size: var(--text-xs); }
 
 @media (max-width: 800px) {
   .sugerir { grid-template-columns: minmax(0, 1fr); }
@@ -60,6 +66,9 @@
   .ficha { grid-template-columns: minmax(0, 1fr); }
   .ficha__carta { justify-self: center; }
   .painel__linha .btn { grid-column: 1 / -1; }
+  .painel__abas { justify-self: stretch; }
+  .painel__abas .segmented__option { flex: 1 1 0; }
+  .painel__abas .segmented__option span { width: 100%; justify-content: center; text-align: center; }
   /* No celular não cabem os quatro níveis: fica só o que o personagem vai ter. */
   .piramide--impacto thead th:not(:first-child, :last-child, [data-novo]), .piramide--impacto tbody td:not(:last-child, [data-novo], [colspan]) { display: none; }
   .piramide--impacto table { font-size: var(--text-xs); }

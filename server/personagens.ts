@@ -1,11 +1,11 @@
-// Banco dos personagens (SQLite num arquivo só, com as fotos dentro): sugestões à espera e
-// personagens aprovados. Os personagens escritos no código (src/engine/characters.ts) não passam
-// por aqui; o pool do jogo é a soma dos dois.
+// Banco dos personagens (SQLite num arquivo só, com as fotos dentro): sugestões à espera,
+// personagens aprovados e o que o painel mudou nos escritos no código (src/engine/characters.ts).
+// O pool do jogo é o do código, com essas mudanças, mais os aprovados.
 
 import { DatabaseSync } from 'node:sqlite';
 import { CLASS_IDS, CLASSES, TIER_NAME, TIERS, tierOf, type ClassId } from '../src/engine/classes';
-import { POOL, slug, withExtras, type Character } from '../src/engine/characters';
-import { limparNome, ovrValido, SUGESTAO, type FichaBody, type SugestaoItem } from '../src/shared/sugestoes';
+import { comAjustes, POOL, slug, withExtras, type Character } from '../src/engine/characters';
+import { limparNome, ovrValido, SUGESTAO, type FichaBody, type Mudancas, type SugestaoItem } from '../src/shared/sugestoes';
 
 export interface Foto {
   tipo: string;
@@ -43,6 +43,8 @@ function lerNome(texto: unknown): string | Erro {
 
 const ehClasse = (c: unknown): c is ClassId => CLASS_IDS.includes(c as ClassId);
 
+const NO_CODIGO = new Set(POOL.map((c) => c.id));
+
 export class Personagens {
   private db: DatabaseSync;
   private cache: Character[] | null = null;
@@ -61,6 +63,10 @@ export class Personagens {
       CREATE TABLE IF NOT EXISTS personagens (
         id TEXT PRIMARY KEY, nome TEXT NOT NULL, classe TEXT NOT NULL, ovr INTEGER NOT NULL, autor TEXT NOT NULL,
         foto BLOB NOT NULL, tipo TEXT NOT NULL, versao INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS ajustes (
+        id TEXT PRIMARY KEY, nome TEXT NOT NULL, classe TEXT NOT NULL, ovr INTEGER NOT NULL,
+        foto BLOB, tipo TEXT, versao INTEGER
       );
     `);
   }
@@ -81,12 +87,23 @@ export class Personagens {
     return this.cache;
   }
 
-  pool(): Character[] {
-    return withExtras(this.aprovados(), POOL);
+  mudancas(): Mudancas {
+    const linhas = this.db.prepare('SELECT id, nome, classe, ovr, versao FROM ajustes').all() as unknown as (Character & { versao: number | null })[];
+    return {
+      ajustes: linhas.map(({ id, nome, classe, ovr }) => ({ id, nome, classe, ovr })),
+      fotos: Object.fromEntries(linhas.flatMap((l) => (l.versao === null ? [] : [[l.id, l.versao]]))),
+    };
   }
 
+  pool(): Character[] {
+    return withExtras(this.aprovados(), comAjustes(this.mudancas().ajustes));
+  }
+
+  /** A foto de um aprovado, ou a que o painel pôs num personagem do código. */
   foto(id: string): Foto | null {
-    const r = this.db.prepare('SELECT tipo, foto AS dados, versao FROM personagens WHERE id = ?').get(id);
+    const r =
+      this.db.prepare('SELECT tipo, foto AS dados, versao FROM ajustes WHERE id = ? AND foto IS NOT NULL').get(id) ??
+      this.db.prepare('SELECT tipo, foto AS dados, versao FROM personagens WHERE id = ?').get(id);
     return (r as unknown as Foto) ?? null;
   }
 
@@ -149,20 +166,34 @@ export class Personagens {
     return { id, nome: ficha.nome, classe: ficha.classe, ovr: ficha.ovr };
   }
 
-  // ---------- Aprovados ----------
+  // ---------- Quem já está no pool ----------
 
   editar(id: string, body: unknown): Character | Erro {
-    if (!this.aprovados().some((c) => c.id === id)) return falha('Esse personagem não existe mais.', 404);
+    if (!this.pool().some((c) => c.id === id)) return falha('Esse personagem não existe mais.', 404);
     const ficha = this.lerFicha(body, id);
     if ('erro' in ficha) return ficha;
-    this.db.prepare('UPDATE personagens SET nome = ?, classe = ?, ovr = ? WHERE id = ?').run(ficha.nome, ficha.classe, ficha.ovr, id);
-    if (ficha.foto) this.db.prepare('UPDATE personagens SET foto = ?, tipo = ?, versao = ? WHERE id = ?').run(ficha.foto.dados, ficha.foto.tipo, this.now(), id);
-    this.cache = null;
-    return { id, nome: ficha.nome, classe: ficha.classe, ovr: ficha.ovr };
+    const { nome, classe, ovr, foto } = ficha;
+    if (NO_CODIGO.has(id)) {
+      // Sem foto nova, fica a que já tinha sido trocada (ou a do código).
+      this.db
+        .prepare(
+          `INSERT INTO ajustes (id, nome, classe, ovr, foto, tipo, versao) VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET nome = excluded.nome, classe = excluded.classe, ovr = excluded.ovr,
+             foto = COALESCE(excluded.foto, foto), tipo = COALESCE(excluded.tipo, tipo), versao = COALESCE(excluded.versao, versao)`,
+        )
+        .run(id, nome, classe, ovr, foto?.dados ?? null, foto?.tipo ?? null, foto ? this.now() : null);
+    } else {
+      this.db.prepare('UPDATE personagens SET nome = ?, classe = ?, ovr = ? WHERE id = ?').run(nome, classe, ovr, id);
+      if (foto) this.db.prepare('UPDATE personagens SET foto = ?, tipo = ?, versao = ? WHERE id = ?').run(foto.dados, foto.tipo, this.now(), id);
+      this.cache = null;
+    }
+    return { id, nome, classe, ovr };
   }
 
+  /** Um aprovado sai do pool; um personagem do código volta a ser como está no código. */
   remover(id: string): boolean {
-    const apagou = this.db.prepare('DELETE FROM personagens WHERE id = ?').run(id).changes > 0;
+    const tabela = NO_CODIGO.has(id) ? 'ajustes' : 'personagens';
+    const apagou = this.db.prepare(`DELETE FROM ${tabela} WHERE id = ?`).run(id).changes > 0;
     this.cache = null;
     return apagou;
   }
@@ -187,7 +218,10 @@ export class Personagens {
     if (typeof nome !== 'string') return nome;
     if (!ehClasse(b.classe)) return falha('Escolha a classe.');
     if (!ovrValido(b.ovr)) return falha('OVR fora das faixas dos níveis.');
-    const repetido = this.pool().find((c) => c.id !== ignorarId && slug(c.nome) === slug(nome));
+    const pool = this.pool();
+    // Quem mantém o próprio nome passa: o código já tem nomes quase iguais ("Juan" e "Juan ???").
+    const mesmoNome = pool.some((c) => c.id === ignorarId && c.nome === nome);
+    const repetido = mesmoNome ? undefined : pool.find((c) => c.id !== ignorarId && slug(c.nome) === slug(nome));
     if (repetido) return falha(`Já existe um personagem chamado ${repetido.nome}. Mude o nome.`, 409);
     if (b.foto === undefined) return { nome, classe: b.classe, ovr: b.ovr };
     const foto = lerFoto(b.foto);
