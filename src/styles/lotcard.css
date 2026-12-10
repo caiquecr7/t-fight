@@ -1,6 +1,7 @@
-/* Carta do lote (LotCard): sai do baralho, o verso brilha conforme a raridade e ela vira na mesa.
-   Linha do tempo (segundos): voa do baralho 0–0,5 · comum vira em 0,45 · raro brilha e balança, vira em 0,9 ·
-   lendário sobe, treme e racha de luz, vira em 1,55 com clarão, explosão e tremor de tela em 1,8. */
+/* Carta do lote (LotCard): entra da direita virada para baixo, gira em 3D na mesa e fica em leve movimento contínuo.
+   Quando chega o próximo lote, a carta anterior desliza para a esquerda.
+   Linha do tempo (segundos): entra da direita 0–0,48 · comum vira em 0,45 · raro brilha em âmbar e vira em 0,9 ·
+   lendário sobe, treme e racha de luz dourada, vira em 1,55 com clarão, explosão e aura dourada intensa. */
 
 /* Mesa do lote */
 .lot__table { position: relative; height: 31rem; overflow: hidden; container-type: inline-size;
@@ -14,20 +15,38 @@
 
 .lotcard { --tc: var(--color-muted); --k: 1; position: absolute; inset: 0; display: grid; place-items: center; perspective: 1100px; }
 .lotcard[data-tier="raro"] { --tc: var(--color-accent); animation: lc-shake 0.3s 1.12s; }
-.lotcard[data-tier="lendario"] { --tc: var(--color-accent-2); --k: 2.4; animation: lc-shake 0.55s 1.8s; }
+.lotcard[data-tier="lendario"] { --tc: #ffd43b; --k: 2.4; animation: lc-shake 0.55s 1.8s; }
 .lotcard__fx { position: absolute; inset: 0; pointer-events: none; }
 .lotcard__fx--top { z-index: 3; }
 
-/* Entrada: voa do baralho, sobe/treme conforme a raridade, vira */
-.lotcard__fly, .lotcard__lift, .lotcard__trem, .lotcard__tilt, .lotcard__flip { transform-style: preserve-3d; }
-.lotcard__fly { animation: lc-fly 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+/* Entrada da direita, sobe/treme conforme a raridade, vira em 3D e entra no loop suave */
+.lotcard__fly, .lotcard__lift, .lotcard__trem, .lotcard__idle, .lotcard__tilt, .lotcard__flip { transform-style: preserve-3d; }
+.lotcard__fly { animation: lc-fly 0.48s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
 .lotcard[data-tier="raro"] .lotcard__lift { animation: lc-lift-raro 1.3s both; }
 .lotcard[data-tier="lendario"] .lotcard__lift { animation: lc-lift-lendario 2.1s both; }
 .lotcard[data-tier="lendario"] .lotcard__trem { animation: lc-trem 0.07s linear 0.8s 11; }
 .lotcard__trem { padding: var(--space-lg); }
+
+/* Movimento sutil em loop enquanto a carta está na mesa (pausa suavemente ao passar o mouse) */
+.lotcard__idle { animation: lc-idle 3.6s 0.9s ease-in-out infinite; }
+.lotcard[data-tier="raro"] .lotcard__idle { animation-delay: 1.35s; }
+.lotcard[data-tier="lendario"] .lotcard__idle { animation-delay: 2.15s; animation-duration: 3.2s; }
+.lotcard__trem:hover .lotcard__idle { animation-play-state: paused; }
+
 .lotcard__flip { position: relative; width: 296px; height: 416px; transform: rotateY(180deg); animation: lc-flip 0.35s 0.45s cubic-bezier(0.5, 0, 0.3, 1) both; }
 .lotcard[data-tier="raro"] .lotcard__flip { animation-delay: 0.9s; animation-duration: 0.3s; }
 .lotcard[data-tier="lendario"] .lotcard__flip { animation-delay: 1.55s; animation-duration: 0.25s; }
+
+/* Carta anterior saindo para a esquerda quando o novo lote entra */
+.lotcard[data-exiting] { pointer-events: none; z-index: 1; animation: none !important; }
+.lotcard[data-exiting] .lotcard__fly { animation: lc-exit-left 0.44s cubic-bezier(0.4, 0, 0.8, 0.4) forwards !important; }
+.lotcard[data-exiting] .lotcard__lift,
+.lotcard[data-exiting] .lotcard__trem,
+.lotcard[data-exiting] .lotcard__idle,
+.lotcard[data-exiting] .lotcard__flip,
+.lotcard[data-exiting] .lotcard__face,
+.lotcard[data-exiting] .lotcard__shine { animation: none !important; }
+.lotcard[data-exiting] .lotcard__flip { transform: none; }
 
 /* Inclinação ao passar o mouse (--px/--py de 0 a 1, vindos do ponteiro) */
 .lotcard__tilt { --px: 0.5; --py: 0.5; transition: transform var(--dur-short) var(--ease-out);
@@ -38,7 +57,8 @@
 /* Frente */
 .lotcard__face, .lotcard__back { position: absolute; inset: 0; border: 3px solid var(--tc); border-radius: 12px; overflow: hidden; backface-visibility: hidden; }
 .lotcard__face { background: var(--color-paper-2); }
-.lotcard[data-tier="lendario"] .lotcard__face { animation: lc-aura 1.8s 2s ease-in-out infinite alternate; }
+.lotcard[data-tier="raro"] .lotcard__face { animation: lc-aura-raro 2.2s 1.25s ease-in-out infinite alternate; }
+.lotcard[data-tier="lendario"] .lotcard__face { animation: lc-aura-gold 1.5s 1.9s ease-in-out infinite alternate; }
 .lotcard__in { position: absolute; inset: 6px; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid color-mix(in oklab, var(--tc) 45%, transparent); border-radius: 8px; }
 .lotcard__top { display: flex; justify-content: space-between; align-items: baseline; }
 .lotcard__ovr { font-family: var(--font-display); font-size: 2rem; line-height: 1; color: var(--tc); font-variant-numeric: tabular-nums; }
@@ -72,16 +92,17 @@
 .lotcard__foil { opacity: 0; mix-blend-mode: color-dodge; transition: opacity var(--dur-long);
   background: repeating-linear-gradient(115deg, transparent 0%, hsl(50 100% 60% / 0.55) 7%, hsl(150 100% 55% / 0.5) 14%, hsl(210 100% 62% / 0.5) 21%, hsl(290 100% 65% / 0.5) 28%, transparent 36%);
   background-size: 320% 320%; background-position: calc(var(--px) * 100%) calc(var(--py) * 100%); }
-.lotcard[data-tier="raro"] .lotcard__foil { opacity: 0.1; }
-.lotcard[data-tier="lendario"] .lotcard__foil { opacity: 0.42; }
+.lotcard[data-tier="raro"] .lotcard__foil { opacity: 0.14; }
+.lotcard[data-tier="lendario"] .lotcard__foil { opacity: 0.48; }
 .lotcard[data-tier="lendario"] .lotcard__tilt[data-hover] .lotcard__foil { opacity: 0.85; }
 .lotcard__glare { opacity: 0; mix-blend-mode: overlay; transition: opacity var(--dur-short);
   background: radial-gradient(circle at calc(var(--px) * 100%) calc(var(--py) * 100%), rgb(255 255 255 / 0.55), transparent 50%); }
 .lotcard__tilt[data-hover] .lotcard__glare { opacity: 1; }
 .lotcard__shine { background: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / 0.5) 50%, transparent 58%); background-size: 260% 100%; background-position: 120% 0;
   animation: lc-sweep 1s 0.85s ease-in-out both; }
-.lotcard[data-tier="raro"] .lotcard__shine { animation-delay: 1.25s; }
-.lotcard[data-tier="lendario"] .lotcard__shine { animation: lc-sweep 3.4s 2.1s ease-in-out infinite; }
+.lotcard[data-tier="raro"] .lotcard__shine { animation: lc-sweep 3.8s 1.25s ease-in-out infinite; }
+.lotcard[data-tier="lendario"] .lotcard__shine { background: linear-gradient(105deg, transparent 38%, rgb(255 245 184 / 0.72) 50%, transparent 62%);
+  animation: lc-sweep 2.8s 2s ease-in-out infinite; }
 
 /* Verso: igual para todos; só o brilho entrega a raridade */
 .lotcard__back { transform: rotateY(180deg); display: grid; place-items: center; align-content: center; gap: 10px; border-color: var(--color-rule);
@@ -91,30 +112,46 @@
 .lotcard__emblem { width: 110px; height: 110px; display: grid; place-items: center; border: 3px solid var(--color-rule); border-radius: 50%; background: var(--color-paper);
   font-family: var(--font-display); font-size: 4rem; color: var(--color-muted); }
 .lotcard__brand { font-family: var(--font-outlier); font-size: var(--text-sm); color: var(--color-muted); }
-.lotcard__cracks { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: oklch(92% 0.17 110); stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 6px var(--color-accent-2)); }
+.lotcard__cracks { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #fff2a6; stroke-width: 3.4; stroke-linecap: round;
+  filter: drop-shadow(0 0 8px #ffd43b) drop-shadow(0 0 16px #ff9d00); }
 .lotcard__cracks path { stroke-dasharray: 120; animation: lc-draw 0.25s both; }
 
-/* Efeitos de mesa */
-.lotcard__dim { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, transparent 0 170px, oklch(8% 0.02 315 / 0.92) 430px); animation: lc-dim 2.1s both; }
-.lotcard__rays { position: absolute; left: 50%; top: 50%; width: 780px; height: 780px; margin: -390px 0 0 -390px; border-radius: 50%; opacity: 0;
-  background: repeating-conic-gradient(color-mix(in oklab, var(--color-accent-2) 30%, transparent) 0 5deg, transparent 5deg 18deg);
-  mask: radial-gradient(circle, #000 18%, transparent 64%); animation: lc-fade 0.7s 0.9s both, lc-spin 16s linear infinite; }
+/* Efeitos de mesa: aura dourada intensa no Lendário, raios suaves no Raro */
+.lotcard__dim { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, transparent 0 185px, rgb(12 8 2 / 0.86) 440px); animation: lc-dim 2.1s both; }
+.lotcard__aura-gold { position: absolute; left: 50%; top: 50%; width: 420px; height: 520px; margin: -260px 0 0 -210px; border-radius: 36px; opacity: 0;
+  background: radial-gradient(ellipse at 50% 50%, rgb(255 245 184 / 0.55) 0%, rgb(255 212 59 / 0.42) 34%, rgb(255 157 0 / 0.22) 58%, transparent 76%);
+  filter: blur(18px);
+  animation: lc-fade 0.5s 1.5s both, lc-gold-breathe 2s 1.6s ease-in-out infinite alternate; }
+.lotcard__rays { position: absolute; left: 50%; top: 50%; width: 820px; height: 820px; margin: -410px 0 0 -410px; border-radius: 50%; opacity: 0;
+  background: repeating-conic-gradient(rgb(255 212 59 / 0.42) 0 6deg, transparent 6deg 18deg);
+  mask: radial-gradient(circle, #000 18%, transparent 66%); animation: lc-fade 0.6s 0.95s both, lc-spin 13s linear infinite; }
+.lotcard__rays--raro { width: 580px; height: 580px; margin: -290px 0 0 -290px;
+  background: repeating-conic-gradient(color-mix(in oklab, var(--color-accent) 22%, transparent) 0 8deg, transparent 8deg 24deg);
+  mask: radial-gradient(circle, #000 16%, transparent 60%); animation: lc-fade 0.55s 1s both, lc-spin 22s linear infinite; }
 .lotcard__ring { position: absolute; left: 50%; top: 50%; width: 220px; height: 220px; margin: -110px 0 0 -110px; border: 4px solid; border-radius: 50%; opacity: 0;
   animation: lc-ring 0.7s cubic-bezier(0.1, 0.7, 0.3, 1) both; }
 .lotcard__ring[data-big] { animation-name: lc-ring-big; }
 .lotcard__spark { position: absolute; left: 50%; top: 50%; width: var(--s); height: var(--s); margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2); background: var(--c); border-radius: 2px; opacity: 0;
   animation: lc-spark 0.9s cubic-bezier(0.12, 0.75, 0.3, 1) var(--dl) both; }
 .lotcard__spark[data-dust] { border-radius: 50%; filter: blur(3px); }
-.lotcard__embers { position: absolute; inset: 0; opacity: 0; animation: lc-fade 0.6s 2s both; }
-.lotcard__embers span { position: absolute; bottom: 18%; width: 4px; height: 4px; border-radius: 50%; background: var(--color-accent-2); box-shadow: 0 0 8px var(--color-accent-2); animation: lc-ember 3s linear infinite; }
-.lotcard__banner { position: absolute; left: 50%; top: 0.35rem; padding: 2px 14px; font-family: var(--font-display); font-size: 1.35rem; line-height: 1.2; color: var(--color-accent-ink); background: var(--color-accent-2);
+.lotcard__embers { position: absolute; inset: 0; opacity: 0; animation: lc-fade 0.6s 1.9s both; }
+.lotcard__embers span { position: absolute; bottom: 14%; width: 5px; height: 5px; border-radius: 50%; background: #fff3a1;
+  box-shadow: 0 0 8px #ffd43b, 0 0 16px #ff9d00; animation: lc-ember 2.8s linear infinite; }
+.lotcard__banner { position: absolute; left: 50%; top: 0.35rem; padding: 2px 16px; font-family: var(--font-display); font-size: 1.35rem; line-height: 1.2;
+  color: #1f1300; background: linear-gradient(90deg, #ffae00, #ffe45e, #ffae00); border-radius: 3px;
+  box-shadow: 0 0 18px rgb(255 212 59 / 0.75), 0 4px 12px rgb(0 0 0 / 0.5);
   animation: lc-banner 0.4s 2s both; }
-.lotcard__flash { position: absolute; inset: 0; background: oklch(98% 0.03 110); animation: lc-flash 0.45s 1.6s both; }
+.lotcard__flash { position: absolute; inset: 0; background: #fff8cc; animation: lc-flash 0.5s 1.58s both; }
 
 /* Antes do primeiro lote: virada para baixo, parada */
 .lotcard[data-down], .lotcard[data-down] * { animation: none !important; }
 
-@keyframes lc-fly { 0% { transform: translate(260px, 30px) rotateZ(14deg) scale(0.52); opacity: 0; } 10% { opacity: 1; } 100% { transform: none; } }
+@keyframes lc-fly { 0% { transform: translate(420px, 24px) rotateZ(12deg) scale(0.62); opacity: 0; } 14% { opacity: 1; } 100% { transform: none; opacity: 1; } }
+@keyframes lc-exit-left { 0% { transform: translate(0, 0) rotateZ(0deg) scale(1); opacity: 1; } 100% { transform: translate(-460px, 18px) rotateZ(-13deg) scale(0.82); opacity: 0; } }
+@keyframes lc-idle {
+  0%, 100% { transform: translateY(0px) rotateX(0deg) rotateY(-3.2deg) rotateZ(-0.6deg); }
+  50% { transform: translateY(-6px) rotateX(2.4deg) rotateY(3.2deg) rotateZ(0.6deg); }
+}
 @keyframes lc-flip { from { transform: rotateY(180deg); } to { transform: rotateY(0); } }
 @keyframes lc-lift-raro {
   0%, 35% { transform: translateZ(0) rotateZ(0); } 45% { transform: translateZ(70px) rotateZ(-3deg); } 52% { transform: translateZ(70px) rotateZ(3deg); }
@@ -122,31 +159,31 @@
   86% { transform: translateZ(0) rotateZ(0); } 92% { transform: translateZ(12px) rotateZ(0); } 100% { transform: translateZ(0) rotateZ(0); } }
 @keyframes lc-lift-lendario { 0%, 24% { transform: translateZ(0); } 38% { transform: translateZ(130px); } 74% { transform: translateZ(160px); } 86% { transform: translateZ(0); } 91% { transform: translateZ(22px); } 97%, 100% { transform: translateZ(0); } }
 @keyframes lc-trem { 0%, 100% { translate: 0 0; } 25% { translate: -3px 1px; } 50% { translate: 3px -1px; } 75% { translate: -1px -3px; } }
-@keyframes lc-glow-raro { from { box-shadow: 0 0 0 transparent; border-color: var(--color-rule); } to { box-shadow: 0 0 40px color-mix(in oklab, var(--color-accent) 80%, transparent); border-color: var(--color-accent); } }
+@keyframes lc-glow-raro { from { box-shadow: 0 0 0 transparent; border-color: var(--color-rule); } to { box-shadow: 0 0 42px color-mix(in oklab, var(--color-accent) 85%, transparent); border-color: var(--color-accent); } }
 @keyframes lc-glow-lendario { from { box-shadow: 0 0 0 transparent; border-color: var(--color-rule); }
-  to { box-shadow: 0 0 70px color-mix(in oklab, var(--color-accent-2) 95%, transparent), 0 0 140px oklch(80% 0.16 90 / 0.6); border-color: var(--color-accent-2); } }
-@keyframes lc-aura { from { box-shadow: 0 0 18px color-mix(in oklab, var(--color-accent-2) 45%, transparent), 0 0 50px oklch(80% 0.16 90 / 0.25); }
-  to { box-shadow: 0 0 30px color-mix(in oklab, var(--color-accent-2) 75%, transparent), 0 0 90px oklch(80% 0.16 90 / 0.4); } }
+  to { box-shadow: 0 0 75px rgb(255 212 59 / 0.95), 0 0 150px rgb(255 157 0 / 0.7); border-color: #ffd43b; } }
+@keyframes lc-aura-raro {
+  from { box-shadow: 0 0 14px color-mix(in oklab, var(--color-accent) 38%, transparent), 0 0 34px color-mix(in oklab, var(--color-accent) 22%, transparent); }
+  to { box-shadow: 0 0 26px color-mix(in oklab, var(--color-accent) 68%, transparent), 0 0 58px color-mix(in oklab, var(--color-accent) 36%, transparent); } }
+@keyframes lc-aura-gold {
+  from { box-shadow: 0 0 22px #fff3a1, 0 0 48px rgb(255 212 59 / 0.78), 0 0 92px rgb(255 157 0 / 0.5); }
+  to { box-shadow: 0 0 34px #ffffff, 0 0 72px rgb(255 212 59 / 0.98), 0 0 135px rgb(255 157 0 / 0.75); } }
+@keyframes lc-gold-breathe {
+  from { transform: scale(0.94); opacity: 0.75; }
+  to { transform: scale(1.12); opacity: 1; } }
 @keyframes lc-sweep { 0% { background-position: 120% 0; } 55%, 100% { background-position: -120% 0; } }
 @keyframes lc-shake { 0%, 100% { transform: none; } 20% { transform: translate(calc(var(--k) * -5px), calc(var(--k) * 3px)); } 40% { transform: translate(calc(var(--k) * 4px), calc(var(--k) * -4px)); }
   60% { transform: translate(calc(var(--k) * -3px), calc(var(--k) * 2px)); } 80% { transform: translate(calc(var(--k) * 2px), calc(var(--k) * -1px)); } }
 @keyframes lc-ring { 0% { transform: scale(0.3); opacity: 1; } 100% { transform: scale(2.6); opacity: 0; } }
 @keyframes lc-ring-big { 0% { transform: scale(0.3); opacity: 1; } 100% { transform: scale(3.6); opacity: 0; } }
 @keyframes lc-spark { 0% { transform: rotate(var(--a)) translateX(30px); opacity: 0; } 6% { opacity: 1; } 100% { transform: rotate(var(--a)) translateX(var(--d)) scale(0.2); opacity: 0; } }
-@keyframes lc-ember { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(18px, -280px); opacity: 0; } }
+@keyframes lc-ember { 0% { transform: translateY(0) scale(0.7); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(18px, -300px) scale(0.3); opacity: 0; } }
 @keyframes lc-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes lc-spin { to { rotate: 360deg; } }
 @keyframes lc-dim { 0% { opacity: 0; } 30%, 82% { opacity: 1; } 100% { opacity: 0.55; } }
-@keyframes lc-flash { 0%, 100% { opacity: 0; } 12% { opacity: 0.85; } }
+@keyframes lc-flash { 0%, 100% { opacity: 0; } 12% { opacity: 0.9; } }
 @keyframes lc-draw { from { stroke-dashoffset: 120; } to { stroke-dashoffset: 0; } }
 @keyframes lc-banner { 0% { opacity: 0; transform: translateX(-50%) scale(2.2) rotate(-6deg); } 60% { opacity: 1; transform: translateX(-50%) scale(0.95) rotate(-3deg); } 100% { opacity: 1; transform: translateX(-50%) scale(1) rotate(-3deg); } }
-
-/* Menos movimento: a carta aparece já virada, sem tremor, raios, faíscas nem clarão; o brilho do lendário fica parado. */
-@media (prefers-reduced-motion: reduce) {
-  .lotcard *, .lotcard { animation-delay: 0s !important; }
-  .lotcard__fx, .lotcard__fx--top { display: none; }
-  .lotcard__tilt { transform: none !important; }
-}
 
 @media (max-width: 40rem) {
   .lot__table { height: 29rem; }

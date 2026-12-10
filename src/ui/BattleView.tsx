@@ -1,6 +1,7 @@
 // A partida no centro da tela do campeonato: placar, arena com os lutadores e lance a lance.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
 import { CLASSES, tierOf, TIER_NAME, type Tier } from '../engine/classes';
 import { formationName } from '../engine/formations';
@@ -33,6 +34,9 @@ import { Photo } from './photo';
 import { play } from './sound';
 import { STANCES } from './Stance';
 import '../styles/fightercard.css';
+
+/** Slot opcional na barra lateral direita para encaixar o histórico compacto de lances. */
+export const FeedSlot = createContext<HTMLElement | null>(null);
 
 export const SPEEDS = [
   { id: 1, label: '1x', ms: 920 },
@@ -79,6 +83,7 @@ export interface ViewerProps {
 }
 
 export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mine, label, stepMs = 520, controls }: ViewerProps) {
+  const feedSlot = useContext(FeedSlot);
   const arenaRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
   const runningAnims = useRef<Animation[]>([]);
@@ -362,8 +367,10 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
   const pvMax = ([0, 1] as const).map((s) => fighters.filter((f) => f.team === s).reduce((t, f) => t + f.pvMax, 0));
   const vivos = ([0, 1] as const).map((s) => fighters.filter((f) => f.team === s && f.pv > 0).length);
   const pvPct = pv.map((v, i) => Math.round((100 * v) / Math.max(1, pvMax[i])));
-  const lances = shown.filter((e) => e.tipo !== 'rodada').slice(-9).reverse();
+  const lances = shown.filter((e) => e.tipo !== 'rodada').slice(-7).reverse();
   useFightSounds(eventos, step, mine);
+
+  const feedPanel = <BattleFeed lances={lances} total={shown.length} nameOf={nameOf} teamName={teamName} />;
 
   return (
     <section className="viewer" aria-label={`${teamName(0)} x ${teamName(1)}`}>
@@ -403,6 +410,10 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
       </div>
 
       <div className="arena arena--compact crt" ref={arenaRef}>
+        <dl className="arena__hud" aria-label="Resumo da luta">
+          <StatRow label="De pé" a={vivos[0]} b={vivos[1]} />
+          <StatRow label="Vida total" a={pvPct[0]} b={pvPct[1]} unit="%" />
+        </dl>
         <Side
           side={0}
           fighters={fighters}
@@ -491,21 +502,153 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
         )}
       </div>
 
-      <dl className="duel-stats">
-        <StatRow label="De pé" a={vivos[0]} b={vivos[1]} />
-        <StatRow label="Vida total" a={pvPct[0]} b={pvPct[1]} unit="%" />
-      </dl>
+      {feedSlot ? createPortal(feedPanel, feedSlot) : feedPanel}
+    </section>
+  );
+}
 
-      <ol className="feed" aria-live="polite" aria-label="Lance a lance">
-        {lances.length === 0 && <li className="feed__row muted">A luta vai começar.</li>}
+/** Histórico compacto de lances na barra lateral direita: até 7 linhas visuais com ícones. */
+function BattleFeed({
+  lances,
+  total,
+  nameOf,
+  teamName,
+}: {
+  lances: BattleEvent[];
+  total: number;
+  nameOf: (uid: string) => string;
+  teamName: (side: 0 | 1) => string;
+}) {
+  return (
+    <section className="panel panel--compact battle-log" aria-label="Lances da luta">
+      <h2 className="panel__title">Lances</h2>
+      <ol className="log" aria-live="polite">
+        {lances.length === 0 && <li className="log__empty">A luta vai começar.</li>}
         {lances.map((e, i) => (
-          <li key={shown.length - i} className="feed__row" data-tipo={e.tipo} data-latest={i === 0 || undefined}>
-            {describeEvent(e, nameOf, teamName)}
+          <li
+            key={total - i}
+            className="log__row"
+            data-tipo={e.tipo}
+            data-latest={i === 0 || undefined}
+            title={describeEvent(e, nameOf, teamName)}
+          >
+            <FeedRow e={e} nameOf={nameOf} teamName={teamName} />
           </li>
         ))}
       </ol>
     </section>
   );
+}
+
+function FeedRow({ e, nameOf, teamName }: { e: BattleEvent; nameOf: (uid: string) => string; teamName: (side: 0 | 1) => string }) {
+  if (e.tipo === 'ataque') {
+    const kind = e.errou ? 'erro' : e.critico ? 'critico' : e.golpeForte ? 'forte' : 'dano';
+    return (
+      <>
+        <span className="log__who">{nameOf(e.ator)}</span>
+        <span className="log__pill" data-kind={kind}>
+          <LogIcon kind={kind} />
+          {e.errou ? 'errou' : e.critico ? `${e.dano}!` : e.dano}
+        </span>
+        <span className="log__who log__who--target">{nameOf(e.alvo)}</span>
+      </>
+    );
+  }
+  if (e.tipo === 'explosao') {
+    const anyCrit = e.alvos.some((a) => a.critico && !a.errou);
+    const resumo = e.alvos.map((a) => (a.errou ? '✕' : `${a.dano}${a.critico ? '!' : ''}`)).join('·');
+    return (
+      <>
+        <span className="log__who">{nameOf(e.ator)}</span>
+        <span className="log__pill log__pill--wide" data-kind={anyCrit ? 'critico' : 'magia'}>
+          <LogIcon kind={anyCrit ? 'critico' : 'magia'} />
+          {resumo}
+        </span>
+      </>
+    );
+  }
+  if (e.tipo === 'cura') {
+    return (
+      <>
+        <span className="log__who">{nameOf(e.ator)}</span>
+        <span className="log__pill" data-kind="cura">
+          <LogIcon kind="cura" />
+          +{e.valor}
+        </span>
+        <span className="log__who log__who--target">{nameOf(e.alvo)}</span>
+      </>
+    );
+  }
+  if (e.tipo === 'ko') {
+    return (
+      <span className="log__event" data-kind="ko">
+        <LogIcon kind="ko" />
+        <span className="log__who">{nameOf(e.alvo)}</span>
+      </span>
+    );
+  }
+  if (e.tipo === 'fim') {
+    return (
+      <span className="log__event" data-kind="fim">
+        <LogIcon kind="fim" />
+        <span>{e.vencedor === null ? 'Empate' : `Vitória: ${teamName(e.vencedor)}`}</span>
+      </span>
+    );
+  }
+  return null;
+}
+
+function LogIcon({ kind }: { kind: 'dano' | 'forte' | 'critico' | 'erro' | 'magia' | 'cura' | 'ko' | 'fim' }) {
+  switch (kind) {
+    case 'dano':
+      return (
+        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+          <path d="M9.8 1.2L10.8 2.2 5.4 7.6 6.7 8.9 5.7 9.9 4.4 8.6 2.5 10.5 1.5 9.5 3.4 7.6 2.1 6.3 3.1 5.3 4.4 6.6z" fill="currentColor" />
+        </svg>
+      );
+    case 'forte':
+      return (
+        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+          <path d="M6 0.6L7.6 4 11.4 4.3 8.4 6.7 9.4 10.4 6 8.4 2.6 10.4 3.6 6.7 0.6 4.3 4.4 4z" fill="currentColor" />
+        </svg>
+      );
+    case 'critico':
+      return (
+        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+          <path d="M7.2 0.8L2.2 6.8H5.6L4.6 11.2L9.8 5.2H6.4Z" fill="currentColor" />
+        </svg>
+      );
+    case 'erro':
+      return (
+        <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+          <path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'magia':
+      return (
+        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+          <path d="M6 0.8L7.4 4.6 11.2 6 7.4 7.4 6 11.2 4.6 7.4 0.8 6 4.6 4.6z" fill="currentColor" />
+        </svg>
+      );
+    case 'cura':
+      return (
+        <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+          <path d="M4.5 1.5h3v3h3v3h-3v3h-3v-3h-3v-3h3z" fill="currentColor" />
+        </svg>
+      );
+    case 'ko':
+      return (
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+          <path d="M6 1.2C3.4 1.2 1.6 3 1.6 5.4c0 1.4.7 2.6 1.8 3.3V10.5h5.2V8.7c1.1-.7 1.8-1.9 1.8-3.3C10.4 3 8.6 1.2 6 1.2zM4.3 6.2a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm3.4 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2z" fill="currentColor" />
+        </svg>
+      );
+    case 'fim':
+      return (
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+          <path d="M3 1.5h6v3.2c0 1.7-1.3 3-3 3s-3-1.3-3-3V1.5zm-1.5.8H3v2H1.8c-.4 0-.7-.3-.7-.7v-.6c0-.4.3-.7.4-.7zm9 0H9v2h1.2c.4 0 .7-.3.7-.7v-.6c0-.4-.3-.7-.4-.7zM5.2 7.5h1.6v1.8h1.7v1.2h-5V9.3h1.7V7.5z" fill="currentColor" />
+        </svg>
+      );
+  }
 }
 
 function stanceName(s: Stance) {

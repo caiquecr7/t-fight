@@ -23,6 +23,7 @@ import {
   type Owned,
 } from '../engine/auction';
 import { botDecide, botValuation } from '../engine/bots';
+import type { Character } from '../engine/characters';
 import { CLASSES, type ClassId } from '../engine/classes';
 import { getPool } from '../online/pool';
 import { formationName, formationsFor, LIVRE } from '../engine/formations';
@@ -241,9 +242,9 @@ export function AuctionBoard({ state, now, actions, onContinue }: BoardProps) {
           <span className="lot__deck" aria-hidden="true">
             T
           </span>
-          {/* Nova key a cada lote: a carta sai do baralho e vira de novo. Antes do 1º lote ela espera virada. */}
+          {/* Nova key a cada lote: a carta anterior sai para a esquerda e a nova entra da direita virada para baixo. */}
           <div className="lot__scale">
-            <LotCard key={`${shown.id}:${cardDown ? 'verso' : 'frente'}`} char={shown} faceDown={cardDown} titleId="lote-nome" />
+            <LotDeckCard shown={shown} cardDown={cardDown} />
           </div>
         </div>
         {porta && porta !== 'venda' && (
@@ -439,5 +440,30 @@ export function AuctionOver({ state, onContinue }: { state: AuctionState; onCont
         </button>
       )}
     </div>
+  );
+}
+
+/** Gerencia a transição entre lotes: a carta anterior desliza para a esquerda enquanto a nova entra da direita. */
+function LotDeckCard({ shown, cardDown }: { shown: Character; cardDown: boolean }) {
+  const prev = useRef<{ char: Character; down: boolean }>({ char: shown, down: cardDown });
+  const seq = useRef(1);
+  const [exiting, setExiting] = useState<{ char: Character; key: number } | null>(null);
+
+  useEffect(() => {
+    const before = prev.current;
+    prev.current = { char: shown, down: cardDown };
+    if (before.char.id !== shown.id && !before.down && !cardDown) {
+      const key = seq.current++;
+      setExiting({ char: before.char, key });
+      const id = window.setTimeout(() => setExiting((cur) => (cur?.key === key ? null : cur)), 460);
+      return () => window.clearTimeout(id);
+    }
+  }, [shown, cardDown]);
+
+  return (
+    <>
+      {exiting && <LotCard key={`exit-${exiting.key}`} char={exiting.char} exiting />}
+      <LotCard key={`${shown.id}:${cardDown ? 'verso' : 'frente'}`} char={shown} faceDown={cardDown} titleId="lote-nome" />
+    </>
   );
 }

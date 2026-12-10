@@ -9,7 +9,7 @@ import { formationOf } from '../engine/formations';
 import { applyKnockout, applyRound, classificados, entrantName, leagueOver, ME, nextFixtures, startKnockout, temSemis, todosOsJogos, type Champ } from '../game';
 import { Avatar } from './avatar';
 import { ClassIcon, isCritStepEvent } from './battleFx';
-import { MatchViewer, SPEEDS } from './BattleView';
+import { FeedSlot, MatchViewer, SPEEDS } from './BattleView';
 import { FormationMap, initials, slotsFromChars } from './field';
 import { Confetti, Toasts, useToasts, type Toast } from './fx';
 import { imageFor } from './images';
@@ -192,6 +192,7 @@ export function ChampionshipBoard({
 }: BoardProps) {
   const me = useMe();
   const [selected, setSelected] = useState<string | null>(null);
+  const [feedSlot, setFeedSlot] = useState<HTMLDivElement | null>(null);
   if (selectedRef) selectedRef.current = selected;
 
   // Na final a tela inteira fica dourada.
@@ -238,6 +239,7 @@ export function ChampionshipBoard({
           : `Rodada ${Math.min(champ.rodada, champ.totalRodadas)}`;
 
   return (
+    <FeedSlot.Provider value={feedSlot}>
     <div className="champ-live">
       <Toasts toasts={toasts} />
       {champ.campeao && <Confetti />}
@@ -350,8 +352,10 @@ export function ChampionshipBoard({
             <p className="panel__note">Você está só assistindo. Toque num jogo da lista para ver a luta.</p>
           </section>
         )}
+        <div ref={setFeedSlot} className="champ-live__feed-slot" />
       </aside>
     </div>
+    </FeedSlot.Provider>
   );
 }
 
