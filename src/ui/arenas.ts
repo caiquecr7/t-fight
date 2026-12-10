@@ -12,8 +12,20 @@ import temploDourado from '../assets/arenas/templo-dourado.jpg';
 import vulcao from '../assets/arenas/vulcao.jpg';
 import { hashSeed } from '../engine/rng';
 
+export type ArenaMapId =
+  | 'coliseu'
+  | 'vulcao'
+  | 'floresta'
+  | 'cyberpunk'
+  | 'gelo'
+  | 'ringue'
+  | 'oeste'
+  | 'castelo'
+  | 'espaco'
+  | 'templo-dourado';
+
 export interface ArenaMap {
-  id: string;
+  id: ArenaMapId;
   nome: string;
   src: string;
 }

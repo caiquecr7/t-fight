@@ -7,6 +7,7 @@ import { CLASSES, tierOf, TIER_NAME, type Tier } from '../engine/classes';
 import { formationName } from '../engine/formations';
 import { actorOf, applyEvents, describeEvent } from '../engine/playback';
 import { arenaFor } from './arenas';
+import { ArenaWeather } from './ArenaWeather';
 import { Avatar } from './avatar';
 import {
   animateCasterPulse,
@@ -377,6 +378,7 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
   return (
     <section className="viewer" aria-label={`${teamName(0)} x ${teamName(1)}`}>
       <CrowdLights eventos={eventos} step={step} sizes={[teams[0].membros.length, teams[1].membros.length]} />
+      <ArenaWeather mapId={arenaMap.id} scope="page" />
       <div className="viewer__top">
         <span className="viewer__label">{label}</span>
         <span className="viewer__map" title={`Mapa: ${arenaMap.nome}`}>
@@ -418,6 +420,7 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
 
       <div className="arena arena--compact crt" data-map={arenaMap.id} ref={arenaRef}>
         <div className="arena__bg" style={{ backgroundImage: `url(${arenaMap.src})` }} aria-hidden="true" />
+        <ArenaWeather mapId={arenaMap.id} scope="arena" />
         <dl className="arena__hud" aria-label="Resumo da luta">
           <StatRow label="De pé" a={vivos[0]} b={vivos[1]} />
           <StatRow label="Vida total" a={pvPct[0]} b={pvPct[1]} unit="%" />
