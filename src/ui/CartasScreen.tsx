@@ -174,7 +174,7 @@ export function CartasBoard({ view, now, actions, note, footer }: BoardProps) {
           ) : eu?.carta && !pronto ? (
             <>
               <span className="cartas__segredo">SÓ VOCÊ ESTÁ VENDO</span>
-              <div className="pcarta--vira">
+              <div className="pcarta--vira keep-motion">
                 <CartaFace carta={eu.carta} />
               </div>
               <button type="button" className="btn" onClick={() => run(actions.guardar)}>
@@ -206,30 +206,44 @@ export function CartasBoard({ view, now, actions, note, footer }: BoardProps) {
     );
   }
 
+  const tipoAtivo = ultima && (view.mostrando || pausa) ? CARTAS[ultima.defesa ?? ultima.carta ?? 'peter'].tipo : undefined;
+
   return (
     <div className="cartas">
       {titulo}
       <div className="rodadas">
-        <aside className="rodadas__lado" aria-label="Ordem das jogadas">
-          {eu?.carta && !eu.gasta && <CartaFace carta={eu.carta} size="sm" />}
-          <ol className="ordem">
-            {view.ordem.map((id, i) => {
-              const estado = daVez === id && !pausa ? 'agora' : i < view.vez || view.etapa === 'fim' ? 'jogou' : 'espera';
-              return (
-                <li key={id} data-estado={estado} aria-current={estado === 'agora' ? 'step' : undefined}>
-                  <span className="with-avatar">
-                    <Avatar id={id} nome={nomeDe(id)} />
-                    {id === meId ? 'Você' : nomeDe(id)}
-                  </span>
-                  <small>{estado === 'agora' ? 'AGORA' : estado === 'jogou' ? 'JOGOU' : 'ESPERA'}</small>
-                </li>
-              );
-            })}
-          </ol>
-          <p className="field__help">O time mais forte joga primeiro; o mais fraco fica com a última palavra.</p>
+        <aside className="rodadas__lado" aria-label="Sua carta e ordem das jogadas">
+          {eu?.carta && !eu.gasta && (
+            <section className="panel panel--compact rodadas__card-panel">
+              <h2 className="panel__title">Sua carta</h2>
+              <CartaFace carta={eu.carta} size="sm" />
+            </section>
+          )}
+          <section className="panel panel--compact rodadas__ordem-panel">
+            <h2 className="panel__title">Ordem</h2>
+            <ol className="ordem">
+              {view.ordem.map((id, i) => {
+                const estado = daVez === id && !pausa ? 'agora' : i < view.vez || view.etapa === 'fim' ? 'jogou' : 'espera';
+                return (
+                  <li key={id} data-estado={estado} aria-current={estado === 'agora' ? 'step' : undefined}>
+                    <span className="with-avatar">
+                      <Avatar id={id} nome={nomeDe(id)} />
+                      <span className="ordem__nome">{id === meId ? 'Você' : nomeDe(id)}</span>
+                    </span>
+                    <small>{estado === 'agora' ? 'AGORA' : estado === 'jogou' ? 'JOGOU' : 'ESPERA'}</small>
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="panel__note">Mais forte joga primeiro; mais fraco tem a última palavra.</p>
+          </section>
         </aside>
 
-        <section className={view.mostrando || pausa ? 'cartas__centro cartas__centro--jogada' : 'cartas__centro'} aria-live="polite">
+        <section
+          className={view.mostrando || pausa ? 'cartas__centro cartas__centro--jogada cartas__mesa' : 'cartas__centro cartas__mesa'}
+          data-tipo={tipoAtivo}
+          aria-live="polite"
+        >
           {ultima && (view.mostrando || pausa) ? (
             <>
               <Resultado key={view.jogadas.length} jogada={ultima} nomeDe={nomeDe} acabou={!view.mostrando || efeitoAcabou} />
@@ -242,7 +256,7 @@ export function CartasBoard({ view, now, actions, note, footer }: BoardProps) {
                     <p className="field__help">Passa sozinha em {segundos} s.</p>
                   </div>
                 ) : (
-                  <p>Esperando {nomeDe(daVez!)} passar a vez…</p>
+                  <p className="cartas__espera">Esperando {nomeDe(daVez!)} passar a vez…</p>
                 ))}
             </>
           ) : view.etapa === 'fim' ? (
@@ -273,6 +287,10 @@ export function CartasBoard({ view, now, actions, note, footer }: BoardProps) {
           ) : null}
           {erro && <p className="field__help field__help--error">{erro}</p>}
         </section>
+
+        <aside className="rodadas__historico" aria-label="Histórico das jogadas">
+          <HistoricoJogadas jogadas={view.jogadas} nomeDe={nomeDe} meId={meId} />
+        </aside>
       </div>
     </div>
   );
@@ -315,22 +333,102 @@ function Resultado({ jogada, nomeDe, acabou }: { jogada: Jogada; nomeDe: (id: st
       {cena && (
         <div className="jogada">
           <Palco cena={cena} />
-          <div className="jogada__cartas depois-do-efeito" data-visivel={acabou || undefined}>
+          <div className="jogada__cartas depois-do-efeito keep-motion" data-visivel={acabou || undefined}>
             <CartaJogada carta={jogada.carta!} nome={nomeDe(jogada.autor)} />
             {jogada.defesa && <CartaJogada carta={jogada.defesa} nome={nomeDe(jogada.alvo!)} />}
           </div>
         </div>
       )}
       {jogada.mudancas.length > 0 && (
-        <ul className="mudancas depois-do-efeito" data-visivel={acabou || undefined}>
-          {jogada.mudancas.map((m) => (
-            <li key={`${m.dono}:${m.slot}`}>
-              <strong>{nomeDe(m.dono)}</strong>: saiu {m.saiu.nome} ({m.saiu.ovr}), entrou {m.entrou.nome} ({m.entrou.ovr})
-            </li>
-          ))}
+        <ul className="mudancas depois-do-efeito keep-motion" data-visivel={acabou || undefined}>
+          {jogada.mudancas.map((m) => {
+            const diff = m.entrou.ovr - m.saiu.ovr;
+            return (
+              <li key={`${m.dono}:${m.slot}`} className="mudanca">
+                <strong className="mudanca__dono">{nomeDe(m.dono)}</strong>
+                <span className="mudanca__troca">
+                  <span className="mudanca__saiu">
+                    {m.saiu.nome} <small className="num">({m.saiu.ovr})</small>
+                  </span>
+                  <span className="mudanca__seta" aria-hidden="true">→</span>
+                  <span className="mudanca__entrou">
+                    {m.entrou.nome} <small className="num">({m.entrou.ovr})</small>
+                  </span>
+                </span>
+                {diff !== 0 && (
+                  <span className="mudanca__diff num" data-dir={diff > 0 ? 'up' : 'down'}>
+                    {diff > 0 ? `+${diff}` : diff}
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </>
+  );
+}
+
+/** Histórico compacto na coluna direita com tudo que já foi jogado nesta etapa. */
+function HistoricoJogadas({ jogadas, nomeDe, meId }: { jogadas: Jogada[]; nomeDe: (id: string) => string; meId: string | null }) {
+  const nome = (id: string) => (id === meId ? 'Você' : nomeDe(id));
+  const recentes = [...jogadas].reverse();
+  return (
+    <section className="panel panel--compact cartas-hist">
+      <h2 className="panel__title">Histórico</h2>
+      {recentes.length === 0 ? (
+        <p className="panel__note">Nenhuma jogada ainda.</p>
+      ) : (
+        <ol className="cartas-hist__list">
+          {recentes.map((j, i) => {
+            const c = j.carta ? CARTAS[j.carta] : null;
+            return (
+              <li key={jogadas.length - i} className="cartas-hist__item" data-latest={i === 0 || undefined}>
+                <div className="cartas-hist__top">
+                  <strong className="cartas-hist__who">{nome(j.autor)}</strong>
+                  {c ? (
+                    <span className="cartas-hist__tag" data-tipo={c.tipo}>
+                      {c.nome}
+                    </span>
+                  ) : (
+                    <span className="cartas-hist__tag cartas-hist__tag--hold">Segurou</span>
+                  )}
+                </div>
+                {j.alvo && (
+                  <p className="cartas-hist__sub">
+                    Alvo: <strong>{nome(j.alvo)}</strong>
+                    {j.defesa && (
+                      <span className="cartas-hist__def" data-tipo="defesa">
+                        {CARTAS[j.defesa].nome}
+                      </span>
+                    )}
+                  </p>
+                )}
+                {j.mudancas.length > 0 && (
+                  <ul className="cartas-hist__swaps">
+                    {j.mudancas.map((m) => {
+                      const diff = m.entrou.ovr - m.saiu.ovr;
+                      return (
+                        <li key={`${m.dono}:${m.slot}`}>
+                          <span className="cartas-hist__swap-text" title={`${nome(m.dono)}: ${m.saiu.nome} (${m.saiu.ovr}) → ${m.entrou.nome} (${m.entrou.ovr})`}>
+                            {m.saiu.nome} → <b>{m.entrou.nome}</b>
+                          </span>
+                          {diff !== 0 && (
+                            <span className="mudanca__diff num" data-dir={diff > 0 ? 'up' : 'down'}>
+                              {diff > 0 ? `+${diff}` : diff}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
   );
 }
 

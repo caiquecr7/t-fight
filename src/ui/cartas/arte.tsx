@@ -112,21 +112,21 @@ export function cenaDe(j: Jogada, nomeDe: (id: string) => string): Cena | null {
 function FaceDoPalco({ face, classe }: { face: Face; classe: string }) {
   if (face === '?')
     return (
-      <div className={`face ${classe}`} data-nivel="comum">
+      <div className={`face keep-motion ${classe}`} data-nivel="comum">
         <b>?</b>
         <span>sobrou</span>
       </div>
     );
   if ('quem' in face)
     return (
-      <div className={`face ${classe}`} data-nivel="comum">
+      <div className={`face keep-motion ${classe}`} data-nivel="comum">
         <b>{face.quem.slice(0, 1).toUpperCase()}</b>
         <span>{face.quem}</span>
       </div>
     );
   const nivel = tierOf(face.ovr);
   return (
-    <div className={`face ${classe}`} data-nivel={nivel}>
+    <div className={`face keep-motion ${classe}`} data-nivel={nivel}>
       <Portrait char={face} size="xs" />
       <span>{face.nome}</span>
       <small>
@@ -151,33 +151,33 @@ export function Palco({ cena }: { cena: Cena }) {
     for (const a of caixa.current?.getAnimations({ subtree: true }) ?? []) a.playbackRate = 1 / RITMO;
   }, []);
   return (
-    <div ref={caixa} className="palco-caixa" aria-hidden="true">
-      <div className={`palco n${cena.pecas.length} p-${cena.anim}`} data-tipo={CARTAS[cena.arte].tipo} style={tempos}>
+    <div ref={caixa} className="palco-caixa" data-tipo={CARTAS[cena.arte].tipo} aria-hidden="true">
+      <div className={`palco keep-motion n${cena.pecas.length} p-${cena.anim}`} data-tipo={CARTAS[cena.arte].tipo} style={tempos}>
         {cena.pecas.map((peca, i) => (
-          <div key={i} className={`peca m${i + 1}`} style={cena.intervalo ? ({ '--vira': `${cena.vira + i * cena.intervalo}s` } as CSSProperties) : undefined}>
+          <div key={i} className={`peca keep-motion m${i + 1}`} style={cena.intervalo ? ({ '--vira': `${cena.vira + i * cena.intervalo}s` } as CSSProperties) : undefined}>
             <FaceDoPalco face={peca.antes} classe={peca.depois ? 'face--antes face--some' : 'face--antes'} />
             {peca.depois && <FaceDoPalco face={peca.depois} classe="face--depois" />}
           </div>
         ))}
         {cena.anim === 'rolo' && (
-          <div className="rolo">
-            <div>
+          <div className="rolo keep-motion">
+            <div className="keep-motion">
               {NOMES_DO_ROLO.map((x, i) => (
                 <span key={i}>{x}</span>
               ))}
             </div>
           </div>
         )}
-        {defesa && <i className="bola" />}
-        <Icone carta={cena.arte} className="objeto" />
+        {defesa && <i className="bola keep-motion" />}
+        <Icone carta={cena.arte} className="objeto keep-motion" />
         {cena.particula &&
           Array.from({ length: 10 }, (_, i) => {
             const angulo = (i / 10) * Math.PI * 2;
             const estilo = { '--dx': `${Math.round(Math.cos(angulo) * 100)}px`, '--dy': `${Math.round(Math.sin(angulo) * 90)}px`, '--d': `${(i % 5) * 0.09}s` } as CSSProperties;
-            return <i key={i} className={`particula ${cena.particula}`} style={estilo} />;
+            return <i key={i} className={`particula keep-motion ${cena.particula}`} style={estilo} />;
           })}
         {cena.palavra && (
-          <div className="palavra">
+          <div className="palavra keep-motion">
             <span>{cena.palavra}</span>
           </div>
         )}

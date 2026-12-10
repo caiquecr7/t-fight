@@ -45,17 +45,59 @@
 .prontos small { font-family: var(--font-outlier); color: var(--color-muted); }
 .prontos li[data-pronto] small { color: var(--color-accent-2); }
 
-/* Rodadas: a ordem de um lado, a mesa no meio */
-.rodadas { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: var(--space-lg); align-items: start; }
-@media (max-width: 60rem) { .rodadas { grid-template-columns: minmax(0, 1fr); } .rodadas__lado { order: 2; } }
-.rodadas__lado { display: grid; gap: var(--space-md); justify-items: center; }
-.ordem { display: grid; gap: var(--space-2xs); width: 100%; list-style: none; margin: 0; padding: 0; }
-.ordem li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); padding: var(--space-xs); border: var(--rule-bar) solid transparent; background: var(--color-paper-2); }
-.ordem li[data-estado="agora"] { border-color: var(--color-accent-2); font-weight: 900; }
-.ordem li[data-estado="jogou"] { color: var(--color-muted); }
-.ordem small { font-family: var(--font-outlier); }
-.mudancas { display: grid; gap: var(--space-2xs); list-style: none; margin: 0; padding: 0; text-align: left; font-size: var(--text-sm); }
-.mudancas li { padding: var(--space-xs) var(--space-sm); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule); }
+/* Rodadas: sua carta + ordem à esquerda | mesa unificada no centro | histórico à direita */
+.screen:has(.rodadas) { max-width: 1700px; }
+.rodadas { display: grid; grid-template-columns: 235px minmax(0, 1fr) 260px; gap: var(--space-md); align-items: start; }
+@media (max-width: 78rem) { .rodadas { grid-template-columns: 220px minmax(0, 1fr) 235px; } }
+@media (max-width: 64rem) { .rodadas { grid-template-columns: minmax(0, 1fr); } .rodadas__lado { order: 2; } .rodadas__historico { order: 3; } }
+.rodadas__lado, .rodadas__historico { display: grid; gap: var(--space-md); position: sticky; top: 88px; min-width: 0; }
+@media (max-width: 64rem) { .rodadas__lado, .rodadas__historico { position: static; } }
+.rodadas__card-panel .pcarta--sm { max-width: none; }
+.ordem { display: grid; gap: 4px; width: 100%; list-style: none; margin: 0; padding: 0; }
+.ordem li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); padding: 6px 8px;
+  border: var(--rule-hair) solid color-mix(in oklab, var(--color-rule) 55%, transparent); border-radius: 6px; background: var(--color-paper); font-size: var(--text-sm); }
+.ordem li[data-estado="agora"] { border: var(--rule-bar) solid var(--color-accent-2); font-weight: 900; box-shadow: 0 0 14px color-mix(in oklab, var(--color-accent-2) 22%, transparent); }
+.ordem li[data-estado="jogou"] { color: var(--color-muted); opacity: 0.72; }
+.ordem__nome { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 7.5rem; }
+.ordem small { font-family: var(--font-outlier); font-size: 0.65rem; }
+
+/* Mesa central unificada */
+.cartas__mesa { padding: var(--space-lg); background: var(--color-paper-2); border: var(--rule-bar) solid var(--color-rule);
+  border-radius: var(--radius-card); box-shadow: var(--shadow-stage); min-height: 26rem; align-content: start; }
+.cartas__mesa[data-tipo] { border-top: 4px solid var(--tipo); }
+.cartas__espera { font-size: var(--text-sm); color: var(--color-muted); margin: var(--space-xs) 0 0; }
+
+/* Resumo visual das trocas (saiu → entrou + diferença de OVR) */
+.mudancas { display: grid; gap: 6px; list-style: none; margin: var(--space-xs) 0 0; padding: 0; width: 100%; max-width: 40rem; text-align: left; font-size: var(--text-sm); }
+.mudanca { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-xs); padding: 7px 12px;
+  background: var(--color-paper); border: var(--rule-hair) solid var(--color-rule); border-radius: 6px; }
+.mudanca__dono { color: var(--color-ink); }
+.mudanca__troca { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mudanca__saiu { color: var(--color-muted); text-decoration: line-through; }
+.mudanca__seta { color: var(--color-accent-2); font-weight: 900; }
+.mudanca__entrou { color: var(--color-ink); font-weight: 800; }
+.mudanca__diff { margin-left: auto; padding: 1px 6px; border-radius: 4px; font-size: var(--text-xs); font-weight: 900; }
+.mudanca__diff[data-dir="up"] { background: color-mix(in oklab, var(--color-success) 20%, var(--color-paper-3)); color: var(--color-success); }
+.mudanca__diff[data-dir="down"] { background: color-mix(in oklab, var(--color-error) 20%, var(--color-paper-3)); color: var(--color-error); }
+
+/* Histórico na coluna direita */
+.cartas-hist { min-width: 0; overflow: hidden; }
+.cartas-hist__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.cartas-hist__item { display: grid; gap: 4px; min-width: 0; padding: 7px 8px; border-radius: 6px; background: var(--color-paper);
+  border: var(--rule-hair) solid color-mix(in oklab, var(--color-rule) 55%, transparent); font-size: var(--text-xs); opacity: 0.82; }
+.cartas-hist__item[data-latest] { opacity: 1; border-color: color-mix(in oklab, var(--color-accent-2) 60%, var(--color-rule)); animation: slide-in var(--dur-short) var(--ease-out); }
+.cartas-hist__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 6px; min-width: 0; }
+.cartas-hist__who { color: var(--color-ink); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cartas-hist__tag { padding: 1px 6px; border-radius: 4px; font-size: 0.65rem; font-weight: 900; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: color-mix(in oklab, var(--tipo) 20%, var(--color-paper-3)); color: var(--tipo); border: 1px solid color-mix(in oklab, var(--tipo) 45%, transparent); }
+.cartas-hist__tag--hold { background: var(--color-paper-3); color: var(--color-muted); border-color: var(--color-rule); }
+.cartas-hist__sub { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0; color: var(--color-muted); min-width: 0; }
+.cartas-hist__def { padding: 0 5px; border-radius: 3px; font-size: 0.62rem; font-weight: 900;
+  background: color-mix(in oklab, var(--tipo) 22%, var(--color-paper-3)); color: var(--tipo); }
+.cartas-hist__swaps { list-style: none; margin: 0; padding: 4px 0 0; border-top: var(--rule-hair) dashed color-mix(in oklab, var(--color-rule) 60%, transparent); display: grid; gap: 3px; min-width: 0; }
+.cartas-hist__swaps li { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--color-ink-2); }
+.cartas-hist__swap-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
+.cartas-hist__swap-text b { color: var(--color-ink); }
 
 /* A jogada na mesa: o palco e, quando o efeito termina, a carta ao lado */
 .jogada { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-lg); }
@@ -85,8 +127,12 @@
 .cartas .teams-grid { width: 100%; text-align: left; }
 
 /* ---------- Palco ---------- */
-.palco-caixa { width: 362px; height: 358px; }
-.palco { position: relative; width: 226px; height: 224px; overflow: hidden; scale: 1.6; transform-origin: top left; background: var(--color-paper); border: 1px solid var(--color-rule); box-sizing: border-box; text-align: center; }
+.palco-caixa { width: 362px; height: 358px; border-radius: 12px; overflow: hidden;
+  border: var(--rule-bar) solid color-mix(in oklab, var(--tipo, var(--color-rule)) 55%, var(--color-rule));
+  box-shadow: 0 0 26px color-mix(in oklab, var(--tipo, transparent) 22%, transparent), 0 8px 20px rgb(0 0 0 / 0.45); }
+.palco { position: relative; width: 226px; height: 224px; overflow: hidden; scale: 1.6; transform-origin: top left;
+  background: radial-gradient(circle at 50% 45%, color-mix(in oklab, var(--tipo, var(--color-paper-3)) 12%, var(--color-paper-2)), var(--color-paper) 75%);
+  box-sizing: border-box; text-align: center; }
 @media (max-width: 30rem) { .palco-caixa { width: 282px; height: 280px; } .palco { scale: 1.25; } }
 .peca { position: absolute; top: 56px; width: 68px; height: 100px; }
 .n1 .m1 { left: 78px; }
@@ -186,6 +232,3 @@
 /* Peter */
 .p-nada .objeto { width: 34px; height: 34px; top: 162px; animation: ct-grilo 1.7s linear forwards; }
 @keyframes ct-grilo { 0% { opacity: 1; transform: translate(-110px, 0); } 20% { transform: translate(-60px, -16px); } 30% { transform: translate(-40px, 0); } 60% { transform: translate(-40px, 0); } 75% { transform: translate(30px, -18px); } 90% { opacity: 1; transform: translate(70px, 0); } 100% { opacity: 0; transform: translate(110px, 0); } }
-
-/* Movimento reduzido: a regra geral encurta as animações; aqui some também a espera delas. */
-@media (prefers-reduced-motion: reduce) { .palco, .palco * { animation-delay: 0ms !important; } }
