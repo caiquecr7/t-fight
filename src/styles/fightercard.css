@@ -2,8 +2,8 @@
    A raridade muda a carta inteira: Tiriça é gasta e torta, Comum é lisa, Raro brilha em laranja
    com holograma fraco, Lendário tem holograma forte, aura pulsando e um reflexo que passa. */
 
-.fcard { --tc: oklch(68% 0.03 295); position: relative; width: 8.15rem; display: grid; gap: 7px; }
-.arena__cards[data-many] .fcard { width: 7rem; }
+.fcard { --tc: oklch(68% 0.03 295); position: relative; width: 8.15rem; display: grid; gap: 6px; }
+.arena__cards[data-many] .fcard { width: 7.15rem; }
 .fcard__card { position: relative; box-sizing: border-box; padding: 5px; border: 3px solid var(--tc); border-radius: 12px; overflow: hidden;
   background: linear-gradient(165deg, color-mix(in oklab, var(--tc) 14%, var(--color-paper-3)) 0%, var(--color-paper-2) 55%, var(--color-paper) 100%);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(0 0 0 / 0.35), 0 8px 18px rgb(0 0 0 / 0.45); }

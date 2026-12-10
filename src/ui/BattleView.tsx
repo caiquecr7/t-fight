@@ -6,6 +6,7 @@ import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
 import { CLASSES, tierOf, TIER_NAME, type Tier } from '../engine/classes';
 import { formationName } from '../engine/formations';
 import { actorOf, applyEvents, describeEvent } from '../engine/playback';
+import { arenaFor } from './arenas';
 import { Avatar } from './avatar';
 import {
   animateCasterPulse,
@@ -368,6 +369,7 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
   const vivos = ([0, 1] as const).map((s) => fighters.filter((f) => f.team === s && f.pv > 0).length);
   const pvPct = pv.map((v, i) => Math.round((100 * v) / Math.max(1, pvMax[i])));
   const lances = shown.filter((e) => e.tipo !== 'rodada').slice(-7).reverse();
+  const arenaMap = arenaFor(ids, label);
   useFightSounds(eventos, step, mine);
 
   const feedPanel = <BattleFeed lances={lances} total={shown.length} nameOf={nameOf} teamName={teamName} />;
@@ -377,6 +379,9 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
       <CrowdLights eventos={eventos} step={step} sizes={[teams[0].membros.length, teams[1].membros.length]} />
       <div className="viewer__top">
         <span className="viewer__label">{label}</span>
+        <span className="viewer__map" title={`Mapa: ${arenaMap.nome}`}>
+          {arenaMap.nome}
+        </span>
         <span className="viewer__clock" data-live={(live && !done) || undefined}>
           {done ? 'Encerrada' : step === 0 ? 'Vai começar' : `Turno ${round?.n ?? 1}`}
           {!done && round && round.fadiga > 1 && <span className="viewer__fatigue"> · fadiga +{Math.round((round.fadiga - 1) * 100)}%</span>}
@@ -387,14 +392,16 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
       <div className="scoreboard">
         {([0, 1] as const).map((s) => (
           <div key={s} className="scoreboard__team" data-side={s}>
-            <Avatar id={ids[s]} nome={teams[s].nome} size="md" />
-            <span className="scoreboard__name">
-              {teams[s].nome}
-              {mine === s && <span className="scoreboard__you">você</span>}
-            </span>
-            <span className="scoreboard__meta">
-              {teams[s].formacao ? `${formationName(teams[s].formacao!)} · ` : ''}
-              {stanceName(teams[s].postura)}
+            <Avatar id={ids[s]} nome={teams[s].nome} size="sm" />
+            <span className="scoreboard__info">
+              <span className="scoreboard__name">
+                {teams[s].nome}
+                {mine === s && <span className="scoreboard__you">você</span>}
+              </span>
+              <span className="scoreboard__meta">
+                {teams[s].formacao ? `${formationName(teams[s].formacao!)} · ` : ''}
+                {stanceName(teams[s].postura)}
+              </span>
             </span>
           </div>
         ))}
@@ -409,7 +416,8 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
         </p>
       </div>
 
-      <div className="arena arena--compact crt" ref={arenaRef}>
+      <div className="arena arena--compact crt" data-map={arenaMap.id} ref={arenaRef}>
+        <div className="arena__bg" style={{ backgroundImage: `url(${arenaMap.src})` }} aria-hidden="true" />
         <dl className="arena__hud" aria-label="Resumo da luta">
           <StatRow label="De pé" a={vivos[0]} b={vivos[1]} />
           <StatRow label="Vida total" a={pvPct[0]} b={pvPct[1]} unit="%" />
@@ -700,7 +708,11 @@ function Side({ side, fighters, acting, lungingUid, critLungingUid, castingUid, 
         {ordered.map((col) => (
           <div key={col.linha} className="arena__col" data-linha={col.linha} data-empty={col.items.length === 0 || undefined}>
             <span className="lane__name">{col.linha === 'frente' ? 'Frente' : 'Trás'}</span>
-            <div className="arena__cards" data-many={col.items.length >= 4 || undefined}>
+            <div
+              className="arena__cards"
+              data-many={col.items.length >= 3 || undefined}
+              data-odd={(col.items.length === 3 || col.items.length === 5) || undefined}
+            >
               {col.items.map((x) => (
                 <FighterCard
                   key={x.uid}
