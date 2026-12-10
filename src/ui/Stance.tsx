@@ -13,14 +13,31 @@ export function stanceHint(s: Stance) {
   return `Dano causado ${pctText(r.dealt)}, recebido ${pctText(r.taken)}`;
 }
 
-export function StancePicker({ value, onChange, name, disabled }: { value: Stance; onChange: (s: Stance) => void; name: string; disabled?: boolean }) {
+function stanceShortHint(s: Stance) {
+  const r = RULES.stance[s];
+  return r.dealt === 1 ? 'Normal' : `${pctText(r.dealt)} / ${pctText(r.taken)}`;
+}
+
+export function StancePicker({
+  value,
+  onChange,
+  name,
+  disabled,
+  compact,
+}: {
+  value: Stance;
+  onChange: (s: Stance) => void;
+  name: string;
+  disabled?: boolean;
+  compact?: boolean;
+}) {
   return (
     <div className="stance__options">
       {STANCES.map((s) => (
-        <label key={s.id} className="stance__option">
+        <label key={s.id} className="stance__option" title={compact ? stanceHint(s.id) : undefined}>
           <input type="radio" name={name} value={s.id} checked={value === s.id} disabled={disabled} onChange={() => onChange(s.id)} />
           <span className="stance__name">{s.nome}</span>
-          <span className="stance__hint">{stanceHint(s.id)}</span>
+          <span className="stance__hint">{compact ? stanceShortHint(s.id) : stanceHint(s.id)}</span>
         </label>
       ))}
     </div>

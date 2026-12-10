@@ -546,21 +546,18 @@ interface SideProps {
   registerCard: (uid: string, el: HTMLDivElement | null) => void;
 }
 
-/** Um time no campo: trás e frente em colunas, com a frente virada para o centro.
- *  Linha vazia não aparece; a linha com mais cartas ganha mais largura para quebrá-las em duas colunas. */
+/** Um time no campo: trás e frente sempre fixas e alinhadas (frente sempre virada para o centro). */
 function Side({ side, fighters, acting, lungingUid, critLungingUid, castingUid, critCastingUid, fx, step, team, registerCard }: SideProps) {
   const mine = fighters.filter((x) => x.team === side);
-  const cols = (['tras', 'frente'] as const)
-    .map((linha) => ({ linha, items: mine.filter((x) => x.linha === linha) }))
-    .filter((col) => col.items.length > 0);
+  const cols = (['tras', 'frente'] as const).map((linha) => ({ linha, items: mine.filter((x) => x.linha === linha) }));
   const ordered = side === 0 ? cols : [...cols].reverse();
   return (
     <section className="arena__side" data-side={side} aria-label={`Time de ${team.nome}`}>
       <div className="arena__cols">
         {ordered.map((col) => (
-          <div key={col.linha} className="arena__col" data-linha={col.linha} style={{ flexGrow: col.items.length }}>
+          <div key={col.linha} className="arena__col" data-linha={col.linha} data-empty={col.items.length === 0 || undefined}>
             <span className="lane__name">{col.linha === 'frente' ? 'Frente' : 'Trás'}</span>
-            <div className="arena__cards">
+            <div className="arena__cards" data-many={col.items.length >= 4 || undefined}>
               {col.items.map((x) => (
                 <FighterCard
                   key={x.uid}

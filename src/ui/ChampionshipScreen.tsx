@@ -8,10 +8,11 @@ import { replay, standings, type Fixture, type MatchRecord } from '../engine/cha
 import { formationOf } from '../engine/formations';
 import { applyKnockout, applyRound, classificados, entrantName, leagueOver, ME, nextFixtures, startKnockout, temSemis, todosOsJogos, type Champ } from '../game';
 import { Avatar } from './avatar';
-import { isCritStepEvent } from './battleFx';
+import { ClassIcon, isCritStepEvent } from './battleFx';
 import { MatchViewer, SPEEDS } from './BattleView';
-import { FormationMap, slotsFromChars } from './field';
+import { FormationMap, initials, slotsFromChars } from './field';
 import { Confetti, Toasts, useToasts, type Toast } from './fx';
+import { imageFor } from './images';
 import { liveRecord, matchOver, newSession, partialRecord, useLiveSession, type LiveMatch, type LiveSession } from './live';
 import { sideOf as sideFor, useMe } from './me';
 import { play as playSound } from './sound';
@@ -653,13 +654,18 @@ function MyTeamPanel({ champ, lineup, postura, onPostura, running }: MyTeamProps
   const me = useMe()!;
   const chars = lineup.membros.map((m) => m.char);
   const f = formationOf(lineup.formacao!, chars);
+  const lanes = (['frente', 'tras'] as const).map((linha) => ({
+    linha,
+    label: linha === 'frente' ? 'Frente' : 'Trás',
+    membros: lineup.membros.filter((m) => m.linha === linha),
+  }));
   return (
-    <section className="panel" aria-labelledby="meu-time">
+    <section className="panel panel--compact" aria-labelledby="meu-time">
       <h2 id="meu-time" className="panel__title">
         Seu time e tática
       </h2>
       <p className="with-avatar my-team__name">
-        <Avatar id={me} nome={entrantName(champ, me)} size="md" />
+        <Avatar id={me} nome={entrantName(champ, me)} size="sm" />
         <span>
           {entrantName(champ, me)} <span className="scoreboard__you">você</span>
           <span className="my-team__meta">{f.nome}</span>
@@ -668,20 +674,40 @@ function MyTeamPanel({ champ, lineup, postura, onPostura, running }: MyTeamProps
 
       <fieldset className="field stance stance--compact">
         <legend>Postura</legend>
-        <StancePicker value={postura} onChange={onPostura} name="postura-camp" disabled={!!champ.campeao} />
+        <StancePicker value={postura} onChange={onPostura} name="postura-camp" disabled={!!champ.campeao} compact />
       </fieldset>
       <p className="panel__note">
-        {running ? 'Sua escolha vale na hora: a luta usa a nova postura a partir da próxima rodada.' : 'Dá para trocar também durante a luta.'}
+        {running ? 'Vale na próxima rodada da luta.' : 'Pode trocar durante a luta.'}
       </p>
 
-      <div className="my-team__map">
-        <FormationMap
-          slots={slotsFromChars(f, chars)}
-          size="mini"
-          label={`Seu time: ${f.nome}`}
-        />
+      <div className="my-team__roster" aria-label={`Seu time: ${f.nome}`}>
+        {lanes.map((lane) => (
+          <div key={lane.linha} className="my-team__lane" data-linha={lane.linha}>
+            <span className="my-team__lane-label">{lane.label}</span>
+            {lane.membros.length === 0 ? (
+              <span className="my-team__empty">Vazio</span>
+            ) : (
+              <ul className="my-team__list">
+                {lane.membros.map((m, idx) => {
+                  const src = imageFor(m.char.id);
+                  return (
+                    <li key={`${m.char.id}-${idx}`} className="my-team__unit" data-classe={m.char.classe}>
+                      <span className="my-team__thumb">
+                        {src ? <img src={src} alt={m.char.nome} /> : <span aria-hidden="true">{initials(m.char.nome)}</span>}
+                      </span>
+                      <span className="my-team__unit-name">{m.char.nome}</span>
+                      <span className="my-team__unit-cls" aria-hidden="true">
+                        <ClassIcon classe={m.char.classe} />
+                      </span>
+                      <span className="my-team__unit-ovr num">{m.char.ovr}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        ))}
       </div>
-
     </section>
   );
 }
