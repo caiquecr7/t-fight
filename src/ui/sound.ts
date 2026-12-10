@@ -9,7 +9,11 @@ export type SoundName =
   | 'compra' // você arrematou
   | 'vendido' // outro arrematou
   | 'apito' // começa a rodada
+  | 'critico-carga' // carregando poder no ataque crítico físico
+  | 'critico-impacto' // estouro do impacto crítico físico
   | 'magia' // explosão do mago
+  | 'magia-critico-carga' // carregando super magia crítica do mago
+  | 'magia-critico-impacto' // estouro prismático da magia crítica do mago
   | 'cura' // luz de cura do curandeiro
   | 'ko' // lutador caiu
   | 'fim' // acabou uma luta que não é sua
@@ -122,10 +126,37 @@ export function play(name: SoundName, delaySec = 0) {
       for (let i = 0; i < 3; i++) tone(t + i * 0.05, 2100 + (i % 2) * 180, 0.05, { wave: 'sine', vol: 0.18 });
       tone(t + 0.15, 2200, 0.35, { wave: 'sine', vol: 0.2 });
       break;
+    case 'critico-carga':
+      // Som de energia subindo ("carregando poder") antes da pancada crítica.
+      tone(t, 220, 0.28, { wave: 'sawtooth', vol: 0.13, slide: 880 });
+      tone(t, 330, 0.28, { wave: 'triangle', vol: 0.17, slide: 1320 });
+      noise(t, 0.24, { vol: 0.08, freq: 2400, type: 'bandpass' });
+      break;
+    case 'critico-impacto':
+      // Estouro pesado com brilho agudo no instante exato do impacto crítico.
+      noise(t, 0.16, { vol: 0.42, freq: 1200 });
+      tone(t, 220, 0.2, { wave: 'triangle', vol: 0.38, slide: 52 });
+      melody(t, [[N.G5, 0.045], [N.C6, 0.16]], { wave: 'square', vol: 0.15 });
+      break;
     case 'magia':
       noise(t, 0.18, { vol: 0.32, freq: 1400 });
       tone(t, 280, 0.22, { wave: 'sawtooth', vol: 0.2, slide: 75 });
       tone(t, 760, 0.16, { wave: 'triangle', vol: 0.14, slide: 380 });
+      break;
+    case 'magia-critico-carga':
+      // Acorde arcano subindo com cintilação mágica enquanto o Super Rasengan cresce.
+      tone(t, 260, 0.36, { wave: 'sine', vol: 0.18, slide: 780 });
+      tone(t, 390, 0.36, { wave: 'triangle', vol: 0.16, slide: 1170 });
+      tone(t + 0.06, 520, 0.3, { wave: 'sine', vol: 0.12, slide: 1560 });
+      noise(t, 0.32, { vol: 0.1, freq: 3200, type: 'bandpass' });
+      break;
+    case 'magia-critico-impacto':
+      // Explosão arcana profunda + chuva de brilho prismático.
+      noise(t, 0.28, { vol: 0.45, freq: 1500 });
+      tone(t, 180, 0.32, { wave: 'sawtooth', vol: 0.28, slide: 42 });
+      tone(t, 110, 0.35, { wave: 'sine', vol: 0.42, slide: 36 });
+      melody(t + 0.02, [[N.E5, 0.04], [N.A5, 0.04], [N.C6, 0.05], [N.E6, 0.18]], { wave: 'triangle', vol: 0.18 });
+      noise(t + 0.04, 0.22, { vol: 0.12, freq: 5200, type: 'highpass' });
       break;
     case 'cura':
       melody(t, [[N.E5, 0.055], [N.G5, 0.055], [N.B5, 0.14]], { wave: 'sine', vol: 0.18 });

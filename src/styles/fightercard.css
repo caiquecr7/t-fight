@@ -45,8 +45,14 @@
 .fcard[data-acting] .fcard__card { outline: 3px solid var(--color-ink); outline-offset: 3px; }
 .fcard[data-lunging] { z-index: 30; will-change: transform; }
 .fcard[data-lunging] .fcard__card { box-shadow: 0 14px 28px rgb(0 0 0 / 0.55); }
+.fcard[data-crit-lunge] { z-index: 34; }
+.fcard[data-crit-lunge] .fcard__card { outline: 3px solid #fff7c2; outline-offset: 4px;
+  box-shadow: 0 0 18px #fff, 0 0 36px #ffe45e, 0 0 58px #ff9d00, 0 16px 32px rgb(0 0 0 / 0.65); }
 .fcard[data-casting] { z-index: 20; will-change: transform; }
 .fcard[data-casting] .fcard__card { box-shadow: 0 0 24px color-mix(in oklab, var(--cls) 75%, transparent); }
+.fcard[data-crit-cast] { z-index: 28; }
+.fcard[data-crit-cast] .fcard__card { outline: 3px solid #fff; outline-offset: 4px;
+  box-shadow: 0 0 18px #38f2ff, 0 0 34px #ff4fd8, 0 0 54px #ffe45e, 0 0 70px #8b5cf6; }
 .fcard__flash { position: absolute; inset: 0; pointer-events: none; z-index: 3; background: color-mix(in oklab, var(--color-crt-r) 38%, transparent); animation: fc-flash var(--dur-long) var(--ease-out) forwards; }
 .fcard__flash[data-heavy] { background: color-mix(in oklab, var(--color-accent-2) 45%, var(--color-crt-r)); animation: fc-flash-heavy var(--dur-long) var(--ease-out) forwards; }
 .fcard__heal-glow { position: absolute; inset: 0; pointer-events: none; z-index: 3;
@@ -75,6 +81,13 @@
 .arena__orb[data-kind="magia"] .arena__orb-tail { height: 26px; width: 110px;
   background: linear-gradient(90deg, transparent 0%, rgb(124 77 255 / 0.35) 45%, rgb(92 240 255 / 0.85) 85%, #fff 100%);
   filter: blur(4px); opacity: 0; animation: tail-streak inherit; }
+
+/* Super Rasengan CRÍTICO do Mago: maior, mais demorado e brilhando em várias cores ao mesmo tempo */
+.arena__orb[data-kind="magia-critico"] { width: 104px; height: 104px; z-index: 39; animation: super-rasengan-fly linear forwards;
+  filter: drop-shadow(0 0 14px #fff) drop-shadow(0 0 26px #38f2ff) drop-shadow(0 0 42px #ff4fd8) drop-shadow(0 0 60px #ffe45e); }
+.arena__orb[data-kind="magia-critico"] .arena__orb-tail { height: 38px; width: 155px;
+  background: linear-gradient(90deg, transparent 0%, rgb(139 92 246 / 0.45) 25%, rgb(255 79 216 / 0.78) 52%, rgb(56 242 255 / 0.9) 76%, rgb(255 228 94 / 0.95) 90%, #fff 100%);
+  filter: blur(5px); opacity: 0; animation: super-tail-streak inherit; }
 .rasengan__svg { width: 100%; height: 100%; overflow: visible; }
 .rasengan__spin-a { transform-origin: 50px 50px; animation: rg-spin-cw 220ms linear infinite; }
 .rasengan__spin-b { transform-origin: 50px 50px; animation: rg-spin-ccw 170ms linear infinite; }
@@ -96,17 +109,24 @@
 /* Explosão em vórtice quando o Rasengan acerta o time inimigo */
 .arena__burst { position: absolute; width: 220px; height: 220px; transform: translate(-50%, -50%); will-change: transform, opacity; animation: arena-burst var(--ease-out) forwards;
   filter: drop-shadow(0 0 22px #38d9ff) drop-shadow(0 0 38px rgb(139 92 246 / 0.8)); }
-.burst__svg { width: 100%; height: 100%; overflow: visible; }
+.arena__burst[data-kind="critico"] { width: 250px; height: 250px; z-index: 38; animation: crit-burst var(--ease-out) forwards;
+  filter: drop-shadow(0 0 18px #fff) drop-shadow(0 0 34px #ffe45e) drop-shadow(0 0 52px #ff8c00); }
+.arena__burst[data-kind="magia-critico"] { width: 290px; height: 290px; z-index: 39; animation: magic-crit-burst var(--ease-out) forwards;
+  filter: drop-shadow(0 0 16px #fff) drop-shadow(0 0 30px #38f2ff) drop-shadow(0 0 48px #ff4fd8) drop-shadow(0 0 68px #ffe45e); }
+.burst__svg, .crit-burst__svg { width: 100%; height: 100%; overflow: visible; }
 
 /* Números de dano/cura em camada acima de tudo (nunca cobertos pela carta atacante nem cortados ao mudar de lance) */
 .arena__popups { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
-.arena__popup { position: absolute; font-weight: 900; font-size: var(--text-xl); line-height: 1; white-space: nowrap;
+.arena__popup { position: absolute; display: grid; justify-items: center; font-weight: 900; font-size: var(--text-xl); line-height: 1; white-space: nowrap;
   text-shadow: 0 2px 0 var(--color-shade), 2px 0 0 var(--color-shade), -2px 0 0 var(--color-shade), 0 -1px 0 var(--color-shade), 0 4px 10px rgb(0 0 0 / 0.65);
   animation: arena-pop 850ms var(--ease-out) forwards; }
 .arena__popup[data-kind="dano"] { color: var(--color-accent); }
 .arena__popup[data-kind="forte"] { color: var(--color-accent); font-size: var(--text-2xl); }
 .arena__popup[data-kind="cura"] { color: var(--color-success); }
-.arena__popup[data-kind="critico"] { color: var(--color-accent-2); font-size: var(--text-2xl); }
+.arena__popup[data-kind="critico"] { color: #fff7b2; font-size: var(--text-3xl);
+  filter: drop-shadow(0 0 10px #ffe45e) drop-shadow(0 0 20px #ff8c00); }
+.arena__popup-tag { font-size: 0.6rem; letter-spacing: 0.14em; color: #fff; background: linear-gradient(90deg, #ff8c00, #ffd43b);
+  padding: 2px 5px; border-radius: 3px; margin-bottom: 2px; text-shadow: 0 1px 2px rgb(0 0 0 / 0.8); }
 .arena__popup[data-kind="erro"] { color: var(--color-ink-2); font-size: var(--text-md); font-style: italic; }
 
 @keyframes rasengan-fly {
@@ -119,6 +139,24 @@
   0%, 24% { opacity: 0; }
   45%, 95% { opacity: 0.95; }
   100% { opacity: 0.4; }
+}
+@keyframes super-rasengan-fly {
+  0% { transform: translate(var(--fx), var(--fy)) translate(-50%, -50%) scale(0.16); opacity: 0.35; }
+  34% { transform: translate(var(--fx), var(--fy)) translate(-50%, -50%) scale(1.18); opacity: 1; }
+  42% { transform: translate(var(--fx), var(--fy)) translate(-50%, -50%) scale(1.26); opacity: 1; }
+  72% { transform: translate(var(--mx), var(--my)) translate(-50%, -50%) scale(1.32); opacity: 1; }
+  100% { transform: translate(var(--tx), var(--ty)) translate(-50%, -50%) scale(1.15); opacity: 1; }
+}
+@keyframes super-tail-streak {
+  0%, 38% { opacity: 0; }
+  54%, 95% { opacity: 1; }
+  100% { opacity: 0.5; }
+}
+@keyframes magic-crit-burst {
+  0% { transform: translate(-50%, -50%) scale(0.18) rotate(0deg); opacity: 1; }
+  26% { transform: translate(-50%, -50%) scale(1.22) rotate(24deg); opacity: 1; }
+  58% { transform: translate(-50%, -50%) scale(1.38) rotate(48deg); opacity: 0.94; }
+  100% { transform: translate(-50%, -50%) scale(1.68) rotate(78deg); opacity: 0; }
 }
 @keyframes rg-spin-cw { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes rg-spin-ccw { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
@@ -133,6 +171,12 @@
   0% { transform: translate(-50%, -50%) scale(0.25) rotate(0deg); opacity: 1; }
   45% { opacity: 0.95; }
   100% { transform: translate(-50%, -50%) scale(1.45) rotate(45deg); opacity: 0; }
+}
+@keyframes crit-burst {
+  0% { transform: translate(-50%, -50%) scale(0.18) rotate(-12deg); opacity: 1; }
+  22% { transform: translate(-50%, -50%) scale(1.18) rotate(6deg); opacity: 1; }
+  55% { transform: translate(-50%, -50%) scale(1.32) rotate(16deg); opacity: 0.92; }
+  100% { transform: translate(-50%, -50%) scale(1.58) rotate(28deg); opacity: 0; }
 }
 @keyframes arena-pop {
   0% { opacity: 0; transform: translate(-50%, 6px) scale(0.6); }

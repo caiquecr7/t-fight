@@ -8,14 +8,18 @@ import { actorOf, applyEvents, describeEvent } from '../engine/playback';
 import { Avatar } from './avatar';
 import {
   animateCasterPulse,
+  animateMeleeCritLunge,
   animateMeleeLunge,
   animateTargetReaction,
   boxInArena,
   ClassIcon,
+  CritBurstSvg,
   effectsOf,
   hitFx,
   MagicBurstSvg,
+  MagicCritBurstSvg,
   MELEE_CLASSES,
+  RasenganCritSvg,
   RasenganSvg,
   type BurstFx,
   type Fx,
@@ -187,12 +191,19 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
       const ux = vx / dist;
       const uy = vy / dist;
       const heavy = current.critico || current.golpeForte;
+      const isMeleeCrit = isMeleeAttack && current.critico && !current.errou;
       const effect = hitFx(current, current.dano, current.golpeForte);
-      const dur = Math.round(Math.min(Math.max(stepMs * 0.9, 200), 680));
-      const impactRatio = isMeleeAttack ? 0.42 : 0.46;
+      const dur = isMeleeCrit
+        ? Math.round(Math.min(Math.max(stepMs * 1.42, 340), 960))
+        : Math.round(Math.min(Math.max(stepMs * 0.9, 200), 680));
+      const impactRatio = isMeleeCrit ? 0.48 : isMeleeAttack ? 0.42 : 0.46;
       const impactMs = Math.round(dur * impactRatio);
 
-      if (isMeleeAttack) {
+      if (isMeleeCrit) {
+        const stopDist = Math.max(0, dist - aBox.width * 0.56);
+        runningAnims.current.push(animateMeleeCritLunge(attackerEl, ux, uy, stopDist, { dur, impactRatio }));
+        play('critico-carga');
+      } else if (isMeleeAttack) {
         const stopDist = Math.max(0, dist - aBox.width * 0.62);
         runningAnims.current.push(animateMeleeLunge(attackerEl, ux, uy, stopDist, { heavy, dur, impactRatio }));
       } else {
@@ -212,10 +223,21 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
 
       impactTimer = window.setTimeout(() => {
         if (activeOrbId !== undefined) setOrbs((prev) => prev.filter((o) => o.id !== activeOrbId));
+        if (isMeleeCrit) {
+          spawnBurst({
+            kind: 'critico',
+            x: tBox.x - ux * 16,
+            y: tBox.y - uy * 10,
+            dur: Math.round(Math.max(dur * 0.72, 480)),
+          });
+          play('critico-impacto');
+        }
         setImpactedStep(step);
         spawnPopup(current.alvo, effect);
-        const reactDur = Math.round(Math.max(dur * 0.55, 140));
-        runningAnims.current.push(animateTargetReaction(targetEl, ux, uy, { errou: current.errou, heavy, dur: reactDur }));
+        const reactDur = Math.round(Math.max(dur * 0.55, isMeleeCrit ? 260 : 140));
+        runningAnims.current.push(
+          animateTargetReaction(targetEl, ux, uy, { errou: current.errou, heavy, crit: isMeleeCrit, dur: reactDur }),
+        );
       }, impactMs);
     } else if (current.tipo === 'explosao') {
       const casterEl = cardRefs.current.get(current.ator);
@@ -231,36 +253,50 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
       const tBoxes = targets.map((t) => ({ ...t, box: boxInArena(t.el, arenaEl) }));
       const cx = tBoxes.reduce((s, t) => s + t.box.x, 0) / tBoxes.length;
       const cy = tBoxes.reduce((s, t) => s + t.box.y, 0) / tBoxes.length;
-      const dur = Math.round(Math.min(Math.max(stepMs * 0.94, 240), 740));
-      const impactMs = Math.round(dur * 0.56);
+      const isMageCrit = current.alvos.some((a) => a.critico && !a.errou);
+      const dur = isMageCrit
+        ? Math.round(Math.min(Math.max(stepMs * 1.48, 360), 1020))
+        : Math.round(Math.min(Math.max(stepMs * 0.94, 240), 740));
+      const impactMs = Math.round(dur * (isMageCrit ? 0.58 : 0.56));
 
-      runningAnims.current.push(animateCasterPulse(casterEl, Math.round(dur * 0.6)));
+      runningAnims.current.push(animateCasterPulse(casterEl, Math.round(dur * 0.65)));
+      if (isMageCrit) play('magia-critico-carga');
       activeOrbId = spawnOrb({
-        kind: 'magia',
+        kind: isMageCrit ? 'magia-critico' : 'magia',
         fromX: cBox.x,
         fromY: cBox.y,
         toX: cx,
         toY: cy,
-        arcY: 30,
+        arcY: isMageCrit ? 38 : 30,
         angleDeg: (Math.atan2(cy - cBox.y, cx - cBox.x) * 180) / Math.PI,
         dur: impactMs,
       });
 
       impactTimer = window.setTimeout(() => {
         if (activeOrbId !== undefined) setOrbs((prev) => prev.filter((o) => o.id !== activeOrbId));
-        spawnBurst({ kind: 'magia', x: cx, y: cy, dur: Math.round(Math.max(dur * 0.58, 260)) });
+        spawnBurst({
+          kind: isMageCrit ? 'magia-critico' : 'magia',
+          x: cx,
+          y: cy,
+          dur: Math.round(Math.max(dur * (isMageCrit ? 0.72 : 0.58), isMageCrit ? 500 : 260)),
+        });
         setImpactedStep(step);
-        const reactDur = Math.round(Math.max(dur * 0.5, 150));
+        const reactDur = Math.round(Math.max(dur * 0.5, isMageCrit ? 240 : 150));
         for (const t of tBoxes) {
           spawnPopup(t.hit.alvo, hitFx(t.hit, t.hit.dano, false));
           const vx = t.box.x - cx || (cx >= cBox.x ? 1 : -1);
           const vy = t.box.y - cy;
           const d = Math.hypot(vx, vy) || 1;
           runningAnims.current.push(
-            animateTargetReaction(t.el, vx / d, vy / d, { errou: t.hit.errou, heavy: t.hit.critico, dur: reactDur }),
+            animateTargetReaction(t.el, vx / d, vy / d, {
+              errou: t.hit.errou,
+              heavy: t.hit.critico,
+              crit: t.hit.critico && !t.hit.errou,
+              dur: reactDur,
+            }),
           );
         }
-        play('magia');
+        play(isMageCrit ? 'magia-critico-impacto' : 'magia');
       }, impactMs);
     } else if (current.tipo === 'cura') {
       const casterEl = cardRefs.current.get(current.ator);
@@ -314,7 +350,10 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
   const shown = eventos.slice(0, step);
   const acting = actorOf(current);
   const lungingUid = isMeleeAttack && current?.tipo === 'ataque' ? current.ator : null;
+  const critLungingUid = isMeleeAttack && current?.tipo === 'ataque' && current.critico && !current.errou ? current.ator : null;
   const castingUid = shouldAnimate && !isMeleeAttack && acting ? acting : null;
+  const critCastingUid =
+    shouldAnimate && current?.tipo === 'explosao' && current.alvos.some((a) => a.critico && !a.errou) ? current.ator : null;
   const fx = pendingImpact ? new Map<string, Fx>() : effectsOf(current);
   const round = [...shown].reverse().find((e) => e.tipo === 'rodada') as Extract<BattleEvent, { tipo: 'rodada' }> | undefined;
   const fim = shown.find((e) => e.tipo === 'fim') as Extract<BattleEvent, { tipo: 'fim' }> | undefined;
@@ -369,7 +408,9 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
           fighters={fighters}
           acting={acting}
           lungingUid={lungingUid}
+          critLungingUid={critLungingUid}
           castingUid={castingUid}
+          critCastingUid={critCastingUid}
           fx={fx}
           step={step}
           team={teams[0]}
@@ -386,7 +427,9 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
           fighters={fighters}
           acting={acting}
           lungingUid={lungingUid}
+          critLungingUid={critLungingUid}
           castingUid={castingUid}
+          critCastingUid={critCastingUid}
           fx={fx}
           step={step}
           team={teams[1]}
@@ -413,6 +456,7 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
             >
               <span className="arena__orb-tail keep-motion" />
               {o.kind === 'magia' && <RasenganSvg />}
+              {o.kind === 'magia-critico' && <RasenganCritSvg />}
             </span>
           ))}
           {bursts.map((b) => (
@@ -422,7 +466,7 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
               data-kind={b.kind}
               style={{ left: `${b.x}px`, top: `${b.y}px`, animationDuration: `${b.dur}ms` }}
             >
-              <MagicBurstSvg />
+              {b.kind === 'critico' ? <CritBurstSvg /> : b.kind === 'magia-critico' ? <MagicCritBurstSvg /> : <MagicBurstSvg />}
             </span>
           ))}
         </div>
@@ -434,6 +478,7 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
               data-kind={p.kind}
               style={{ left: `${p.x}px`, top: `${p.y}px` }}
             >
+              {p.kind === 'critico' && <span className="arena__popup-tag">CRÍTICO</span>}
               {p.kind === 'cura' ? `+${p.valor}` : p.kind === 'erro' ? 'Errou' : p.kind === 'critico' ? `-${p.valor}!` : `-${p.valor}`}
             </span>
           ))}
@@ -492,7 +537,9 @@ interface SideProps {
   fighters: Fighter[];
   acting: string | null;
   lungingUid: string | null;
+  critLungingUid: string | null;
   castingUid: string | null;
+  critCastingUid: string | null;
   fx: Map<string, Fx>;
   step: number;
   team: TeamInput;
@@ -501,7 +548,7 @@ interface SideProps {
 
 /** Um time no campo: trás e frente em colunas, com a frente virada para o centro.
  *  Linha vazia não aparece; a linha com mais cartas ganha mais largura para quebrá-las em duas colunas. */
-function Side({ side, fighters, acting, lungingUid, castingUid, fx, step, team, registerCard }: SideProps) {
+function Side({ side, fighters, acting, lungingUid, critLungingUid, castingUid, critCastingUid, fx, step, team, registerCard }: SideProps) {
   const mine = fighters.filter((x) => x.team === side);
   const cols = (['tras', 'frente'] as const)
     .map((linha) => ({ linha, items: mine.filter((x) => x.linha === linha) }))
@@ -520,7 +567,9 @@ function Side({ side, fighters, acting, lungingUid, castingUid, fx, step, team, 
                   f={x}
                   acting={acting === x.uid}
                   lunging={lungingUid === x.uid}
+                  critLunging={critLungingUid === x.uid}
                   casting={castingUid === x.uid}
+                  critCasting={critCastingUid === x.uid}
                   fx={fx.get(x.uid)}
                   step={step}
                   registerCard={registerCard}
@@ -542,7 +591,9 @@ function FighterCard({
   f,
   acting,
   lunging,
+  critLunging,
   casting,
+  critCasting,
   fx,
   step,
   registerCard,
@@ -550,7 +601,9 @@ function FighterCard({
   f: Fighter;
   acting: boolean;
   lunging: boolean;
+  critLunging: boolean;
   casting: boolean;
+  critCasting: boolean;
   fx?: Fx;
   step: number;
   registerCard: (uid: string, el: HTMLDivElement | null) => void;
@@ -570,7 +623,9 @@ function FighterCard({
       data-side={f.team}
       data-acting={acting || undefined}
       data-lunging={lunging || undefined}
+      data-crit-lunge={critLunging || undefined}
       data-casting={casting || undefined}
+      data-crit-cast={critCasting || undefined}
       data-ko={f.pv === 0 || undefined}
     >
       <div className="fcard__card">

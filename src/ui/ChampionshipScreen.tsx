@@ -8,6 +8,7 @@ import { replay, standings, type Fixture, type MatchRecord } from '../engine/cha
 import { formationOf } from '../engine/formations';
 import { applyKnockout, applyRound, classificados, entrantName, leagueOver, ME, nextFixtures, startKnockout, temSemis, todosOsJogos, type Champ } from '../game';
 import { Avatar } from './avatar';
+import { isCritStepEvent } from './battleFx';
 import { MatchViewer, SPEEDS } from './BattleView';
 import { FormationMap, slotsFromChars } from './field';
 import { Confetti, Toasts, useToasts, type Toast } from './fx';
@@ -435,9 +436,11 @@ function ReplayPlayer({ record, tickMs, label, speedControl }: ReplayProps) {
 
   useEffect(() => {
     if (done) return;
-    const id = window.setTimeout(() => setStep((s) => Math.min(total, s + 1)), tickMs);
+    const current = step > 0 ? result.eventos[step - 1] : undefined;
+    const delay = isCritStepEvent(current, result.inicial) ? Math.round(tickMs * 1.55) : tickMs;
+    const id = window.setTimeout(() => setStep((s) => Math.min(total, s + 1)), delay);
     return () => window.clearTimeout(id);
-  }, [step, done, total, tickMs]);
+  }, [step, done, total, tickMs, result.eventos, result.inicial]);
 
   return (
     <MatchViewer

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createBattle, type BattleEvent, type LiveBattle, type Stance, type TeamInput } from '../engine/battle';
 import { matchSeed, recordOf, type Fixture, type MatchRecord } from '../engine/championship';
 import { applyEvents } from '../engine/playback';
+import { isCritStepEvent } from './battleFx';
 
 export interface LiveMatch {
   fixture: Fixture;
@@ -97,12 +98,20 @@ export function useLiveSession(tickMs: number, handlers: Handlers) {
 
   useEffect(() => {
     if (!session || session.committed) return;
-    const id = window.setInterval(() => {
-      const before = session.matches.map(matchOver);
-      session.matches.forEach(advance);
-      settle(session, before);
-    }, tickMs);
-    return () => window.clearInterval(id);
+    let timer = 0;
+    const schedule = (delay: number) => {
+      timer = window.setTimeout(() => {
+        const before = session.matches.map(matchOver);
+        session.matches.forEach(advance);
+        settle(session, before);
+        if (session.committed) return;
+        // Dá um fôlego extra quando alguma luta disparou um Crítico especial, para a animação exagerada completar inteira.
+        const hasCrit = session.matches.some((m) => isCritStepEvent(m.eventos[m.shown - 1], m.battle.inicial));
+        schedule(hasCrit ? Math.round(tickMs * 1.55) : tickMs);
+      }, delay);
+    };
+    schedule(tickMs);
+    return () => window.clearTimeout(timer);
   }, [session, tickMs, settle]);
 
   /** Termina todas as lutas na hora (com as posturas atuais). */
