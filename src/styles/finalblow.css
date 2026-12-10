@@ -1,0 +1,163 @@
+/* Sequência cinematográfica do Golpe Final (~4,7s) antes da celebração do Campeão */
+
+.fb-modal { position: fixed; inset: 0; z-index: 460; display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(ellipse 80% 70% at 50% 50%, rgb(34 14 48 / 0.94) 0%, rgb(6 4 10 / 0.98) 80%);
+  animation: fb-in 0.28s var(--ease-out) both; }
+.fb-modal[data-stage="impact"] { animation: fb-shake 0.45s var(--ease-out); }
+
+/* Barras de cinema (letterbox) */
+.fb-bar { position: absolute; left: 0; right: 0; height: 54px; background: #050308; z-index: 8; pointer-events: none; }
+.fb-bar--top { top: 0; border-bottom: 2px solid rgb(255 212 59 / 0.4); animation: fb-bar-top 0.35s var(--ease-out) both; }
+.fb-bar--bot { bottom: 0; border-top: 2px solid rgb(255 212 59 / 0.4); animation: fb-bar-bot 0.35s var(--ease-out) both; }
+
+/* Linhas de velocidade radiais estilo anime */
+.fb-speedlines { position: absolute; left: 50%; top: 50%; width: 160vmax; height: 160vmax; margin: -80vmax 0 0 -80vmax; border-radius: 50%; pointer-events: none; z-index: 1;
+  background: repeating-conic-gradient(rgb(255 212 59 / 0.14) 0 2deg, transparent 2deg 9deg);
+  mask: radial-gradient(circle, transparent 16%, #000 54%);
+  animation: fb-spin 6s linear infinite; }
+
+.fb-header { position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 7; pointer-events: none; }
+.fb-kicker { display: inline-block; padding: 5px 22px; font-family: var(--font-display); font-size: clamp(1.35rem, 3vw, 2rem); letter-spacing: 0.08em;
+  color: #1f1200; background: linear-gradient(90deg, #ff8c00, #ffe45e, #ff8c00); border-radius: 4px; rotate: -3deg;
+  box-shadow: 0 0 24px rgb(255 212 59 / 0.85), 0 6px 18px rgb(0 0 0 / 0.65);
+  animation: fb-kicker-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* Palco central com as 2 cartas em ZOOM */
+.fb-arena { position: relative; z-index: 4; display: flex; align-items: center; justify-content: center; gap: clamp(2.5rem, 11vw, 11rem); width: min(920px, 92vw); perspective: 1200px; }
+
+.fb-card { position: relative; width: clamp(11.5rem, 20vw, 14.5rem); will-change: transform, opacity; }
+.fb-card__body { position: relative; z-index: 1; display: grid; gap: 8px; padding: 9px; border: 4px solid #ffd43b; border-radius: 16px; overflow: hidden;
+  background: linear-gradient(165deg, color-mix(in oklab, var(--cls) 24%, var(--color-paper-2)) 0%, var(--color-paper-2) 58%, var(--color-paper) 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 18px 42px rgb(0 0 0 / 0.72); }
+.fb-card__art { position: relative; display: grid; place-items: center; aspect-ratio: 1 / 0.88; border-radius: 9px; overflow: hidden;
+  border: 3px solid var(--cls); background: color-mix(in oklab, var(--cls) 24%, var(--color-paper-3)); font-family: var(--font-display); font-size: 2.5rem; }
+.fb-card__art img { width: 100%; height: 100%; object-fit: cover; }
+.fb-card__pips { position: absolute; top: 7px; left: 7px; padding: 1px 6px; border-radius: 3px; font-size: 0.65rem; letter-spacing: 1px; background: #ffd43b; color: #1f1200; font-weight: 900; }
+.fb-card__badge { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; background: var(--cls); color: var(--color-accent-ink); }
+.fb-card__name { font-size: 1.05rem; font-weight: 900; line-height: 1.1; text-align: center; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fb-card__cls { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; text-align: center; color: var(--cls); }
+
+/* Aura incandescente no atacante */
+.fb-card__aura { position: absolute; inset: -16px; border-radius: 22px; pointer-events: none; z-index: 0;
+  background: radial-gradient(circle, rgb(255 245 184 / 0.75) 0%, rgb(255 212 59 / 0.55) 45%, rgb(255 120 0 / 0.25) 72%, transparent 86%);
+  filter: blur(16px); animation: fb-aura 0.8s ease-in-out infinite alternate; }
+.fb-modal[data-magic] .fb-card__aura {
+  background: radial-gradient(circle, rgb(255 255 255 / 0.7) 0%, rgb(56 242 255 / 0.55) 42%, rgb(255 79 216 / 0.35) 70%, transparent 86%); }
+
+/* Estados da carta atacante ao longo dos 4,7s */
+.fb-card--atk { z-index: 5; animation: fb-atk-zoom 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.fb-modal[data-stage="zoom-def"]:not([data-magic]) .fb-card--atk { animation: fb-atk-charge 1.3s cubic-bezier(0.25, 0.8, 0.3, 1) forwards; }
+.fb-modal[data-stage="zoom-def"][data-magic] .fb-card--atk { animation: fb-atk-cast 1.3s ease-out forwards; }
+.fb-modal[data-stage="impact"]:not([data-magic]) .fb-card--atk,
+.fb-modal[data-stage="outro"]:not([data-magic]) .fb-card--atk { animation: fb-atk-slam 1.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.fb-modal[data-stage="impact"][data-magic] .fb-card--atk,
+.fb-modal[data-stage="outro"][data-magic] .fb-card--atk { transform: translateX(-14px) scale(1.04); }
+
+/* Estados da carta alvo (que vai morrer) */
+.fb-card--vic { z-index: 4; opacity: 0; transform: translateX(140px) scale(0.7); }
+.fb-card--vic .fb-card__body { border-color: var(--color-error); }
+.fb-modal[data-stage="zoom-def"] .fb-card--vic { animation: fb-vic-zoom 1.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.fb-modal[data-stage="impact"] .fb-card--vic,
+.fb-modal[data-stage="outro"] .fb-card--vic { opacity: 1; animation: fb-vic-ko 1.45s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.fb-modal[data-stage="impact"] .fb-card--vic .fb-card__body,
+.fb-modal[data-stage="outro"] .fb-card--vic .fb-card__body { filter: grayscale(0.85) brightness(0.65); transition: filter 0.45s ease 0.25s; }
+
+/* Barra de vida na carta alvo */
+.fb-hp { position: relative; display: grid; place-items: center; height: 22px; border-radius: 5px; overflow: hidden;
+  background: var(--color-paper-3); border: 1px solid var(--color-rule); }
+.fb-hp__fill { position: absolute; inset: 0; background: var(--cls, var(--color-accent)); transform-origin: left center; transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1); }
+.fb-hp__text { position: relative; z-index: 1; font-size: 0.78rem; font-weight: 900; color: #fff; text-shadow: 0 1px 3px #000; }
+
+/* Selo K.O. na carta destruída */
+.fb-card__ko { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-display); font-size: 3.1rem;
+  color: var(--color-error); text-shadow: 0 0 18px #000, 0 4px 0 #000; rotate: -10deg; z-index: 6; pointer-events: none;
+  animation: fb-ko-stamp 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.22s both; }
+
+/* Rasengan gigante em câmera lenta (quando golpe final é do Mago) */
+.fb-orb { position: absolute; left: 32%; top: 50%; width: 135px; height: 135px; z-index: 6; pointer-events: none;
+  filter: drop-shadow(0 0 18px #fff) drop-shadow(0 0 36px #38f2ff) drop-shadow(0 0 58px #ff4fd8);
+  animation: fb-orb-fly 1.25s cubic-bezier(0.3, 0.7, 0.2, 1) forwards; }
+
+/* Explosão gigante + Dano no impacto */
+.fb-burst { position: absolute; left: 50%; top: 48%; width: 380px; height: 380px; transform: translate(-50%, -50%); z-index: 7; pointer-events: none;
+  filter: drop-shadow(0 0 22px #fff) drop-shadow(0 0 42px #ffe45e) drop-shadow(0 0 64px #ff8c00);
+  animation: fb-burst-pop 0.95s var(--ease-out) forwards; }
+.fb-dmg { position: absolute; left: 50%; top: -18px; transform: translateX(-50%); display: grid; justify-items: center; z-index: 8; pointer-events: none;
+  font-family: var(--font-display); font-size: 2.8rem; line-height: 1; color: #fff7b2; white-space: nowrap;
+  text-shadow: 0 3px 0 #000, 0 0 18px #ffae00; animation: fb-dmg-pop 1.15s var(--ease-out) forwards; }
+.fb-dmg__tag { font-family: var(--font-body); font-size: 0.72rem; font-weight: 900; letter-spacing: 0.14em; color: #1f1200;
+  background: linear-gradient(90deg, #ff8c00, #ffd43b); padding: 2px 8px; border-radius: 3px; margin-bottom: 4px; text-shadow: none; }
+
+/* Clarão branco-dourado no impacto + transição dourada final */
+.fb-flash { position: absolute; inset: 0; z-index: 9; pointer-events: none; background: radial-gradient(circle, #ffffff 0%, #fff3a1 55%, #ff9d00 100%);
+  animation: fb-flash 0.55s var(--ease-out) forwards; }
+.fb-outro { position: absolute; inset: 0; z-index: 10; pointer-events: none; background: radial-gradient(circle, #ffffff 0%, #fff3a1 45%, #ffd43b 100%);
+  animation: fb-outro 0.65s ease-in forwards; }
+
+@keyframes fb-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fb-bar-top { from { transform: translateY(-100%); } to { transform: none; } }
+@keyframes fb-bar-bot { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes fb-spin { to { transform: rotate(360deg); } }
+@keyframes fb-kicker-in { 0% { transform: scale(2.4) rotate(-8deg); opacity: 0; } 65% { transform: scale(0.95) rotate(-3deg); opacity: 1; } 100% { transform: scale(1) rotate(-3deg); opacity: 1; } }
+@keyframes fb-aura { from { opacity: 0.72; transform: scale(0.95); } to { opacity: 1; transform: scale(1.1); } }
+
+@keyframes fb-atk-zoom {
+  0% { transform: translateX(-180px) scale(0.35) rotate(-14deg); opacity: 0; }
+  45% { transform: translateX(40px) scale(1.28) rotate(3deg); opacity: 1; }
+  100% { transform: translateX(20px) scale(1.22) rotate(0deg); opacity: 1; }
+}
+@keyframes fb-atk-charge {
+  0% { transform: translateX(20px) scale(1.22) rotate(0deg); }
+  55% { transform: translateX(-56px) translateY(-10px) scale(1.3) rotate(-14deg); }
+  100% { transform: translateX(150px) scale(1.34) rotate(14deg); }
+}
+@keyframes fb-atk-cast {
+  0% { transform: translateX(20px) scale(1.22); }
+  50% { transform: translateX(-16px) translateY(-14px) scale(1.28); }
+  100% { transform: translateX(-14px) scale(1.1); }
+}
+@keyframes fb-atk-slam {
+  0% { transform: translateX(165px) scale(1.34) rotate(14deg); }
+  22% { transform: translateX(155px) scale(1.28) rotate(11deg); }
+  100% { transform: translateX(-16px) scale(1.04) rotate(0deg); }
+}
+
+@keyframes fb-vic-zoom {
+  0% { transform: translateX(160px) scale(0.65) rotate(8deg); opacity: 0; }
+  38% { transform: translateX(0) scale(1.14) rotate(-2deg); opacity: 1; }
+  58% { transform: translateX(-4px) scale(1.14) rotate(2deg); opacity: 1; }
+  74% { transform: translateX(4px) scale(1.14) rotate(-2deg); opacity: 1; }
+  100% { transform: translateX(0) scale(1.12) rotate(0deg); opacity: 1; }
+}
+@keyframes fb-vic-ko {
+  0% { transform: translateX(0) scale(1.12) rotate(0deg); }
+  16% { transform: translateX(64px) translateY(-18px) scale(0.86) rotate(18deg); }
+  36% { transform: translateX(48px) translateY(8px) scale(0.95) rotate(10deg); }
+  100% { transform: translateX(52px) translateY(34px) scale(0.9) rotate(14deg); opacity: 0.72; }
+}
+@keyframes fb-orb-fly {
+  0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0.4; }
+  38% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+  100% { transform: translate(230px, -50%) scale(1.32); opacity: 1; }
+}
+@keyframes fb-burst-pop {
+  0% { transform: translate(-50%, -50%) scale(0.18) rotate(-12deg); opacity: 1; }
+  28% { transform: translate(-50%, -50%) scale(1.18) rotate(14deg); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1.55) rotate(36deg); opacity: 0; }
+}
+@keyframes fb-dmg-pop {
+  0% { transform: translate(-50%, 24px) scale(0.4); opacity: 0; }
+  22% { transform: translate(-50%, -16px) scale(1.3); opacity: 1; }
+  80% { transform: translate(-50%, -36px) scale(1.05); opacity: 1; }
+  100% { transform: translate(-50%, -54px) scale(1); opacity: 0; }
+}
+@keyframes fb-ko-stamp { 0% { transform: scale(2.8); opacity: 0; } 70% { transform: scale(0.92); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes fb-flash { 0% { opacity: 0.95; } 100% { opacity: 0; } }
+@keyframes fb-outro { 0% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes fb-shake {
+  0%, 100% { transform: none; }
+  15% { transform: translate(-10px, 6px); }
+  32% { transform: translate(10px, -7px); }
+  50% { transform: translate(-7px, 5px); }
+  70% { transform: translate(5px, -3px); }
+}

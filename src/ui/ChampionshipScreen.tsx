@@ -2,15 +2,17 @@
 // A rodada é jogada ao vivo: todas as lutas correm juntas e você pode assistir qualquer uma.
 // ChampionshipScreen roda as lutas no navegador (treino contra bots); ChampionshipBoard só mostra, e o online usa ele também.
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Stance, TeamInput } from '../engine/battle';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
 import { replay, standings, type Fixture, type MatchRecord } from '../engine/championship';
 import { formationOf } from '../engine/formations';
 import { applyKnockout, applyRound, classificados, entrantName, leagueOver, ME, nextFixtures, startKnockout, temSemis, todosOsJogos, type Champ } from '../game';
 import { Avatar } from './avatar';
 import { ClassIcon, isCritStepEvent } from './battleFx';
 import { FeedSlot, MatchViewer, SPEEDS } from './BattleView';
+import { ChampionCelebration } from './ChampionCelebration';
 import { FormationMap, initials, slotsFromChars } from './field';
+import { extractFinalBlow, FinalBlowOverlay, type FinalBlowData } from './FinalBlowOverlay';
 import { Confetti, Toasts, useToasts, type Toast } from './fx';
 import { imageFor } from './images';
 import { liveRecord, matchOver, newSession, partialRecord, useLiveSession, type LiveMatch, type LiveSession } from './live';
@@ -147,10 +149,9 @@ export function matchEndNotice(vencedor: 0 | 1 | null, side: 0 | 1, opp: string,
   else push('Derrota', `${opp} venceu esta.`, 'alerta');
 }
 
-/** Som e aviso quando sai o campeão. */
+/** Aviso quando sai o campeão (a fanfarra toca no ChampionshipBoard ao abrir a celebração após o Golpe Final). */
 export function championNotice(campeao: string | null, me: string | null, name: (id: string | null) => string, push: Push) {
   if (!campeao) return;
-  if (campeao === me) playSound('campeao', 1.1);
   push(campeao === me ? 'Campeão!' : 'Fim da final', campeao === me ? 'O título é seu.' : `${name(campeao)} leva o título.`);
 }
 
@@ -193,7 +194,99 @@ export function ChampionshipBoard({
   const me = useMe();
   const [selected, setSelected] = useState<string | null>(null);
   const [feedSlot, setFeedSlot] = useState<HTMLDivElement | null>(null);
+  const [finalBlow, setFinalBlow] = useState<FinalBlowData | null>(null);
+  const [finalReplay, setFinalReplay] = useState<{ record: MatchRecord; key: number } | null>(null);
+  const [showCelebration, setShowCelebration] = useState(false);
+  const prevChampRef = useRef<string | null>(champ.campeao);
+  const replayTimerRef = useRef<number | null>(null);
+  const finalSourceRef = useRef({ session, final: champ.final });
+  finalSourceRef.current = { session, final: champ.final };
   if (selectedRef) selectedRef.current = selected;
+
+  const decidingFinalRecord = champ.campeao ? (champ.final?.records.at(-1) ?? null) : null;
+
+  useEffect(() => {
+    return () => {
+      if (replayTimerRef.current !== null) window.clearTimeout(replayTimerRef.current);
+    };
+  }, []);
+
+  const handleFinalBlowDone = useCallback(() => {
+    setFinalBlow(null);
+    setShowCelebration(true);
+    playSound('campeao', 0.1);
+  }, []);
+
+  const handleReplayFinal = useCallback(() => {
+    const rec = finalSourceRef.current.final?.records.at(-1);
+    if (!rec) return;
+    if (replayTimerRef.current !== null) {
+      window.clearTimeout(replayTimerRef.current);
+      replayTimerRef.current = null;
+    }
+    setShowCelebration(false);
+    setFinalBlow(null);
+    setSelected(rec.fixtureId);
+    setFinalReplay((prev) => ({ record: rec, key: (prev?.key ?? 0) + 1 }));
+  }, []);
+
+  const handleFinalReplayComplete = useCallback((inicial: Fighter[], eventos: BattleEvent[]) => {
+    const blow = extractFinalBlow(inicial, eventos);
+    setFinalReplay(null);
+    if (replayTimerRef.current !== null) window.clearTimeout(replayTimerRef.current);
+    if (blow) {
+      replayTimerRef.current = window.setTimeout(() => {
+        replayTimerRef.current = null;
+        setFinalBlow(blow);
+      }, 350);
+    } else {
+      replayTimerRef.current = window.setTimeout(() => {
+        replayTimerRef.current = null;
+        setShowCelebration(true);
+      }, 450);
+    }
+  }, []);
+
+  // Assim que o campeão é definido (última carta da Final decisiva caiu), dispara o Golpe Final cinematográfico e em seguida a celebração épica.
+  useEffect(() => {
+    const prev = prevChampRef.current;
+    prevChampRef.current = champ.campeao;
+    if (!champ.campeao) {
+      if (replayTimerRef.current !== null) {
+        window.clearTimeout(replayTimerRef.current);
+        replayTimerRef.current = null;
+      }
+      setFinalReplay(null);
+      setFinalBlow(null);
+      setShowCelebration(false);
+      return;
+    }
+    if (champ.campeao !== prev) {
+      const { session: curSession, final: curFinal } = finalSourceRef.current;
+      let blow: FinalBlowData | null = null;
+      const m0 = curSession?.matches[0];
+      if (m0 && m0.eventos.length > 0) {
+        blow = extractFinalBlow(m0.battle.inicial, m0.eventos);
+      }
+      if (!blow) {
+        const lastFinal = curFinal?.records.at(-1);
+        if (lastFinal) {
+          const r = replay(lastFinal);
+          blow = extractFinalBlow(r.inicial, r.eventos);
+        }
+      }
+      if (blow) {
+        const captured = blow;
+        const id = window.setTimeout(() => setFinalBlow(captured), 350);
+        return () => window.clearTimeout(id);
+      }
+      const id = window.setTimeout(() => {
+        setShowCelebration(true);
+        playSound('campeao', 0.1);
+      }, 650);
+      return () => window.clearTimeout(id);
+    }
+  }, [champ.campeao]);
 
   // Na final a tela inteira fica dourada.
   const isFinal = !!champ.final;
@@ -242,7 +335,19 @@ export function ChampionshipBoard({
     <FeedSlot.Provider value={feedSlot}>
     <div className="champ-live">
       <Toasts toasts={toasts} />
-      {champ.campeao && <Confetti />}
+      {champ.campeao && !finalBlow && <Confetti />}
+      {finalBlow && <FinalBlowOverlay data={finalBlow} onDone={handleFinalBlowDone} />}
+      {champ.campeao && showCelebration && lineups[champ.campeao] && (
+        <ChampionCelebration
+          championId={champ.campeao}
+          championName={name(champ.campeao)}
+          isMe={champ.campeao === me}
+          lineup={lineups[champ.campeao]}
+          onClose={() => setShowCelebration(false)}
+          onReplayFinal={decidingFinalRecord ? handleReplayFinal : undefined}
+          primaryAction={action}
+        />
+      )}
 
       <aside className="champ-live__left">
         <section className="panel" aria-labelledby="classificacao">
@@ -300,7 +405,16 @@ export function ChampionshipBoard({
           </p>
         </section>
 
-        <GamesPanel champ={champ} session={session?.matches ?? []} selected={selected} onSelect={setSelected} name={name} />
+        <GamesPanel
+          champ={champ}
+          session={session?.matches ?? []}
+          selected={selected}
+          onSelect={(id) => {
+            setFinalReplay(null);
+            setSelected(id);
+          }}
+          name={name}
+        />
       </aside>
 
       <section className="champ-live__center" aria-labelledby="centro-titulo">
@@ -322,11 +436,26 @@ export function ChampionshipBoard({
 
         {champ.campeao && !running && (
           <p className="champion-band" role="status">
-            {champ.campeao === me ? 'Você' : name(champ.campeao)} leva o título.
+            <span>{champ.campeao === me ? 'Você' : name(champ.campeao)} leva o título.</span>
+            {lineups[champ.campeao] && (
+              <button type="button" className="champion-band__btn" onClick={() => setShowCelebration(true)}>
+                Ver celebração
+              </button>
+            )}
           </p>
         )}
 
-        {liveMatch ? (
+        {finalReplay ? (
+          <ReplayViewer
+            key={`final-replay-${finalReplay.key}`}
+            record={finalReplay.record}
+            tickMs={replayMs}
+            label={matchLabel(finalReplay.record, champ)}
+            speedControl={speedControl}
+            startFromLastTurn
+            onComplete={handleFinalReplayComplete}
+          />
+        ) : liveMatch ? (
           <LiveViewer key={liveMatch.fixture.id} m={liveMatch} running={running} label={matchLabel(liveMatch.fixture, champ)} stepMs={replayMs} />
         ) : record ? (
           <ReplayViewer key={record.fixtureId} record={record} tickMs={replayMs} label={matchLabel(record, champ)} speedControl={speedControl} />
@@ -335,7 +464,14 @@ export function ChampionshipBoard({
         )}
 
         {selected && !running && (
-          <button type="button" className="link-btn center-back" onClick={() => setSelected(null)}>
+          <button
+            type="button"
+            className="link-btn center-back"
+            onClick={() => {
+              setFinalReplay(null);
+              setSelected(null);
+            }}
+          >
             {upcoming ? 'Ver o próximo jogo' : 'Fechar a luta'}
           </button>
         )}
@@ -400,7 +536,16 @@ type ReplayProps = {
   tickMs: number;
   label: string;
   speedControl: ReactNode;
+  startFromLastTurn?: boolean;
+  onComplete?: (inicial: Fighter[], eventos: BattleEvent[]) => void;
 };
+
+function lastTurnStartStep(eventos: BattleEvent[]): number {
+  for (let i = eventos.length - 1; i >= 0; i--) {
+    if (eventos[i].tipo === 'rodada') return i + 1;
+  }
+  return 0;
+}
 
 /** Uma luta que já acabou, passada de novo do começo. */
 function ReplayViewer(props: ReplayProps) {
@@ -432,12 +577,22 @@ function ReplayViewer(props: ReplayProps) {
   return <ReplayPlayer {...props} record={{ ...record, luta }} />;
 }
 
-function ReplayPlayer({ record, tickMs, label, speedControl }: ReplayProps) {
+function ReplayPlayer({ record, tickMs, label, speedControl, startFromLastTurn, onComplete }: ReplayProps) {
   const me = useMe();
-  const result = replay(record);
+  const result = useMemo(() => replay(record), [record]);
   const total = result.eventos.length;
-  const [step, setStep] = useState(0);
+  const startStep = useMemo(() => (startFromLastTurn ? lastTurnStartStep(result.eventos) : 0), [startFromLastTurn, result.eventos]);
+  const [step, setStep] = useState(startStep);
   const done = step >= total;
+  const completedRef = useRef(false);
+
+  useEffect(() => {
+    if (!done) return;
+    if (onComplete && !completedRef.current) {
+      completedRef.current = true;
+      onComplete(result.inicial, result.eventos);
+    }
+  }, [done, onComplete, result.inicial, result.eventos]);
 
   useEffect(() => {
     if (done) return;
@@ -457,12 +612,12 @@ function ReplayPlayer({ record, tickMs, label, speedControl }: ReplayProps) {
       done={done}
       live={false}
       mine={sideFor(record, me)}
-      label={`${label} · replay`}
+      label={startFromLastTurn ? `${label} · último turno` : `${label} · replay`}
       stepMs={tickMs}
       controls={
         <div className="viewer__controls">
           {!done && speedControl}
-          <button type="button" className="link-btn" onClick={() => setStep(done ? 0 : total)}>
+          <button type="button" className="link-btn" onClick={() => setStep(done ? startStep : total)}>
             {done ? 'Rever' : 'Pular para o fim'}
           </button>
         </div>

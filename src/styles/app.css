@@ -363,7 +363,9 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
 .stance--compact .stance__option:has(input:checked) { border-color: var(--color-accent); }
 
 /* Championship */
-.champion-band { background: var(--color-accent); color: var(--color-accent-ink); font-weight: 900; font-size: var(--text-lg); letter-spacing: -0.01em; padding: var(--space-xs) var(--space-md); border-radius: var(--radius-card); animation: stamp-in var(--dur-long) var(--ease-out); }
+.champion-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); background: var(--color-accent); color: var(--color-accent-ink); font-weight: 900; font-size: var(--text-lg); letter-spacing: -0.01em; padding: var(--space-xs) var(--space-md); border-radius: var(--radius-card); animation: stamp-in var(--dur-long) var(--ease-out); }
+.champion-band__btn { padding: 3px 10px; border: 2px solid currentColor; border-radius: 4px; background: transparent; color: inherit; font: 900 var(--text-xs)/1.3 var(--font-body); cursor: pointer; }
+.champion-band__btn:hover { background: rgb(0 0 0 / 0.14); }
 .next-match { display: grid; gap: var(--space-sm); }
 .next-match__maps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); }
 .next-match__side { display: grid; gap: var(--space-xs); }
@@ -403,6 +405,8 @@ h2 { font-family: var(--font-body); font-weight: 900; font-size: var(--text-lg);
 .arena__fatigue { font-size: var(--text-sm); font-weight: 900; color: var(--color-accent); text-align: center; }
 .ko-mark { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-display); font-size: var(--text-2xl); color: var(--color-accent); rotate: -8deg; pointer-events: none; }
 .stamp--arena { border-radius: var(--radius-card); }
+.stamp--arena[data-outcome="vitoria"] .stamp__word { color: var(--color-accent-2); border-color: var(--color-accent-2); }
+.stamp--arena[data-outcome="derrota"] .stamp__word { color: var(--color-error); border-color: var(--color-error); }
 
 /* Floating numbers */
 .float-up { position: absolute; left: 0; top: -0.5rem; font-weight: 900; font-size: var(--text-xl); color: var(--color-accent-2); pointer-events: none; animation: float-up 900ms var(--ease-out) forwards; }

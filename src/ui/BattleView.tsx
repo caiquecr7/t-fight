@@ -505,12 +505,24 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
             </span>
           ))}
         </div>
-        {fim && (
-          <div className="stamp stamp--arena" role="status">
-            <span className="stamp__word">{fim.vencedor === null ? 'Empate' : 'Vitória'}</span>
-            <span className="stamp__detail">{fim.vencedor === null ? 'Ninguém venceu em 20 turnos' : teamName(fim.vencedor)}</span>
-          </div>
-        )}
+        {fim && (() => {
+          const isLoss = fim.vencedor !== null && mine !== undefined && fim.vencedor !== mine;
+          const isMyWin = fim.vencedor !== null && mine !== undefined && fim.vencedor === mine;
+          const word = fim.vencedor === null ? 'Empate' : isLoss ? 'Derrota' : 'Vitória';
+          const detail =
+            fim.vencedor === null
+              ? 'Ninguém venceu em 20 turnos'
+              : isLoss
+                ? `${teamName(fim.vencedor)} venceu`
+                : teamName(fim.vencedor);
+          const outcome = fim.vencedor === null ? 'empate' : isLoss ? 'derrota' : isMyWin ? 'vitoria' : undefined;
+          return (
+            <div className="stamp stamp--arena" data-outcome={outcome} role="status">
+              <span className="stamp__word keep-motion">{word}</span>
+              <span className="stamp__detail">{detail}</span>
+            </div>
+          );
+        })()}
       </div>
 
       {feedSlot ? createPortal(feedPanel, feedSlot) : feedPanel}

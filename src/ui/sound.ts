@@ -14,6 +14,9 @@ export type SoundName =
   | 'magia' // explosão do mago
   | 'magia-critico-carga' // carregando super magia crítica do mago
   | 'magia-critico-impacto' // estouro prismático da magia crítica do mago
+  | 'golpe-final-zoom' // zoom dramático do golpe final do campeonato
+  | 'golpe-final-zoom-2' // segundo zoom na carta que vai cair
+  | 'golpe-final-impacto' // impacto explosivo do golpe final
   | 'cura' // luz de cura do curandeiro
   | 'ko' // lutador caiu
   | 'fim' // acabou uma luta que não é sua
@@ -157,6 +160,26 @@ export function play(name: SoundName, delaySec = 0) {
       tone(t, 110, 0.35, { wave: 'sine', vol: 0.42, slide: 36 });
       melody(t + 0.02, [[N.E5, 0.04], [N.A5, 0.04], [N.C6, 0.05], [N.E6, 0.18]], { wave: 'triangle', vol: 0.18 });
       noise(t + 0.04, 0.22, { vol: 0.12, freq: 5200, type: 'highpass' });
+      break;
+    case 'golpe-final-zoom':
+      // Efeito de zoom cinematográfico (whoosh + bass drop + carga de tensão subindo).
+      noise(t, 0.42, { vol: 0.34, freq: 950, type: 'bandpass' });
+      tone(t, 96, 0.55, { wave: 'sine', vol: 0.48, slide: 38 });
+      tone(t + 0.48, 175, 1.65, { wave: 'sawtooth', vol: 0.13, slide: 740 });
+      tone(t + 0.48, 262, 1.65, { wave: 'triangle', vol: 0.15, slide: 1110 });
+      noise(t + 0.7, 1.35, { vol: 0.09, freq: 2600, type: 'bandpass' });
+      break;
+    case 'golpe-final-zoom-2':
+      // Segundo corte/zoom dramático na carta alvo.
+      noise(t, 0.28, { vol: 0.3, freq: 1500, type: 'bandpass' });
+      tone(t, 145, 0.34, { wave: 'triangle', vol: 0.38, slide: 52 });
+      break;
+    case 'golpe-final-impacto':
+      // Detonação final pesada + estilhaço cristalino.
+      noise(t, 0.48, { vol: 0.58, freq: 1100 });
+      tone(t, 155, 0.62, { wave: 'sine', vol: 0.55, slide: 28 });
+      tone(t, 275, 0.42, { wave: 'sawtooth', vol: 0.24, slide: 46 });
+      melody(t + 0.04, [[N.E6, 0.055], [N.C6, 0.075], [N.G5, 0.24]], { wave: 'square', vol: 0.14 });
       break;
     case 'cura':
       melody(t, [[N.E5, 0.055], [N.G5, 0.055], [N.B5, 0.14]], { wave: 'sine', vol: 0.18 });

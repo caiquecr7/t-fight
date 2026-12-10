@@ -1,0 +1,105 @@
+/* Celebração cinematográfica do campeão ao fim da Final */
+
+.champ-modal { position: fixed; inset: 0; z-index: 450; display: grid; place-items: center; padding: var(--space-lg); overflow: hidden;
+  background: radial-gradient(ellipse 80% 70% at 50% 45%, rgb(42 28 6 / 0.88) 0%, rgb(10 6 14 / 0.96) 78%);
+  backdrop-filter: blur(6px); animation: ch-fade-in 0.45s var(--ease-out) both; }
+
+/* Clarão dourado na entrada */
+.champ-fx__flash { position: absolute; inset: 0; pointer-events: none; z-index: 6; background: radial-gradient(circle, #ffffff 0%, #fff3a1 45%, #ffae00 100%);
+  animation: ch-flash 0.75s var(--ease-out) both; }
+
+/* Raios solares dourados girando atrás */
+.champ-fx__rays { position: absolute; left: 50%; top: 46%; width: 150vmax; height: 150vmax; margin: -75vmax 0 0 -75vmax; border-radius: 50%; pointer-events: none; z-index: 1;
+  background: repeating-conic-gradient(rgb(255 212 59 / 0.16) 0 7deg, transparent 7deg 18deg);
+  mask: radial-gradient(circle, #000 14%, transparent 62%);
+  animation: ch-rays-spin 22s linear infinite; }
+
+/* Faíscas e estrelas douradas subindo */
+.champ-fx__sparks, .champ-fx__confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.champ-fx__sparks { z-index: 2; }
+.champ-fx__confetti { z-index: 5; }
+.champ-fx__spark { position: absolute; bottom: -16px; border-radius: 50%; background: #ffe45e;
+  box-shadow: 0 0 8px #ffd43b, 0 0 18px #ff9d00; animation: ch-spark-up linear infinite; }
+.champ-fx__spark[data-star] { border-radius: 1px; rotate: 45deg; background: #fff7c2; box-shadow: 0 0 10px #fff, 0 0 20px #ffd43b; }
+.champ-fx__piece { position: absolute; top: -20px; width: 9px; height: 14px; border-radius: 2px; opacity: 0.9;
+  animation: ch-confetti linear infinite; }
+
+/* Conteúdo principal */
+.champ-stage { position: relative; z-index: 4; display: grid; justify-items: center; gap: var(--space-lg); width: min(1100px, 100%); text-align: center; }
+.champ-hero { display: grid; justify-items: center; gap: var(--space-xs); }
+.champ-crown { filter: drop-shadow(0 0 14px #ffd43b) drop-shadow(0 0 28px #ff9500); animation: ch-crown 2.2s ease-in-out infinite alternate; }
+.champ-title { margin: 0; font-family: var(--font-display); font-size: clamp(2.6rem, 6.5vw, 4.6rem); line-height: 0.95; letter-spacing: 0.04em;
+  background: linear-gradient(180deg, #ffffff 0%, #fff3a1 38%, #ffd43b 68%, #ff9500 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 18px rgb(255 212 59 / 0.85)) drop-shadow(0 6px 0 rgb(40 20 0 / 0.85));
+  animation: ch-title-pop 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both, ch-title-glow 2s 0.8s ease-in-out infinite alternate; }
+.champ-winner { display: inline-flex; align-items: center; gap: var(--space-sm); padding: 8px 18px 8px 10px; border-radius: 999px;
+  background: rgb(255 212 59 / 0.14); border: 2px solid rgb(255 212 59 / 0.6);
+  box-shadow: 0 0 24px rgb(255 180 0 / 0.35); animation: ch-slide-up 0.5s var(--ease-out) 0.3s both; }
+.champ-winner__text { display: grid; text-align: left; line-height: 1.15; }
+.champ-winner__text strong { font-size: var(--text-lg); color: #fff7c2; }
+.champ-winner__text span { font-size: var(--text-xs); color: var(--color-ink-2); font-weight: 700; }
+
+/* Desfile das cartas do time campeão */
+.champ-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-md); width: 100%; perspective: 1100px; padding: var(--space-xs) 0; }
+.champ-card-wrap { animation: ch-card-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) calc(0.32s + var(--i) * 0.11s) both; }
+.champ-card { position: relative; width: 10rem; transform-style: preserve-3d;
+  animation: ch-card-sway 2.8s var(--sway-delay, 0s) ease-in-out infinite alternate; }
+.champ-card__aura { position: absolute; inset: -10px; border-radius: 18px; pointer-events: none; z-index: 0;
+  background: radial-gradient(circle, rgb(255 243 161 / 0.55) 0%, rgb(255 212 59 / 0.42) 45%, rgb(255 149 0 / 0.2) 70%, transparent 85%);
+  filter: blur(12px); animation: ch-aura-pulse 1.8s var(--sway-delay, 0s) ease-in-out infinite alternate; }
+.champ-card__body { position: relative; z-index: 1; display: grid; gap: 6px; padding: 7px; border: 3px solid #ffd43b; border-radius: 13px; overflow: hidden;
+  background: linear-gradient(165deg, color-mix(in oklab, #ffd43b 24%, var(--color-paper-2)) 0%, var(--color-paper-2) 55%, var(--color-paper) 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 0 22px rgb(255 212 59 / 0.65), 0 14px 28px rgb(0 0 0 / 0.6); }
+.champ-card__art { position: relative; display: grid; place-items: center; aspect-ratio: 1 / 0.9; border-radius: 7px; overflow: hidden;
+  border: 2px solid var(--cls); background: color-mix(in oklab, var(--cls) 22%, var(--color-paper-3)); font-family: var(--font-display); font-size: 2rem; }
+.champ-card__art img { width: 100%; height: 100%; object-fit: cover; }
+.champ-card__pips { position: absolute; top: 5px; left: 5px; padding: 1px 5px; border-radius: 3px; font-size: 0.55rem; letter-spacing: 1px;
+  background: #ffd43b; color: #1f1300; font-weight: 900; box-shadow: 0 1px 3px rgb(0 0 0 / 0.6); }
+.champ-card__badge { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px;
+  background: var(--cls); color: var(--color-accent-ink); box-shadow: 0 1px 4px rgb(0 0 0 / 0.6); }
+.champ-card__ovr { position: absolute; bottom: 5px; right: 5px; padding: 1px 6px; border-radius: 4px; font-size: 0.72rem; font-weight: 900;
+  background: rgb(10 6 16 / 0.85); color: #ffe45e; border: 1px solid rgb(255 212 59 / 0.6); }
+.champ-card__name { font-size: 0.88rem; font-weight: 900; line-height: 1.1; color: #fff7c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.champ-card__cls { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--cls); }
+.champ-card__foil { position: absolute; inset: 0; pointer-events: none; opacity: 0.28; mix-blend-mode: color-dodge;
+  background: repeating-linear-gradient(115deg, transparent 0%, hsl(50 100% 60% / 0.55) 7%, hsl(150 100% 55% / 0.45) 14%, hsl(210 100% 62% / 0.45) 21%, hsl(290 100% 65% / 0.45) 28%, transparent 36%);
+  background-size: 260% 260%; }
+.champ-card__shine { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 36%, rgb(255 247 194 / 0.65) 50%, transparent 64%);
+  background-size: 260% 100%; background-position: 120% 0;
+  animation: ch-shine 2.6s var(--sway-delay, 0s) ease-in-out infinite; }
+
+.champ-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-sm); animation: ch-slide-up 0.5s var(--ease-out) 0.7s both; }
+.champ-actions__replay { display: inline-flex; align-items: center; gap: 0.45rem; border-color: rgb(255 212 59 / 0.7); color: #ffe45e; }
+.champ-actions__replay:hover { background: rgb(255 212 59 / 0.14); border-color: #ffe45e; color: #fff7c2; }
+
+@media (max-width: 50rem) {
+  .champ-card { width: 8rem; }
+}
+
+@keyframes ch-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ch-flash { 0% { opacity: 0.95; } 100% { opacity: 0; } }
+@keyframes ch-rays-spin { to { transform: rotate(360deg); } }
+@keyframes ch-crown { from { transform: translateY(0) scale(1); } to { transform: translateY(-6px) scale(1.08); } }
+@keyframes ch-title-pop { 0% { transform: scale(2.1); opacity: 0; } 65% { transform: scale(0.95); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes ch-title-glow {
+  from { filter: drop-shadow(0 0 14px rgb(255 212 59 / 0.75)) drop-shadow(0 6px 0 rgb(40 20 0 / 0.85)); }
+  to { filter: drop-shadow(0 0 30px rgb(255 243 161 / 1)) drop-shadow(0 0 48px rgb(255 157 0 / 0.8)) drop-shadow(0 6px 0 rgb(40 20 0 / 0.85)); } }
+@keyframes ch-slide-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes ch-card-in { 0% { opacity: 0; transform: translateY(48px) scale(0.75); } 100% { opacity: 1; transform: none; } }
+@keyframes ch-card-sway {
+  0% { transform: translateY(0px) rotateY(-13deg) rotateZ(-2.6deg); }
+  50% { transform: translateY(-10px) rotateY(0deg) rotateZ(0deg); }
+  100% { transform: translateY(-2px) rotateY(13deg) rotateZ(2.6deg); } }
+@keyframes ch-aura-pulse { from { opacity: 0.65; transform: scale(0.96); } to { opacity: 1; transform: scale(1.08); } }
+@keyframes ch-shine { 0% { background-position: 130% 0; } 55%, 100% { background-position: -130% 0; } }
+@keyframes ch-spark-up {
+  0% { transform: translate(0, 0) scale(0.5); opacity: 0; }
+  15% { opacity: 0.95; }
+  80% { opacity: 0.85; }
+  100% { transform: translate(var(--drift), -105vh) scale(0.2); opacity: 0; } }
+@keyframes ch-confetti {
+  0% { transform: translateY(0) rotate(0deg); opacity: 0.95; }
+  85% { opacity: 0.9; }
+  100% { transform: translateY(108vh) rotate(var(--spin)); opacity: 0; } }
