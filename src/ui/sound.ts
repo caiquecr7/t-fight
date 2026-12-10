@@ -9,6 +9,8 @@ export type SoundName =
   | 'compra' // você arrematou
   | 'vendido' // outro arrematou
   | 'apito' // começa a rodada
+  | 'magia' // explosão do mago
+  | 'cura' // luz de cura do curandeiro
   | 'ko' // lutador caiu
   | 'fim' // acabou uma luta que não é sua
   | 'vitoria'
@@ -119,6 +121,14 @@ export function play(name: SoundName, delaySec = 0) {
     case 'apito':
       for (let i = 0; i < 3; i++) tone(t + i * 0.05, 2100 + (i % 2) * 180, 0.05, { wave: 'sine', vol: 0.18 });
       tone(t + 0.15, 2200, 0.35, { wave: 'sine', vol: 0.2 });
+      break;
+    case 'magia':
+      noise(t, 0.18, { vol: 0.32, freq: 1400 });
+      tone(t, 280, 0.22, { wave: 'sawtooth', vol: 0.2, slide: 75 });
+      tone(t, 760, 0.16, { wave: 'triangle', vol: 0.14, slide: 380 });
+      break;
+    case 'cura':
+      melody(t, [[N.E5, 0.055], [N.G5, 0.055], [N.B5, 0.14]], { wave: 'sine', vol: 0.18 });
       break;
     case 'ko':
       noise(t, 0.18, { vol: 0.45, freq: 700 });

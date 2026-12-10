@@ -40,7 +40,7 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   teamSize: 5,
   lotMs: 10_000,
   bots: 3,
-  batalhaMs: 380,
+  batalhaMs: 520,
 };
 
 export interface Perfil {

@@ -9,14 +9,17 @@
   font-family: var(--font-display); font-size: 1.75rem; color: var(--color-ink);
   background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--cls) 24%, var(--color-paper-3)) 0 8px, color-mix(in oklab, var(--cls) 14%, var(--color-paper-3)) 8px 16px); }
 .fcard__pips { position: absolute; top: 7px; left: 7px; padding: 0 4px; font-size: 0.5rem; line-height: 1.4; letter-spacing: 1px; color: var(--color-accent-ink); background: var(--tc); }
+.fcard__badge { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 3px;
+  color: var(--color-accent-ink); background: var(--cls); box-shadow: 0 1px 3px rgb(0 0 0 / 0.55); }
 .fcard__name { min-height: 2.2em; font-size: 0.8rem; font-weight: 900; line-height: 1.1; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .fcard__foil, .fcard__shine { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
 .fcard__foil { mix-blend-mode: color-dodge; background-size: 320% 320%; background-position: 30% 40%;
   background-image: repeating-linear-gradient(115deg, transparent 0%, hsl(50 100% 60% / 0.55) 7%, hsl(150 100% 55% / 0.5) 14%, hsl(210 100% 62% / 0.5) 21%, hsl(290 100% 65% / 0.5) 28%, transparent 36%); }
 .fcard__shine { background: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / 0.5) 50%, transparent 58%); background-size: 260% 100%; background-position: 120% 0; }
-.fcard__hp { height: 8px; border: var(--rule-hair) solid var(--color-rule); }
-.fcard__hp .hp__fill { transition: transform var(--dur-short) var(--ease-out); }
+.hp.fcard__hp { position: relative; display: grid; place-items: center; height: 16px; border: var(--rule-hair) solid var(--color-rule); border-radius: 3px; }
+.fcard__hp .hp__fill { position: absolute; inset: 0; transition: transform var(--dur-short) var(--ease-out); }
+.fcard__hp-text { position: relative; z-index: 1; font-size: 0.65rem; font-weight: 900; line-height: 1; color: #fff; text-shadow: 0 1px 2px rgb(0 0 0 / 0.9), 0 0 4px rgb(0 0 0 / 0.75); letter-spacing: 0.02em; }
 
 /* Raridades */
 .fcard[data-tier="tirica"] { --tc: color-mix(in oklab, var(--color-muted) 50%, var(--color-paper)); }
@@ -37,26 +40,117 @@
 .fcard[data-tier="lendario"] .fcard__shine { opacity: 1; animation: fc-sweep 3.4s ease-in-out infinite; }
 .fcard[data-tier="lendario"] .fcard__name { color: var(--tc); }
 
-/* Na luta: vez de agir (contorno branco, para não se confundir com a moldura do lendário), dano e nocaute */
+/* Na luta: vez de agir (contorno branco, para não se confundir com a moldura do lendário), investida, conjuração, dano e cura */
 .fcard[data-acting] { z-index: var(--z-raised); }
 .fcard[data-acting] .fcard__card { outline: 3px solid var(--color-ink); outline-offset: 3px; }
-.fcard[data-acting][data-side="0"] { animation: lunge-right var(--dur-long) var(--ease-out); }
-.fcard[data-acting][data-side="1"] { animation: lunge-left var(--dur-long) var(--ease-out); }
-.fcard[data-hit] { animation: shake var(--dur-long) var(--ease-out); }
-.fcard[data-hit] .fcard__card::after { content: ""; position: absolute; inset: 0; background: color-mix(in oklab, var(--color-crt-r) 30%, transparent); animation: fc-flash var(--dur-long) var(--ease-out) forwards; }
+.fcard[data-lunging] { z-index: 30; will-change: transform; }
+.fcard[data-lunging] .fcard__card { box-shadow: 0 14px 28px rgb(0 0 0 / 0.55); }
+.fcard[data-casting] { z-index: 20; will-change: transform; }
+.fcard[data-casting] .fcard__card { box-shadow: 0 0 24px color-mix(in oklab, var(--cls) 75%, transparent); }
+.fcard__flash { position: absolute; inset: 0; pointer-events: none; z-index: 3; background: color-mix(in oklab, var(--color-crt-r) 38%, transparent); animation: fc-flash var(--dur-long) var(--ease-out) forwards; }
+.fcard__flash[data-heavy] { background: color-mix(in oklab, var(--color-accent-2) 45%, var(--color-crt-r)); animation: fc-flash-heavy var(--dur-long) var(--ease-out) forwards; }
+.fcard__heal-glow { position: absolute; inset: 0; pointer-events: none; z-index: 3;
+  background: radial-gradient(circle at 50% 50%, color-mix(in oklab, var(--color-success) 42%, transparent), transparent 72%);
+  animation: fc-heal-fade 600ms var(--ease-out) forwards; }
+.fcard__heal-ring { position: absolute; inset: 0; border-radius: 7px; pointer-events: none; overflow: hidden; z-index: 5; padding: 4px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
+  animation: fc-heal-fade 620ms ease-out forwards; }
+.fcard__heal-ring::before { content: ""; position: absolute; inset: -65%;
+  background: conic-gradient(from 0deg, transparent 0deg, transparent 140deg, color-mix(in oklab, var(--color-success) 65%, transparent) 215deg, #fff 312deg, var(--color-success) 348deg, transparent 360deg);
+  animation: fc-heal-spin 560ms linear forwards; }
 .fcard[data-ko] { opacity: 0.42; filter: grayscale(0.9); }
 .fcard[data-ko] .fcard__name { text-decoration: line-through; }
 .fcard[data-ko] .fcard__card, .fcard[data-ko] .fcard__shine { animation: none; }
 .fcard .ko-mark { inset: 0 0 1rem; }
-.fcard .float-up--battle { right: -6px; top: -14px; z-index: 2; }
 
+/* Camada de projéteis (Rasengan do Mago, luz verde de cura) e explosões acima das cartas */
+.arena__fx { position: absolute; inset: 0; pointer-events: none; z-index: 35; }
+.arena__orb { position: absolute; left: 0; top: 0; display: grid; place-items: center; border-radius: 50%; will-change: transform, opacity; }
+.arena__orb-tail { position: absolute; right: 50%; top: 50%; height: 14px; width: 0; border-radius: 999px; transform-origin: right center; transform: translateY(-50%) rotate(var(--ang)); pointer-events: none; }
+
+/* Rasengan do Mago: carrega girando na frente da carta e dispara com rastro brilhante */
+.arena__orb[data-kind="magia"] { width: 72px; height: 72px; animation: rasengan-fly linear forwards;
+  filter: drop-shadow(0 0 14px #38d9ff) drop-shadow(0 0 28px color-mix(in oklab, var(--class-mago) 85%, #38d9ff)); }
+.arena__orb[data-kind="magia"] .arena__orb-tail { height: 26px; width: 110px;
+  background: linear-gradient(90deg, transparent 0%, rgb(124 77 255 / 0.35) 45%, rgb(92 240 255 / 0.85) 85%, #fff 100%);
+  filter: blur(4px); opacity: 0; animation: tail-streak inherit; }
+.rasengan__svg { width: 100%; height: 100%; overflow: visible; }
+.rasengan__spin-a { transform-origin: 50px 50px; animation: rg-spin-cw 220ms linear infinite; }
+.rasengan__spin-b { transform-origin: 50px 50px; animation: rg-spin-ccw 170ms linear infinite; }
+
+/* Luz verde de cura e feixe de ataque do Curandeiro */
+.arena__orb[data-kind="cura"] { width: 22px; height: 22px; animation: orb-fly linear forwards;
+  background: radial-gradient(circle at 40% 40%, #fff 0%, #b8ffcf 35%, var(--color-success) 70%, transparent 100%);
+  box-shadow: 0 0 14px var(--color-success), 0 0 28px color-mix(in oklab, var(--color-success) 85%, transparent), 0 0 6px #fff; }
+.arena__orb[data-kind="cura"] .arena__orb-tail { height: 10px; width: 68px;
+  background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--color-success) 75%, transparent) 75%, #fff 100%);
+  filter: blur(2.5px); }
+.arena__orb[data-kind="luz"] { width: 16px; height: 16px; animation: orb-fly linear forwards;
+  background: radial-gradient(circle, #fff 0%, var(--color-accent-2) 50%, var(--color-success) 80%, transparent 100%);
+  box-shadow: 0 0 10px var(--color-success), 0 0 20px color-mix(in oklab, var(--color-accent-2) 75%, transparent); }
+.arena__orb[data-kind="luz"] .arena__orb-tail { height: 7px; width: 48px;
+  background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--color-accent-2) 70%, transparent) 80%, #fff 100%);
+  filter: blur(2px); }
+
+/* Explosão em vórtice quando o Rasengan acerta o time inimigo */
+.arena__burst { position: absolute; width: 220px; height: 220px; transform: translate(-50%, -50%); will-change: transform, opacity; animation: arena-burst var(--ease-out) forwards;
+  filter: drop-shadow(0 0 22px #38d9ff) drop-shadow(0 0 38px rgb(139 92 246 / 0.8)); }
+.burst__svg { width: 100%; height: 100%; overflow: visible; }
+
+/* Números de dano/cura em camada acima de tudo (nunca cobertos pela carta atacante nem cortados ao mudar de lance) */
+.arena__popups { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
+.arena__popup { position: absolute; font-weight: 900; font-size: var(--text-xl); line-height: 1; white-space: nowrap;
+  text-shadow: 0 2px 0 var(--color-shade), 2px 0 0 var(--color-shade), -2px 0 0 var(--color-shade), 0 -1px 0 var(--color-shade), 0 4px 10px rgb(0 0 0 / 0.65);
+  animation: arena-pop 850ms var(--ease-out) forwards; }
+.arena__popup[data-kind="dano"] { color: var(--color-accent); }
+.arena__popup[data-kind="forte"] { color: var(--color-accent); font-size: var(--text-2xl); }
+.arena__popup[data-kind="cura"] { color: var(--color-success); }
+.arena__popup[data-kind="critico"] { color: var(--color-accent-2); font-size: var(--text-2xl); }
+.arena__popup[data-kind="erro"] { color: var(--color-ink-2); font-size: var(--text-md); font-style: italic; }
+
+@keyframes rasengan-fly {
+  0% { transform: translate(var(--fx), var(--fy)) translate(-50%, -50%) scale(0.2); opacity: 0.4; }
+  26% { transform: translate(var(--fx), var(--fy)) translate(-50%, -50%) scale(1.08); opacity: 1; }
+  62% { transform: translate(var(--mx), var(--my)) translate(-50%, -50%) scale(1.22); opacity: 1; }
+  100% { transform: translate(var(--tx), var(--ty)) translate(-50%, -50%) scale(1.05); opacity: 1; }
+}
+@keyframes tail-streak {
+  0%, 24% { opacity: 0; }
+  45%, 95% { opacity: 0.95; }
+  100% { opacity: 0.4; }
+}
+@keyframes rg-spin-cw { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes rg-spin-ccw { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+@keyframes orb-fly {
+  0% { transform: translate(var(--fx), var(--fy)) translate(-50%, -50%) scale(0.45); opacity: 0.4; }
+  18% { opacity: 1; }
+  50% { transform: translate(var(--mx), var(--my)) translate(-50%, -50%) scale(1.18); opacity: 1; }
+  92% { opacity: 1; }
+  100% { transform: translate(var(--tx), var(--ty)) translate(-50%, -50%) scale(0.95); opacity: 0.9; }
+}
+@keyframes arena-burst {
+  0% { transform: translate(-50%, -50%) scale(0.25) rotate(0deg); opacity: 1; }
+  45% { opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) scale(1.45) rotate(45deg); opacity: 0; }
+}
+@keyframes arena-pop {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.6); }
+  16% { opacity: 1; transform: translate(-50%, -6px) scale(1.22); }
+  34% { opacity: 1; transform: translate(-50%, -14px) scale(1); }
+  72% { opacity: 1; transform: translate(-50%, -28px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -42px) scale(0.95); }
+}
+@keyframes fc-heal-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes fc-heal-fade { 0% { opacity: 0; } 18% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes fc-aura {
   from { box-shadow: 0 0 14px color-mix(in oklab, var(--tc) 45%, transparent), 0 0 36px oklch(80% 0.16 90 / 0.18); }
   to { box-shadow: 0 0 26px color-mix(in oklab, var(--tc) 75%, transparent), 0 0 64px oklch(80% 0.16 90 / 0.34); } }
 @keyframes fc-sweep { 0% { background-position: 120% 0; } 55%, 100% { background-position: -120% 0; } }
-@keyframes fc-flash { from { opacity: 1; } to { opacity: 0.35; } }
+@keyframes fc-flash { from { opacity: 1; } to { opacity: 0; } }
+@keyframes fc-flash-heavy { 0% { opacity: 1; } 30% { opacity: 0.85; } 100% { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .fcard, .fcard * { animation: none !important; }
+  .fcard__card, .fcard__shine { animation: none !important; }
   .fcard[data-tier="lendario"] .fcard__card { box-shadow: 0 0 20px color-mix(in oklab, var(--tc) 60%, transparent); }
 }

@@ -1,11 +1,27 @@
 // A partida no centro da tela do campeonato: placar, arena com os lutadores e lance a lance.
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
 import { CLASSES, tierOf, TIER_NAME, type Tier } from '../engine/classes';
 import { formationName } from '../engine/formations';
 import { actorOf, applyEvents, describeEvent } from '../engine/playback';
 import { Avatar } from './avatar';
+import {
+  animateCasterPulse,
+  animateMeleeLunge,
+  animateTargetReaction,
+  boxInArena,
+  ClassIcon,
+  effectsOf,
+  hitFx,
+  MagicBurstSvg,
+  MELEE_CLASSES,
+  RasenganSvg,
+  type BurstFx,
+  type Fx,
+  type OrbFx,
+  type PopupFx,
+} from './battleFx';
 import { CrowdLights } from './crowd';
 import { initials } from './field';
 import { imageFor } from './images';
@@ -15,28 +31,10 @@ import { STANCES } from './Stance';
 import '../styles/fightercard.css';
 
 export const SPEEDS = [
-  { id: 1, label: '1x', ms: 760 },
-  { id: 2, label: '2x', ms: 380 },
-  { id: 4, label: '4x', ms: 160 },
+  { id: 1, label: '1x', ms: 920 },
+  { id: 2, label: '2x', ms: 520 },
+  { id: 4, label: '4x', ms: 240 },
 ];
-
-/** Números que sobem do card no evento atual: dano, cura, golpe forte, crítico e erro. */
-type Fx = { valor: number; kind: 'dano' | 'cura' | 'forte' | 'critico' | 'erro' };
-
-function effectsOf(e: BattleEvent | undefined): Map<string, Fx> {
-  const fx = new Map<string, Fx>();
-  if (!e) return fx;
-  if (e.tipo === 'ataque') fx.set(e.alvo, hitFx(e, e.dano, e.golpeForte));
-  if (e.tipo === 'explosao') e.alvos.forEach((a) => fx.set(a.alvo, hitFx(a, a.dano, false)));
-  if (e.tipo === 'cura') fx.set(e.alvo, { valor: e.valor, kind: 'cura' });
-  return fx;
-}
-
-function hitFx(h: { errou: boolean; critico: boolean }, dano: number, forte: boolean): Fx {
-  if (h.errou) return { valor: 0, kind: 'erro' };
-  if (h.critico) return { valor: dano, kind: 'critico' };
-  return { valor: dano, kind: forte ? 'forte' : 'dano' };
-}
 
 /** Sons do que acabou de aparecer na luta que você está vendo: K.O. e o fim (vitória, derrota ou apito). */
 function useFightSounds(eventos: BattleEvent[], step: number, mine: 0 | 1 | undefined) {
@@ -71,18 +69,253 @@ export interface ViewerProps {
   /** Lado do jogador nesta luta, se ele joga. */
   mine?: 0 | 1;
   label: string;
+  /** Intervalo entre lances em ms (para sincronizar as animações com a velocidade). */
+  stepMs?: number;
   controls?: ReactNode;
 }
 
-export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mine, label, controls }: ViewerProps) {
-  const fighters = applyEvents(inicial, eventos, step);
+export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mine, label, stepMs = 520, controls }: ViewerProps) {
+  const arenaRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef(new Map<string, HTMLDivElement>());
+  const runningAnims = useRef<Animation[]>([]);
+  const fxTimers = useRef<number[]>([]);
+  const nextFxId = useRef(1);
+  const initialStep = useRef(step);
+  const [impactedStep, setImpactedStep] = useState(step);
+  const [popups, setPopups] = useState<PopupFx[]>([]);
+  const [orbs, setOrbs] = useState<OrbFx[]>([]);
+  const [bursts, setBursts] = useState<BurstFx[]>([]);
+
+  const registerCard = useCallback((uid: string, el: HTMLDivElement | null) => {
+    if (el) cardRefs.current.set(uid, el);
+    else cardRefs.current.delete(uid);
+  }, []);
+
+  const scheduleCleanup = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    fxTimers.current.push(id);
+  }, []);
+
+  const spawnPopup = useCallback(
+    (uid: string, effect: Fx) => {
+      const arenaEl = arenaRef.current;
+      const cardEl = cardRefs.current.get(uid);
+      if (!arenaEl || !cardEl) return;
+      const box = boxInArena(cardEl, arenaEl);
+      const id = nextFxId.current++;
+      setPopups((prev) => [...prev.slice(-12), { id, x: box.x, y: box.top + 18, ...effect }]);
+      scheduleCleanup(() => setPopups((prev) => prev.filter((p) => p.id !== id)), 850);
+    },
+    [scheduleCleanup],
+  );
+
+  const spawnOrb = useCallback(
+    (orb: Omit<OrbFx, 'id'>) => {
+      const id = nextFxId.current++;
+      setOrbs((prev) => [...prev.slice(-4), { id, ...orb }]);
+      scheduleCleanup(() => setOrbs((prev) => prev.filter((o) => o.id !== id)), orb.dur + 30);
+      return id;
+    },
+    [scheduleCleanup],
+  );
+
+  const spawnBurst = useCallback(
+    (burst: Omit<BurstFx, 'id'>) => {
+      const id = nextFxId.current++;
+      setBursts((prev) => [...prev.slice(-4), { id, ...burst }]);
+      scheduleCleanup(() => setBursts((prev) => prev.filter((b) => b.id !== id)), burst.dur + 30);
+    },
+    [scheduleCleanup],
+  );
+
+  useEffect(() => {
+    initialStep.current = -1;
+    return () => {
+      fxTimers.current.forEach((t) => window.clearTimeout(t));
+      fxTimers.current = [];
+    };
+  }, []);
+
+  const current = step > 0 ? eventos[step - 1] : undefined;
+  const meleeUids = new Set(inicial.filter((f) => MELEE_CLASSES.has(f.classe)).map((f) => f.uid));
+  const isAnimatedAction = Boolean(current && (current.tipo === 'ataque' || current.tipo === 'explosao' || current.tipo === 'cura'));
+  const shouldAnimate = isAnimatedAction && !done && step !== initialStep.current;
+  const isMeleeAttack = Boolean(shouldAnimate && current?.tipo === 'ataque' && meleeUids.has(current.ator));
+  // Segura a mudança de vida e o número flutuante até o instante exato em que o golpe/magia/luz encosta no alvo.
+  const pendingImpact = shouldAnimate && impactedStep !== step;
+
+  useLayoutEffect(() => {
+    // Cancela animações anteriores antes de medir posições para não distorcer o getBoundingClientRect.
+    runningAnims.current.forEach((a) => a.cancel());
+    runningAnims.current = [];
+
+    if (step === 0) {
+      setPopups([]);
+      setOrbs([]);
+      setBursts([]);
+      return;
+    }
+    if (!shouldAnimate || !current) return;
+
+    const arenaEl = arenaRef.current;
+    const finishNow = () => {
+      setImpactedStep(step);
+      for (const [uid, effect] of effectsOf(current)) spawnPopup(uid, effect);
+    };
+
+    if (!arenaEl) {
+      finishNow();
+      return;
+    }
+
+    let impactTimer: number | undefined;
+    let activeOrbId: number | undefined;
+
+    if (current.tipo === 'ataque') {
+      const attackerEl = cardRefs.current.get(current.ator);
+      const targetEl = cardRefs.current.get(current.alvo);
+      if (!attackerEl || !targetEl) {
+        finishNow();
+        return;
+      }
+
+      const aBox = boxInArena(attackerEl, arenaEl);
+      const tBox = boxInArena(targetEl, arenaEl);
+      const vx = tBox.x - aBox.x;
+      const vy = tBox.y - aBox.y;
+      const dist = Math.hypot(vx, vy) || 1;
+      const ux = vx / dist;
+      const uy = vy / dist;
+      const heavy = current.critico || current.golpeForte;
+      const effect = hitFx(current, current.dano, current.golpeForte);
+      const dur = Math.round(Math.min(Math.max(stepMs * 0.9, 200), 680));
+      const impactRatio = isMeleeAttack ? 0.42 : 0.46;
+      const impactMs = Math.round(dur * impactRatio);
+
+      if (isMeleeAttack) {
+        const stopDist = Math.max(0, dist - aBox.width * 0.62);
+        runningAnims.current.push(animateMeleeLunge(attackerEl, ux, uy, stopDist, { heavy, dur, impactRatio }));
+      } else {
+        // Curandeiro atacando (quando ninguém precisa de cura): dispara um feixe de luz até o inimigo.
+        runningAnims.current.push(animateCasterPulse(attackerEl, Math.round(dur * 0.55)));
+        activeOrbId = spawnOrb({
+          kind: 'luz',
+          fromX: aBox.x,
+          fromY: aBox.y,
+          toX: tBox.x,
+          toY: tBox.y,
+          arcY: 18,
+          angleDeg: (Math.atan2(vy, vx) * 180) / Math.PI,
+          dur: impactMs,
+        });
+      }
+
+      impactTimer = window.setTimeout(() => {
+        if (activeOrbId !== undefined) setOrbs((prev) => prev.filter((o) => o.id !== activeOrbId));
+        setImpactedStep(step);
+        spawnPopup(current.alvo, effect);
+        const reactDur = Math.round(Math.max(dur * 0.55, 140));
+        runningAnims.current.push(animateTargetReaction(targetEl, ux, uy, { errou: current.errou, heavy, dur: reactDur }));
+      }, impactMs);
+    } else if (current.tipo === 'explosao') {
+      const casterEl = cardRefs.current.get(current.ator);
+      const targets = current.alvos
+        .map((a) => ({ hit: a, el: cardRefs.current.get(a.alvo) }))
+        .filter((x): x is { hit: (typeof current.alvos)[number]; el: HTMLDivElement } => Boolean(x.el));
+      if (!casterEl || targets.length === 0) {
+        finishNow();
+        return;
+      }
+
+      const cBox = boxInArena(casterEl, arenaEl);
+      const tBoxes = targets.map((t) => ({ ...t, box: boxInArena(t.el, arenaEl) }));
+      const cx = tBoxes.reduce((s, t) => s + t.box.x, 0) / tBoxes.length;
+      const cy = tBoxes.reduce((s, t) => s + t.box.y, 0) / tBoxes.length;
+      const dur = Math.round(Math.min(Math.max(stepMs * 0.94, 240), 740));
+      const impactMs = Math.round(dur * 0.56);
+
+      runningAnims.current.push(animateCasterPulse(casterEl, Math.round(dur * 0.6)));
+      activeOrbId = spawnOrb({
+        kind: 'magia',
+        fromX: cBox.x,
+        fromY: cBox.y,
+        toX: cx,
+        toY: cy,
+        arcY: 30,
+        angleDeg: (Math.atan2(cy - cBox.y, cx - cBox.x) * 180) / Math.PI,
+        dur: impactMs,
+      });
+
+      impactTimer = window.setTimeout(() => {
+        if (activeOrbId !== undefined) setOrbs((prev) => prev.filter((o) => o.id !== activeOrbId));
+        spawnBurst({ kind: 'magia', x: cx, y: cy, dur: Math.round(Math.max(dur * 0.58, 260)) });
+        setImpactedStep(step);
+        const reactDur = Math.round(Math.max(dur * 0.5, 150));
+        for (const t of tBoxes) {
+          spawnPopup(t.hit.alvo, hitFx(t.hit, t.hit.dano, false));
+          const vx = t.box.x - cx || (cx >= cBox.x ? 1 : -1);
+          const vy = t.box.y - cy;
+          const d = Math.hypot(vx, vy) || 1;
+          runningAnims.current.push(
+            animateTargetReaction(t.el, vx / d, vy / d, { errou: t.hit.errou, heavy: t.hit.critico, dur: reactDur }),
+          );
+        }
+        play('magia');
+      }, impactMs);
+    } else if (current.tipo === 'cura') {
+      const casterEl = cardRefs.current.get(current.ator);
+      const targetEl = cardRefs.current.get(current.alvo);
+      if (!casterEl || !targetEl) {
+        finishNow();
+        return;
+      }
+
+      const cBox = boxInArena(casterEl, arenaEl);
+      const tBox = boxInArena(targetEl, arenaEl);
+      const selfHeal = current.ator === current.alvo;
+      const dur = Math.round(Math.min(Math.max(stepMs * 0.9, 220), 660));
+      const impactMs = Math.round(dur * (selfHeal ? 0.22 : 0.46));
+
+      runningAnims.current.push(animateCasterPulse(casterEl, Math.round(dur * 0.55)));
+      if (!selfHeal) {
+        activeOrbId = spawnOrb({
+          kind: 'cura',
+          fromX: cBox.x,
+          fromY: cBox.y,
+          toX: tBox.x,
+          toY: tBox.y,
+          arcY: 26,
+          angleDeg: (Math.atan2(tBox.y - cBox.y, tBox.x - cBox.x) * 180) / Math.PI,
+          dur: impactMs,
+        });
+      }
+
+      impactTimer = window.setTimeout(() => {
+        if (activeOrbId !== undefined) setOrbs((prev) => prev.filter((o) => o.id !== activeOrbId));
+        setImpactedStep(step);
+        spawnPopup(current.alvo, { valor: current.valor, kind: 'cura' });
+        play('cura');
+      }, impactMs);
+    }
+
+    return () => {
+      if (impactTimer !== undefined) window.clearTimeout(impactTimer);
+      if (activeOrbId !== undefined) setOrbs((prev) => prev.filter((o) => o.id !== activeOrbId));
+      runningAnims.current.forEach((a) => a.cancel());
+      runningAnims.current = [];
+    };
+  }, [step, shouldAnimate, isMeleeAttack, stepMs, spawnPopup, spawnOrb, spawnBurst]);
+
+  const displayedStep = pendingImpact ? step - 1 : step;
+  const fighters = applyEvents(inicial, eventos, displayedStep);
   const names = new Map(inicial.map((f) => [f.uid, f.nome]));
   const nameOf = (uid: string) => names.get(uid) ?? uid;
   const teamName = (side: 0 | 1) => teams[side].nome;
   const shown = eventos.slice(0, step);
-  const current = step > 0 ? eventos[step - 1] : undefined;
   const acting = actorOf(current);
-  const fx = effectsOf(current);
+  const lungingUid = isMeleeAttack && current?.tipo === 'ataque' ? current.ator : null;
+  const castingUid = shouldAnimate && !isMeleeAttack && acting ? acting : null;
+  const fx = pendingImpact ? new Map<string, Fx>() : effectsOf(current);
   const round = [...shown].reverse().find((e) => e.tipo === 'rodada') as Extract<BattleEvent, { tipo: 'rodada' }> | undefined;
   const fim = shown.find((e) => e.tipo === 'fim') as Extract<BattleEvent, { tipo: 'fim' }> | undefined;
   const placar = knockouts(fighters);
@@ -130,15 +363,81 @@ export function MatchViewer({ ids, teams, inicial, eventos, step, done, live, mi
         </p>
       </div>
 
-      <div className="arena arena--compact crt">
-        <Side side={0} fighters={fighters} acting={acting} fx={fx} step={step} team={teams[0]} />
+      <div className="arena arena--compact crt" ref={arenaRef}>
+        <Side
+          side={0}
+          fighters={fighters}
+          acting={acting}
+          lungingUid={lungingUid}
+          castingUid={castingUid}
+          fx={fx}
+          step={step}
+          team={teams[0]}
+          registerCard={registerCard}
+        />
         <div className="arena__center" aria-hidden="true">
           <span className="arena__label">Turno</span>
           <span className="figure figure--acid arena__round" key={round?.n ?? 0}>
             {String(round?.n ?? 0).padStart(2, '0')}
           </span>
         </div>
-        <Side side={1} fighters={fighters} acting={acting} fx={fx} step={step} team={teams[1]} />
+        <Side
+          side={1}
+          fighters={fighters}
+          acting={acting}
+          lungingUid={lungingUid}
+          castingUid={castingUid}
+          fx={fx}
+          step={step}
+          team={teams[1]}
+          registerCard={registerCard}
+        />
+        <div className="arena__fx" aria-hidden="true">
+          {orbs.map((o) => (
+            <span
+              key={o.id}
+              className="arena__orb keep-motion"
+              data-kind={o.kind}
+              style={
+                {
+                  '--fx': `${o.fromX}px`,
+                  '--fy': `${o.fromY}px`,
+                  '--mx': `${(o.fromX + o.toX) / 2}px`,
+                  '--my': `${(o.fromY + o.toY) / 2 - o.arcY}px`,
+                  '--tx': `${o.toX}px`,
+                  '--ty': `${o.toY}px`,
+                  '--ang': `${o.angleDeg}deg`,
+                  animationDuration: `${o.dur}ms`,
+                } as CSSProperties
+              }
+            >
+              <span className="arena__orb-tail keep-motion" />
+              {o.kind === 'magia' && <RasenganSvg />}
+            </span>
+          ))}
+          {bursts.map((b) => (
+            <span
+              key={b.id}
+              className="arena__burst keep-motion"
+              data-kind={b.kind}
+              style={{ left: `${b.x}px`, top: `${b.y}px`, animationDuration: `${b.dur}ms` }}
+            >
+              <MagicBurstSvg />
+            </span>
+          ))}
+        </div>
+        <div className="arena__popups" aria-hidden="true">
+          {popups.map((p) => (
+            <span
+              key={p.id}
+              className="arena__popup keep-motion"
+              data-kind={p.kind}
+              style={{ left: `${p.x}px`, top: `${p.y}px` }}
+            >
+              {p.kind === 'cura' ? `+${p.valor}` : p.kind === 'erro' ? 'Errou' : p.kind === 'critico' ? `-${p.valor}!` : `-${p.valor}`}
+            </span>
+          ))}
+        </div>
         {fim && (
           <div className="stamp stamp--arena" role="status">
             <span className="stamp__word">{fim.vencedor === null ? 'Empate' : 'Vitória'}</span>
@@ -192,14 +491,17 @@ interface SideProps {
   side: 0 | 1;
   fighters: Fighter[];
   acting: string | null;
+  lungingUid: string | null;
+  castingUid: string | null;
   fx: Map<string, Fx>;
   step: number;
   team: TeamInput;
+  registerCard: (uid: string, el: HTMLDivElement | null) => void;
 }
 
 /** Um time no campo: trás e frente em colunas, com a frente virada para o centro.
  *  Linha vazia não aparece; a linha com mais cartas ganha mais largura para quebrá-las em duas colunas. */
-function Side({ side, fighters, acting, fx, step, team }: SideProps) {
+function Side({ side, fighters, acting, lungingUid, castingUid, fx, step, team, registerCard }: SideProps) {
   const mine = fighters.filter((x) => x.team === side);
   const cols = (['tras', 'frente'] as const)
     .map((linha) => ({ linha, items: mine.filter((x) => x.linha === linha) }))
@@ -213,7 +515,16 @@ function Side({ side, fighters, acting, fx, step, team }: SideProps) {
             <span className="lane__name">{col.linha === 'frente' ? 'Frente' : 'Trás'}</span>
             <div className="arena__cards">
               {col.items.map((x) => (
-                <FighterCard key={x.uid} f={x} acting={acting === x.uid} fx={fx.get(x.uid)} step={step} />
+                <FighterCard
+                  key={x.uid}
+                  f={x}
+                  acting={acting === x.uid}
+                  lunging={lungingUid === x.uid}
+                  casting={castingUid === x.uid}
+                  fx={fx.get(x.uid)}
+                  step={step}
+                  registerCard={registerCard}
+                />
               ))}
             </div>
           </div>
@@ -226,32 +537,55 @@ function Side({ side, fighters, acting, fx, step, team }: SideProps) {
 /** Selo de raridade no canto da foto (Tiriça não tem). */
 const PIPS: Record<Tier, string> = { tirica: '', comum: '◆', raro: '◆◆', lendario: '◆◆◆' };
 
-/** Carta do lutador: a carta do leilão simplificada (só foto e nome); a raridade muda a carta inteira e a vida fica embaixo. */
-function FighterCard({ f, acting, fx, step }: { f: Fighter; acting: boolean; fx?: Fx; step: number }) {
+/** Carta do lutador: a carta do leilão simplificada (foto e nome); a raridade muda a carta inteira e a vida fica embaixo. */
+function FighterCard({
+  f,
+  acting,
+  lunging,
+  casting,
+  fx,
+  step,
+  registerCard,
+}: {
+  f: Fighter;
+  acting: boolean;
+  lunging: boolean;
+  casting: boolean;
+  fx?: Fx;
+  step: number;
+  registerCard: (uid: string, el: HTMLDivElement | null) => void;
+}) {
   const ratio = f.pv / f.pvMax;
   const tier = tierOf(f.ovr);
   const src = imageFor(f.charId);
+  const isHit = Boolean(fx && fx.kind !== 'cura' && fx.kind !== 'erro');
+  const isHeavyHit = Boolean(fx && (fx.kind === 'critico' || fx.kind === 'forte'));
+  const isHealed = Boolean(fx && fx.kind === 'cura');
   return (
     <div
-      className="fcard"
+      ref={(el) => registerCard(f.uid, el)}
+      className="fcard keep-motion"
       data-tier={tier}
       data-classe={f.classe}
       data-side={f.team}
       data-acting={acting || undefined}
-      data-hit={(fx && fx.kind !== 'cura' && fx.kind !== 'erro') || undefined}
+      data-lunging={lunging || undefined}
+      data-casting={casting || undefined}
       data-ko={f.pv === 0 || undefined}
-      key={fx ? `hit-${step}` : 'idle'}
     >
       <div className="fcard__card">
         <div className="fcard__in">
           <span className="fcard__art">
-            {src ? <Photo src={src} nome={f.nome} /> :<span aria-hidden="true">{initials(f.nome)}</span>}
+            {src ? <Photo src={src} nome={f.nome} /> : <span aria-hidden="true">{initials(f.nome)}</span>}
           </span>
           {PIPS[tier] && (
             <span className="fcard__pips" aria-hidden="true">
               {PIPS[tier]}
             </span>
           )}
+          <span className="fcard__badge" title={CLASSES[f.classe].nome} aria-hidden="true">
+            <ClassIcon classe={f.classe} />
+          </span>
           <span className="fcard__name">
             {f.nome}
             <span className="visually-hidden">
@@ -261,15 +595,16 @@ function FighterCard({ f, acting, fx, step }: { f: Fighter; acting: boolean; fx?
         </div>
         <span className="fcard__foil" aria-hidden="true" />
         <span className="fcard__shine" aria-hidden="true" />
+        {isHit && <span className="fcard__flash keep-motion" data-heavy={isHeavyHit || undefined} key={`flash-${step}`} aria-hidden="true" />}
+        {isHealed && <span className="fcard__heal-glow keep-motion" key={`hglow-${step}`} aria-hidden="true" />}
+        {isHealed && <span className="fcard__heal-ring keep-motion" key={`hring-${step}`} aria-hidden="true" />}
       </div>
       <span className="hp fcard__hp" role="meter" aria-valuemin={0} aria-valuemax={f.pvMax} aria-valuenow={f.pv} aria-label={`Vida de ${f.nome}`}>
-        <span className="hp__fill" style={{ transform: `scaleX(${ratio})` }} />
-      </span>
-      {fx && (
-        <span className="float-up float-up--battle" data-kind={fx.kind} key={`fx-${step}`} aria-hidden="true">
-          {fx.kind === 'cura' ? `+${fx.valor}` : fx.kind === 'erro' ? 'Errou' : fx.kind === 'critico' ? `-${fx.valor}!` : `-${fx.valor}`}
+        <span className="hp__fill keep-motion" style={{ transform: `scaleX(${ratio})` }} />
+        <span className="fcard__hp-text num" aria-hidden="true">
+          {f.pv}/{f.pvMax}
         </span>
-      )}
+      </span>
       {f.pv === 0 && <span className="ko-mark">K.O.</span>}
     </div>
   );

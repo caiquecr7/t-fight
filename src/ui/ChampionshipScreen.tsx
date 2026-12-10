@@ -323,7 +323,7 @@ export function ChampionshipBoard({
         )}
 
         {liveMatch ? (
-          <LiveViewer key={liveMatch.fixture.id} m={liveMatch} running={running} label={matchLabel(liveMatch.fixture, champ)} />
+          <LiveViewer key={liveMatch.fixture.id} m={liveMatch} running={running} label={matchLabel(liveMatch.fixture, champ)} stepMs={replayMs} />
         ) : record ? (
           <ReplayViewer key={record.fixtureId} record={record} tickMs={replayMs} label={matchLabel(record, champ)} speedControl={speedControl} />
         ) : (
@@ -361,7 +361,7 @@ function matchLabel(f: { fixtureId?: string; id?: string }, champ: Champ) {
   return fx ? `Rodada ${fx.rodada}` : '';
 }
 
-function LiveViewer({ m, running, label }: { m: LiveMatch; running: boolean; label: string }) {
+function LiveViewer({ m, running, label, stepMs }: { m: LiveMatch; running: boolean; label: string; stepMs: number }) {
   const me = useMe();
   const teams = m.times.map((t, i) => ({
     ...t,
@@ -378,6 +378,7 @@ function LiveViewer({ m, running, label }: { m: LiveMatch; running: boolean; lab
       live={running}
       mine={sideFor(m.fixture, me)}
       label={label}
+      stepMs={stepMs}
     />
   );
 }
@@ -449,6 +450,7 @@ function ReplayPlayer({ record, tickMs, label, speedControl }: ReplayProps) {
       live={false}
       mine={sideFor(record, me)}
       label={`${label} · replay`}
+      stepMs={tickMs}
       controls={
         <div className="viewer__controls">
           {!done && speedControl}
