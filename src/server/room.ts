@@ -563,6 +563,9 @@ export class Room {
       const max = LIMITES.maxParticipantes - this.humanPlayers().length;
       cfg.bots = clampInt(Number(c.bots), [0, Math.max(0, max)]);
     }
+    if (c.tftPrepSec !== undefined) cfg.tftPrepSec = clampInt(Number(c.tftPrepSec), LIMITES.tftPrepSec);
+    if (c.tftStartHp !== undefined) cfg.tftStartHp = clampInt(Number(c.tftStartHp), LIMITES.tftStartHp);
+    if (c.tftSkipAuction !== undefined) cfg.tftSkipAuction = Boolean(c.tftSkipAuction);
     this.s.config = cfg;
     return OK;
   }

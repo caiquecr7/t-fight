@@ -40,36 +40,44 @@ export interface SynergyBonus {
   classe: ClassId;
   nome: string;
   count: number;
-  tier: 0 | 1 | 2; // 0 = inativa, 1 = bronze (2+), 2 = ouro (3+)
-  thresholds: [number, number];
+  tier: 0 | 1 | 2 | 3; // 0 = inativa, 1 = bronze (2+), 2 = prata (4+), 3 = ouro (6+)
+  thresholds: [number, number, number];
   desc: string;
 }
 
-export const SYNERGY_INFO: Record<ClassId, { thresholds: [number, number]; desc1: string; desc2: string }> = {
+export const SYNERGY_INFO: Record<
+  ClassId,
+  { thresholds: [number, number, number]; desc1: string; desc2: string; desc3: string }
+> = {
   tanque: {
-    thresholds: [2, 3],
+    thresholds: [2, 4, 6],
     desc1: '+20% escudo inicial e +15% defesa',
-    desc2: '+40% escudo inicial e +30% defesa',
+    desc2: '+42% escudo inicial e +32% defesa',
+    desc3: '+75% escudo inicial e +60% defesa',
   },
   guerreiro: {
-    thresholds: [2, 3],
+    thresholds: [2, 4, 6],
     desc1: '+20% ataque para Guerreiros',
-    desc2: '+42% ataque para Guerreiros',
+    desc2: '+45% ataque para Guerreiros',
+    desc3: '+80% ataque e +20% vel. de ataque',
   },
   assassino: {
-    thresholds: [2, 3],
+    thresholds: [2, 4, 6],
     desc1: '+20% chance crítico e +25% dano crítico',
     desc2: '+40% chance crítico e +55% dano crítico',
+    desc3: '+65% chance crítico e +95% dano crítico',
   },
   mago: {
-    thresholds: [2, 3],
+    thresholds: [2, 4, 6],
     desc1: '+25 mana inicial e +25% dano mágico',
-    desc2: '+50 mana inicial e +55% dano mágico',
+    desc2: '+50 mana inicial e +60% dano mágico',
+    desc3: '+80 mana inicial e +110% dano mágico',
   },
   curandeiro: {
-    thresholds: [2, 3],
+    thresholds: [2, 4, 6],
     desc1: '+30% cura e +15% velocidade de ataque',
-    desc2: '+60% cura e +30% velocidade de ataque',
+    desc2: '+65% cura e +32% velocidade de ataque',
+    desc3: '+115% cura e +55% velocidade de ataque',
   },
 };
 
@@ -92,14 +100,21 @@ export function computeSynergies(pieces: ReadonlyArray<{ char: Character }>): Sy
   for (const [classe, set] of counts.entries()) {
     const info = SYNERGY_INFO[classe];
     const count = set.size;
-    const tier: 0 | 1 | 2 = count >= info.thresholds[1] ? 2 : count >= info.thresholds[0] ? 1 : 0;
+    const tier: 0 | 1 | 2 | 3 =
+      count >= info.thresholds[2]
+        ? 3
+        : count >= info.thresholds[1]
+          ? 2
+          : count >= info.thresholds[0]
+            ? 1
+            : 0;
     out.push({
       classe,
       nome: CLASSES[classe].nome,
       count,
       tier,
       thresholds: info.thresholds,
-      desc: tier === 2 ? info.desc2 : info.desc1,
+      desc: tier === 3 ? info.desc3 : tier === 2 ? info.desc2 : info.desc1,
     });
   }
   out.sort((a, b) => b.tier - a.tier || b.count - a.count);
@@ -188,7 +203,7 @@ export function createBattleState(
   const pSyn = new Map(computeSynergies(playerPieces).map((s) => [s.classe, s.tier]));
   const eSyn = new Map(computeSynergies(enemyPieces).map((s) => [s.classe, s.tier]));
 
-  const buildUnit = (p: PlacedPiece, team: TeamSide, syn: Map<ClassId, 0 | 1 | 2>): CombatUnit => {
+  const buildUnit = (p: PlacedPiece, team: TeamSide, syn: Map<ClassId, 0 | 1 | 2 | 3>): CombatUnit => {
     const base = effectiveStats(p.char.classe, p.char.ovr);
     const w = hexToWorld(p.hex);
     const maxHp = Math.round((320 + base.vida * 58) * STAR_HP_MULT[p.stars]);
@@ -203,30 +218,31 @@ export function createBattleState(
     let healPower = 1;
     let attackSpeedMult = 1;
 
-    // Aplica sinergias ativas do time
+    // Aplica sinergias ativas do time (patamares 2 / 4 / 6)
     const tankTier = syn.get('tanque') ?? 0;
     if (tankTier > 0 && p.char.classe === 'tanque') {
-      shield = Math.round(maxHp * (tankTier === 2 ? 0.4 : 0.2));
-      def = Math.round(def * (tankTier === 2 ? 1.3 : 1.15));
+      shield = Math.round(maxHp * (tankTier === 3 ? 0.75 : tankTier === 2 ? 0.42 : 0.2));
+      def = Math.round(def * (tankTier === 3 ? 1.6 : tankTier === 2 ? 1.32 : 1.15));
     }
     const warTier = syn.get('guerreiro') ?? 0;
     if (warTier > 0 && p.char.classe === 'guerreiro') {
-      atk = Math.round(atk * (warTier === 2 ? 1.42 : 1.2));
+      atk = Math.round(atk * (warTier === 3 ? 1.8 : warTier === 2 ? 1.45 : 1.2));
+      if (warTier === 3) attackSpeedMult *= 1.2;
     }
     const assTier = syn.get('assassino') ?? 0;
     if (assTier > 0 && p.char.classe === 'assassino') {
-      critChance += assTier === 2 ? 0.4 : 0.2;
-      critMult += assTier === 2 ? 0.55 : 0.25;
+      critChance += assTier === 3 ? 0.65 : assTier === 2 ? 0.4 : 0.2;
+      critMult += assTier === 3 ? 0.95 : assTier === 2 ? 0.55 : 0.25;
     }
     const mageTier = syn.get('mago') ?? 0;
     if (mageTier > 0 && p.char.classe === 'mago') {
-      startMana += mageTier === 2 ? 50 : 25;
-      spellPower = mageTier === 2 ? 1.55 : 1.25;
+      startMana += mageTier === 3 ? 80 : mageTier === 2 ? 50 : 25;
+      spellPower = mageTier === 3 ? 2.1 : mageTier === 2 ? 1.6 : 1.25;
     }
     const healTier = syn.get('curandeiro') ?? 0;
     if (healTier > 0 && p.char.classe === 'curandeiro') {
-      healPower = healTier === 2 ? 1.6 : 1.3;
-      attackSpeedMult = healTier === 2 ? 1.3 : 1.15;
+      healPower = healTier === 3 ? 2.15 : healTier === 2 ? 1.65 : 1.3;
+      attackSpeedMult *= healTier === 3 ? 1.55 : healTier === 2 ? 1.32 : 1.15;
     }
 
     return {

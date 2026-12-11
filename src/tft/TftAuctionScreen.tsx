@@ -29,30 +29,63 @@ import { computeSynergies, SYNERGY_INFO, ULTIMATE_INFO } from './engine';
 
 export const TFT_ME = 'me';
 
-const INITIAL_ENTRANTS = [
-  { id: TFT_ME, nome: 'Você', bot: false },
-  { id: 'bot-0', nome: 'Bot Pirolla', bot: true },
-  { id: 'bot-1', nome: 'Bot Fresh', bot: true },
-  { id: 'bot-2', nome: 'Bot Discord', bot: true },
+export const TFT_BOT_ROSTER = [
+  'Bot Pirolla',
+  'Bot Fresh',
+  'Bot Discord',
+  'Bot Adilson',
+  'Bot Germano',
+  'Bot Caio',
+  'Bot Fabio',
+  'Bot Caique',
+  'Bot Lucas',
+  'Bot Juan',
+  'Bot Joao',
 ];
 
-const LOT_DURATION_MS = 6500;
+export function buildTftEntrants(playerName = 'Você', botCount = 3) {
+  const safeBots = Math.max(1, Math.min(TFT_BOT_ROSTER.length, botCount));
+  return [
+    { id: TFT_ME, nome: playerName.trim() || 'Você', bot: false },
+    ...Array.from({ length: safeBots }, (_, i) => ({
+      id: `bot-${i}`,
+      nome: TFT_BOT_ROSTER[i],
+      bot: true,
+    })),
+  ];
+}
+
+const DEFAULT_LOT_DURATION_MS = 6500;
 const BID_RESET_MS = 3800;
 
 interface Props {
   pool: readonly Character[];
   seed?: number;
+  playerName?: string;
+  botCount?: number;
+  lotMs?: number;
+  onBackHome?: () => void;
   onComplete: (result: { players: TftAuctionPlayer[]; matchRoster: Character[] }) => void;
 }
 
-export function TftAuctionScreen({ pool, seed = Date.now(), onComplete }: Props) {
+export function TftAuctionScreen({
+  pool,
+  seed = Date.now(),
+  playerName = 'Você',
+  botCount = 3,
+  lotMs = DEFAULT_LOT_DURATION_MS,
+  onBackHome,
+  onComplete,
+}: Props) {
   const muted = useMuted();
-  const [state, setState] = useState<TftAuctionState>(() => createTftAuction(INITIAL_ENTRANTS, pool, seed));
+  const [state, setState] = useState<TftAuctionState>(() =>
+    createTftAuction(buildTftEntrants(playerName, botCount), pool, seed),
+  );
   const [exitingLot, setExitingLot] = useState<{ index: number; char: Character } | null>(null);
-  const [timeLeftMs, setTimeLeftMs] = useState(LOT_DURATION_MS);
+  const [timeLeftMs, setTimeLeftMs] = useState(lotMs);
   const [banner, setBanner] = useState<string | null>(null);
 
-  const deadlineRef = useRef(Date.now() + LOT_DURATION_MS);
+  const deadlineRef = useRef(Date.now() + lotMs);
   const finishedRef = useRef(false);
   const prevLotRef = useRef<{ index: number; char: Character } | null>(null);
 
@@ -90,10 +123,10 @@ export function TftAuctionScreen({ pool, seed = Date.now(), onComplete }: Props)
   // Reseta o relógio sempre que entra um novo lote
   useEffect(() => {
     if (!lot) return;
-    const dur = fastMode ? 1200 : LOT_DURATION_MS;
+    const dur = fastMode ? 1200 : lotMs;
     deadlineRef.current = Date.now() + dur;
     setTimeLeftMs(dur);
-  }, [lot?.index, fastMode]);
+  }, [lot?.index, fastMode, lotMs]);
 
   // Timer visual e fechamento automático do lote quando o tempo zera ou todos passaram
   useEffect(() => {
@@ -191,10 +224,10 @@ export function TftAuctionScreen({ pool, seed = Date.now(), onComplete }: Props)
     const info = SYNERGY_INFO[lot.char.classe];
     const clsName = CLASSES[lot.char.classe].nome;
     if (nextCount === info.thresholds[0]) {
-      return `⚡ Ativa ${clsName} (${nextCount}/${info.thresholds[0]}): ${info.desc1}`;
+      return `⚡ Ativa ${clsName} (${nextCount}/${info.thresholds[2]}): ${info.desc1}`;
     }
-    if (nextCount >= info.thresholds[1]) {
-      return `🔥 Sinergia Máxima ${clsName} (${nextCount}/${info.thresholds[1]}): ${info.desc2}`;
+    if (nextCount > info.thresholds[0]) {
+      return `🔥 Avança ${clsName} (${nextCount}/${info.thresholds[2]}): rumo a ${info.thresholds[1]}/${info.thresholds[2]}!`;
     }
     return null;
   }, [lot, me.team, meFull]);
@@ -216,7 +249,7 @@ export function TftAuctionScreen({ pool, seed = Date.now(), onComplete }: Props)
         { label: `Dar 🪙 5`, amount: 5 },
       ];
 
-  const timerRatio = Math.max(0, Math.min(1, timeLeftMs / LOT_DURATION_MS));
+  const timerRatio = Math.max(0, Math.min(1, timeLeftMs / Math.max(1000, lotMs)));
   const leaderName = lot?.bidderId ? state.players.find((p) => p.id === lot.bidderId)?.nome : null;
 
   return (
@@ -243,6 +276,11 @@ export function TftAuctionScreen({ pool, seed = Date.now(), onComplete }: Props)
         </div>
 
         <div className="tft-controls">
+          {onBackHome && (
+            <button type="button" className="tft-chip-btn" onClick={onBackHome}>
+              🏠 Início
+            </button>
+          )}
           {!state.done && (
             <button type="button" className="tft-chip-btn" onClick={handleSkipAuction}>
               ⏩ Pular leilão (auto)
@@ -255,9 +293,9 @@ export function TftAuctionScreen({ pool, seed = Date.now(), onComplete }: Props)
       </header>
 
       <div className="tfta-layout">
-        {/* Coluna Esquerda: Mesa com os 4 jogadores */}
+        {/* Coluna Esquerda: Mesa com os jogadores */}
         <aside className="tfta-panel tfta-players">
-          <div className="tft-panel-head">Mesa (4 jogadores)</div>
+          <div className="tft-panel-head">Mesa ({state.players.length} jogadores)</div>
           <div className="tfta-player-list">
             {state.players.map((p) => {
               const isLeader = lot?.bidderId === p.id;

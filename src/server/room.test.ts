@@ -83,15 +83,15 @@ describe('sala de espera', () => {
     expect(room.viewFor(null, T0).membros.filter((m) => m.bot)).toHaveLength(2);
   });
 
-  it('pessoa que chega ocupa o lugar de um bot; com 8 pessoas, o resto assiste', () => {
-    const { room, host } = newRoom({ bots: 6 });
+  it('pessoa que chega ocupa o lugar de um bot; com 12 pessoas, o resto assiste', () => {
+    const { room, host } = newRoom({ bots: 10 });
     join(room, 'Bia');
-    expect(room.s.config.bots).toBe(6);
+    expect(room.s.config.bots).toBe(10);
     join(room, 'Caio');
-    expect(room.s.config.bots).toBe(5);
-    for (const n of ['D', 'E', 'F', 'G', 'H']) join(room, n);
+    expect(room.s.config.bots).toBe(9);
+    for (const n of ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L']) join(room, n);
     expect(room.s.config.bots).toBe(0);
-    expect(join(room, 'Nona').papel).toBe('espectador');
+    expect(join(room, 'Treze').papel).toBe('espectador');
     expect(room.command(host.playerId, { t: 'config', bots: 3 }, T0)).toEqual({ ok: true });
     expect(room.s.config.bots).toBe(0);
   });

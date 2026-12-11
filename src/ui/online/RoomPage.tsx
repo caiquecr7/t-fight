@@ -1,30 +1,52 @@
-// /s/CÓDIGO: entra na sala (ou volta para a vaga guardada), conecta e mostra a fase atual.
+// /s/CÓDIGO: entra na sala online, reconecta na vaga salva e exibe a Sala de Espera Hextech do T-Fight TFT.
 
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import florestaUrl from '../../assets/tft-arenas/floresta.jpg';
 import { entrarSala, statusSala } from '../../online/api';
 import { navigate } from '../../online/route';
-import { forgetRoom, loadCred, loadPerfil, savePerfil, saveCred } from '../../online/storage';
+import { forgetRoom, loadCred, loadPerfil, saveCred, savePerfil } from '../../online/storage';
 import { useRoom } from '../../online/useRoom';
 import type { Credenciais, Fase, RoomView } from '../../shared/protocol';
 import { AvatarContext, botAvatars, type AvatarMap } from '../avatar';
-import { MeContext } from '../me';
-import { Topbar } from '../Topbar';
-import { OnlineGame } from './OnlineGame';
+import { setMuted, useMuted } from '../sound';
 import { perfilError, ProfileFields, usePerfil } from './Profile';
 import { WaitingRoom } from './WaitingRoom';
+import '../../styles/tft.css';
 
-const STEP: Record<Fase, number> = {
-  espera: 0,
-  formacao: 1,
-  leilao: 2,
-  cartas: 3,
-  campeonato: 4,
-  fim: 4,
-};
-
-type Etapa = { t: 'carregando' } | { t: 'nao-existe' } | { t: 'erro'; erro: string } | { t: 'entrar'; fase: Fase } | { t: 'na-sala'; cred: Credenciais };
+type Etapa =
+  | { t: 'carregando' }
+  | { t: 'nao-existe' }
+  | { t: 'erro'; erro: string }
+  | { t: 'entrar'; fase: Fase }
+  | { t: 'na-sala'; cred: Credenciais };
 
 const goHome = () => navigate('/', { state: { ficar: true } });
+
+function RoomHeader({ code }: { code: string }) {
+  const muted = useMuted();
+  return (
+    <header className="tft-lobby-topbar">
+      <div className="tft-brand">
+        <span className="tft-brand__logo">T-FIGHT</span>
+        <span className="tft-brand__tag">TFT 3D</span>
+        <span className="tft-pill">Sala {code}</span>
+      </div>
+      <div className="tft-controls">
+        <button type="button" className="tft-chip-btn" onClick={goHome}>
+          🏠 Início
+        </button>
+        <button
+          type="button"
+          className="tft-chip-btn"
+          onClick={() => setMuted(!muted)}
+          aria-label={muted ? 'Ativar som' : 'Silenciar som'}
+        >
+          {muted ? '🔇' : '🔊'}
+        </button>
+      </div>
+    </header>
+  );
+}
 
 export function RoomPage({ code }: { code: string }) {
   const [etapa, setEtapa] = useState<Etapa>({ t: 'carregando' });
@@ -35,7 +57,6 @@ export function RoomPage({ code }: { code: string }) {
     async function start() {
       const cred = loadCred(code);
       const perfil = loadPerfil();
-      // Já esteve nesta sala: volta para a mesma vaga.
       if (cred && perfil) {
         const r = await entrarSala(code, perfil, cred);
         if (cancelled) return;
@@ -61,7 +82,7 @@ export function RoomPage({ code }: { code: string }) {
     };
   }, [code, tentativa]);
 
-  if (etapa.t === 'na-sala')
+  if (etapa.t === 'na-sala') {
     return (
       <Connected
         code={code}
@@ -73,19 +94,21 @@ export function RoomPage({ code }: { code: string }) {
         }}
       />
     );
+  }
 
   return (
-    <>
-      <Topbar current={0} onHome={goHome} homeLabel="T-Fight, voltar para o início" />
-      <main className="screen">
+    <div className="tft-lobby-page" style={{ '--lobby-bg': `url(${florestaUrl})` } as React.CSSProperties}>
+      <div className="tft-lobby-backdrop" aria-hidden="true" />
+      <RoomHeader code={code} />
+      <main className="tft-lobby-main">
         {etapa.t === 'carregando' && (
-          <p className="muted" role="status">
-            Abrindo a sala {code}…
-          </p>
+          <div className="tft-lobby-card">
+            <p role="status">Abrindo a sala {code}…</p>
+          </div>
         )}
         {etapa.t === 'nao-existe' && (
           <Notice titulo="Sala não encontrada" acao="Ir para o início" onAcao={goHome}>
-            Não existe sala com o código <strong className="num">{code}</strong>. Ela pode ter acabado ou o código pode estar errado.
+            Não existe sala com o código <strong>{code}</strong>. Ela pode ter acabado ou o código pode estar errado.
           </Notice>
         )}
         {etapa.t === 'erro' && (
@@ -93,9 +116,11 @@ export function RoomPage({ code }: { code: string }) {
             {etapa.erro}
           </Notice>
         )}
-        {etapa.t === 'entrar' && <JoinForm code={code} fase={etapa.fase} onJoined={(cred) => setEtapa({ t: 'na-sala', cred })} />}
+        {etapa.t === 'entrar' && (
+          <JoinForm code={code} fase={etapa.fase} onJoined={(cred) => setEtapa({ t: 'na-sala', cred })} />
+        )}
       </main>
-    </>
+    </div>
   );
 }
 
@@ -125,22 +150,23 @@ function JoinForm({ code, fase, onJoined }: { code: string; fase: Fase; onJoined
   }
 
   return (
-    <section className="lobby__form" aria-labelledby="entrar-titulo">
-      <h1 id="entrar-titulo" className="display">
-        Sala <span className="num">{code}</span>
-      </h1>
-      <p className="lobby__lead">
-        {assistir
-          ? 'A partida já começou. Você entra para assistir: vê o leilão, os mapas e as lutas, sem jogar.'
-          : 'Escolha como você aparece para os outros e entre.'}
-      </p>
-      <form className="form" noValidate onSubmit={submit}>
+    <section className="tft-lobby-card" style={{ maxWidth: 520, margin: '0 auto', width: '100%' }} aria-labelledby="entrar-titulo">
+      <div className="tft-lobby-card__head">
+        <span className="tft-lobby-badge">CONVITE · SALA {code}</span>
+        <h1 id="entrar-titulo">Entrar na sala</h1>
+        <p className="tft-lobby-sub">
+          {assistir
+            ? 'A partida já começou — você entrará como espectador.'
+            : 'Escolha seu nome e avatar para aparecer na mesa.'}
+        </p>
+      </div>
+      <form className="tft-lobby-form" noValidate onSubmit={submit}>
         <ProfileFields perfil={perfil} onChange={setPerfil} erro={erroNome} onClearErro={() => setErroNome('')} />
-        <button type="submit" className="btn" disabled={enviando}>
-          {enviando ? 'Entrando…' : assistir ? 'Entrar para assistir' : 'Entrar na sala'}
+        <button type="submit" className="tft-hex-btn tft-hex-btn--primary tft-hex-btn--lg" disabled={enviando}>
+          {enviando ? 'Entrando…' : assistir ? '👀 Entrar para assistir' : '🎮 Entrar na sala'}
         </button>
         {erro && (
-          <p className="field__help field__help--error" role="alert">
+          <p className="tft-lobby-error" role="alert">
             {erro}
           </p>
         )}
@@ -160,12 +186,6 @@ function Connected({ code, cred, onCredInvalid }: { code: string; cred: Credenci
 
   const avatars = useMemo(() => avatarMap(view), [view]);
 
-  // Fase nova: a tela troca inteira, então volta para o topo.
-  const fase = view?.fase;
-  useEffect(() => {
-    if (fase) window.scrollTo(0, 0);
-  }, [fase]);
-
   async function sair() {
     const r = await room.send({ t: 'sair' });
     if (!r.ok) return r;
@@ -174,53 +194,57 @@ function Connected({ code, cred, onCredInvalid }: { code: string; cred: Credenci
     return r;
   }
 
-  let body;
-  if (motivo === 'outra-aba')
+  let body: ReactNode;
+  if (motivo === 'outra-aba') {
     body = (
       <Notice titulo="A sala está aberta em outra aba" acao="Jogar nesta aba" onAcao={room.reconnect}>
         Só uma aba por pessoa fica conectada. Se quiser continuar aqui, a outra aba é desconectada.
       </Notice>
     );
-  else if (motivo === 'expulso')
+  } else if (motivo === 'expulso') {
     body = (
       <Notice titulo="Você não está mais nesta sala" acao="Ir para o início" onAcao={goHome}>
         O host tirou você da sala. Se foi engano, peça o convite de novo.
       </Notice>
     );
-  else if (motivo === 'sala-encerrada')
+  } else if (motivo === 'sala-encerrada') {
     body = (
       <Notice titulo="A sala foi encerrada" acao="Ir para o início" onAcao={goHome}>
         Ela ficou muito tempo sem ninguém conectado.
       </Notice>
     );
-  else if (!view)
+  } else if (!view) {
     body = (
-      <p className="muted" role="status">
-        Conectando na sala {code}…
-      </p>
+      <div className="tft-lobby-card">
+        <p role="status">Conectando na sala {code}…</p>
+      </div>
     );
-  else if (view.fase === 'espera') body = <WaitingRoom view={view} send={room.send} onSair={sair} />;
-  else
+  } else if (view.fase === 'espera') {
+    body = <WaitingRoom view={view} send={room.send} onSair={sair} />;
+  } else {
     body = (
-      <MeContext.Provider value={view.voce?.papel === 'jogador' ? view.voce.id : null}>
-        <OnlineGame view={view} send={room.send} serverNow={room.serverNow} onLeave={() => void sair()} />
-      </MeContext.Provider>
+      <Notice titulo="Partida Online em construção" acao="Jogar Arena 3D Offline" onAcao={() => navigate('/bots')}>
+        A Sala de Espera já está pronta! A sincronização da Arena 3D multiplayer será ativada na próxima etapa.
+      </Notice>
     );
+  }
 
   return (
     <AvatarContext.Provider value={avatars}>
-      <Topbar current={STEP[view?.fase ?? 'espera']} semFormacao={view?.config.modo === 'livre'} onHome={goHome} homeLabel="T-Fight, ir para o início (a partida continua)" />
-      {room.conexao === 'caiu' && !motivo && (
-        <p className="conn-banner" role="status">
-          Sem conexão com a sala. Tentando de novo…
-        </p>
-      )}
-      <main className="screen">{body}</main>
+      <div className="tft-lobby-page" style={{ '--lobby-bg': `url(${florestaUrl})` } as React.CSSProperties}>
+        <div className="tft-lobby-backdrop" aria-hidden="true" />
+        <RoomHeader code={code} />
+        {room.conexao === 'caiu' && !motivo && (
+          <p className="conn-banner" role="status">
+            Sem conexão com a sala. Tentando de novo…
+          </p>
+        )}
+        <main className="tft-lobby-main">{body}</main>
+      </div>
     </AvatarContext.Provider>
   );
 }
 
-/** Ícone de cada membro; bots ganham um fixo pela posição. */
 function avatarMap(view: RoomView | null): AvatarMap {
   if (!view) return {};
   const bots = view.membros.filter((m) => m.bot);
@@ -230,12 +254,12 @@ function avatarMap(view: RoomView | null): AvatarMap {
 
 export function Notice({ titulo, children, acao, onAcao }: { titulo: string; children: ReactNode; acao: string; onAcao: () => void }) {
   return (
-    <section className="notice" aria-labelledby="aviso-titulo">
-      <h1 id="aviso-titulo" className="display">
-        {titulo}
-      </h1>
-      <p className="lobby__lead">{children}</p>
-      <button type="button" className="btn" onClick={onAcao}>
+    <section className="tft-lobby-card" style={{ maxWidth: 520, margin: '0 auto', width: '100%' }} aria-labelledby="aviso-titulo">
+      <div className="tft-lobby-card__head">
+        <h1 id="aviso-titulo">{titulo}</h1>
+        <p className="tft-lobby-sub">{children}</p>
+      </div>
+      <button type="button" className="tft-hex-btn tft-hex-btn--primary" onClick={onAcao}>
         {acao}
       </button>
     </section>

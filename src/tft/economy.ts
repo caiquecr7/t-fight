@@ -50,11 +50,16 @@ export const TIER_AFFINITY_BONUS: Record<Tier, number> = {
   lendario: 0.1,
 };
 
-/** Cópias necessárias para evoluir de uma estrela para a próxima (Opção A progressiva): 0★→1★ (3), 1★→2★ (+4), 2★→3★ (+5). */
+/**
+ * Cópias 0★ extras necessárias para evoluir de uma estrela para a próxima:
+ * - 0★ → ★: 3 cartas 0★ (total de 3 na fusão)
+ * - ★ → ★★: a carta ★ existente + mais 3 cartas 0★ (total de 4 na fusão)
+ * - ★★ → ★★★: a carta ★★ existente + mais 4 cartas 0★ (total de 5 na fusão)
+ */
 export const NEXT_STAR_COPIES: Record<StarLevel, number> = {
   0: 3,
-  1: 4,
-  2: 5,
+  1: 3,
+  2: 4,
   3: 0,
 };
 
@@ -143,12 +148,12 @@ export function costOf(char: Character): number {
   return TIER_COST[tierOf(char.ovr)];
 }
 
-/** Total de cópias investidas numa peça (incluindo progresso absorvido rumo à próxima estrela). */
+/** Total de cópias 0★ investidas numa peça (★ = 3, ★★ = 6, ★★★ = 10). */
 export function copiesInStar(stars: StarLevel, progress = 0): number {
   if (stars === 0) return 1;
   if (stars === 1) return 3 + progress;
-  if (stars === 2) return 7 + progress;
-  return 12;
+  if (stars === 2) return 6 + progress;
+  return 10;
 }
 
 /** Regra de venda: 0★ ou Custo 1 devolve 100%; Custo 2+ evoluído (1★+) devolve total - 1. */
@@ -307,10 +312,12 @@ export function computePlayerDamage(round: number, survivingEnemies: number): nu
 }
 
 /**
- * Fusão física (cópias 0★ ficam visíveis no banco de 12 espaços até completar o número exato):
- * - 3 cópias 0★ → fundem em ★ (1 estrela)
- * - 1 carta ★ + 4 cópias 0★ → fundem em ★★ (2 estrelas)
- * - 1 carta ★★ + 5 cópias 0★ → fundem em ★★★ (3 estrelas)
+ * Fusão física (cópias 0★ ficam visíveis no banco de 12 espaços até fechar a evolução):
+ * - 3 cópias 0★ → fundem em ★ (3 cartas na fusão)
+ * - 1 carta ★ + 3 cópias 0★ → fundem em ★★ (4 cartas na fusão)
+ * - 1 carta ★★ + 4 cópias 0★ → fundem em ★★★ (5 cartas na fusão)
+ * Importante: quando o jogador já possui ★ ou ★★ daquele personagem, cópias 0★ no banco
+ * NUNCA viram um segundo ★ separado — elas aguardam completar a fusão da carta principal!
  */
 export function resolveAutoMerges(
   boardIn: readonly PlacedPiece[],
@@ -324,11 +331,15 @@ export function resolveAutoMerges(
   while (changed) {
     changed = false;
 
-    // 1. Primeiro: checa se alguma carta ★ ou ★★ já tem cópias 0★ suficientes (4 para ★★, 5 para ★★★)
+    // 1. Primeiro: checa se alguma carta ★ ou ★★ já tem cópias 0★ suficientes (+3 para ★★, +4 para ★★★)
     const starredHosts = [
-      ...board.filter((p) => p.stars === 1 || p.stars === 2).map((p) => ({ loc: 'board' as const, uid: p.uid, char: p.char, stars: p.stars })),
-      ...bench.filter((b) => b.stars === 1 || b.stars === 2).map((b) => ({ loc: 'bench' as const, uid: b.uid, char: b.char, stars: b.stars })),
-    ];
+      ...board
+        .filter((p) => p.stars === 1 || p.stars === 2)
+        .map((p) => ({ loc: 'board' as const, uid: p.uid, char: p.char, stars: p.stars })),
+      ...bench
+        .filter((b) => b.stars === 1 || b.stars === 2)
+        .map((b) => ({ loc: 'bench' as const, uid: b.uid, char: b.char, stars: b.stars })),
+    ].sort((a, b) => b.stars - a.stars);
 
     for (const host of starredHosts) {
       const needed = NEXT_STAR_COPIES[host.stars];
@@ -351,19 +362,30 @@ export function resolveAutoMerges(
         bench = bench.map((b) => (b.uid === host.uid ? { ...b, stars: nextStars, progress: 0 } : b));
       }
 
-      merged.push({ uid: host.uid, char: host.char, newStars: nextStars, onBoard: host.loc === 'board', copiesUsed: needed });
+      merged.push({
+        uid: host.uid,
+        char: host.char,
+        newStars: nextStars,
+        onBoard: host.loc === 'board',
+        copiesUsed: needed + 1,
+      });
       changed = true;
       break;
     }
     if (changed) continue;
 
-    // 2. Segundo: 3 cópias 0★ iguais fundem em ★ (1 estrela), priorizando manter no tabuleiro!
+    // 2. Segundo: 3 cópias 0★ iguais fundem em ★ — SOMENTE se o jogador ainda não tiver ★/★★/★★★ desse personagem!
     const counts0 = new Map<string, number>();
     for (const p of board) if (p.stars === 0) counts0.set(p.char.id, (counts0.get(p.char.id) ?? 0) + 1);
     for (const b of bench) if (b.stars === 0) counts0.set(b.char.id, (counts0.get(b.char.id) ?? 0) + 1);
 
     for (const [charId, cnt] of counts0.entries()) {
-      if (cnt < 3) continue;
+      if (cnt < NEXT_STAR_COPIES[0]) continue;
+      const alreadyHasStarred =
+        board.some((p) => p.char.id === charId && p.stars >= 1) ||
+        bench.some((b) => b.char.id === charId && b.stars >= 1);
+      if (alreadyHasStarred) continue;
+
       const onBoard = board.filter((p) => p.char.id === charId && p.stars === 0);
       const onBench = bench.filter((b) => b.char.id === charId && b.stars === 0);
 

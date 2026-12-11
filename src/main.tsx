@@ -4,7 +4,6 @@ import { carregarPool } from './online/pool';
 import { Root } from './Root';
 import './styles/app.css';
 import './styles/online.css';
-import './styles/balance.css';
 import './styles/photo.css';
 import { PhotoViewer } from './ui/photo';
 

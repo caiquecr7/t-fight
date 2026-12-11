@@ -28,6 +28,7 @@ import {
   worldToHex,
   type HexCoord,
 } from './hex';
+import { createHexShieldMesh, VfxManager, type HexShieldVisual } from './vfx';
 
 const CLASS_HEX_COLOR: Record<ClassId, string> = {
   tanque: '#38bdf8',
@@ -55,7 +56,7 @@ interface TotemVisual {
   cardMat: THREE.MeshStandardMaterial;
   frameMat: THREE.MeshStandardMaterial;
   baseRingMat: THREE.MeshBasicMaterial;
-  shieldMesh: THREE.Mesh;
+  shield: HexShieldVisual;
   haloMesh?: THREE.Mesh;
   /** Elemento DOM projetado (HP + Mana + Estrelas) */
   barEl: HTMLDivElement;
@@ -64,45 +65,45 @@ interface TotemVisual {
   manaFillEl: HTMLDivElement;
 }
 
-interface ActiveProjectile {
-  mesh: THREE.Object3D;
-  light?: THREE.PointLight;
-  from: THREE.Vector3;
-  to: THREE.Vector3;
-  arcY: number;
-  elapsed: number;
-  dur: number;
-  spin: boolean;
-}
-
-interface ActiveRing {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
-  maxScale: number;
-  elapsed: number;
-  dur: number;
-}
-
-interface ActivePillar {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
-  elapsed: number;
-  dur: number;
-}
-
-interface ActiveParticle {
-  mesh: THREE.Mesh;
-  vel: THREE.Vector3;
-  elapsed: number;
-  dur: number;
-}
-
 interface FloatingPopup {
   el: HTMLDivElement;
   worldPos: THREE.Vector3;
   elapsed: number;
   dur: number;
 }
+
+// Geometrias e materiais estáticos compartilhados entre todos os totens (ZERO vazamento de VRAM!)
+const TOTEM_SHADOW_GEO = (() => {
+  const g = new THREE.PlaneGeometry(1.85, 1.85);
+  g.rotateX(-Math.PI / 2);
+  return g;
+})();
+const TOTEM_BASE_GEO = new THREE.CylinderGeometry(0.66, 0.76, 0.16, 20);
+const TOTEM_BASE_MAT = new THREE.MeshStandardMaterial({
+  color: 0x161126,
+  roughness: 0.35,
+  metalness: 0.75,
+});
+const TOTEM_RING_GEO = (() => {
+  const g = new THREE.TorusGeometry(0.7, 0.045, 8, 24);
+  g.rotateX(Math.PI / 2);
+  return g;
+})();
+const TOTEM_HALO_GEO = (() => {
+  const g = new THREE.RingGeometry(0.76, 0.92, 6);
+  g.rotateX(-Math.PI / 2);
+  return g;
+})();
+const TOTEM_HALO_MAT = new THREE.MeshBasicMaterial({
+  color: 0xffd43b,
+  transparent: true,
+  opacity: 0.65,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+const TOTEM_CARD_GEO = new THREE.BoxGeometry(1.42, 1.74, 0.13);
+let sharedContactShadowMat: THREE.MeshBasicMaterial | null = null;
 
 const ARENA_PALETTE = {
   bg: 0x0b161b,
@@ -285,12 +286,9 @@ export class Arena3D {
   private hexMeshes = new Map<string, { mesh: THREE.Mesh; ring: THREE.Mesh; coord: HexCoord; baseColor: number }>();
   private totems = new Map<string, TotemVisual>();
 
-  private projectiles: ActiveProjectile[] = [];
-  private rings: ActiveRing[] = [];
-  private pillars: ActivePillar[] = [];
-  private particles: ActiveParticle[] = [];
   private popups: FloatingPopup[] = [];
   private mergeSpins = new Map<string, number>();
+  private vfx: VfxManager;
 
   private ambientParticles: THREE.Points;
   private dragBeam: THREE.Mesh;
@@ -300,6 +298,8 @@ export class Arena3D {
   private raycaster = new THREE.Raycaster();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private tmpVec = new THREE.Vector3();
+  private projVec = new THREE.Vector3();
+  private lerpVec = new THREE.Vector3();
 
   private mode: 'prep' | 'combat' = 'prep';
   private battleState: TftBattleState | null = null;
@@ -344,15 +344,14 @@ export class Arena3D {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
     container.appendChild(this.renderer.domElement);
 
     this.setupLights();
     this.buildArenaStage();
+    this.vfx = new VfxManager(this.scene);
     this.ambientParticles = this.buildAmbientParticles();
     this.dragBeam = this.buildDragBeam();
     this.scene.add(this.dragBeam);
@@ -373,16 +372,6 @@ export class Arena3D {
 
     const key = new THREE.DirectionalLight(pal.keyLight, 1.85);
     key.position.set(7, 16, 10);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.near = 2;
-    key.shadow.camera.far = 42;
-    const d = 13;
-    key.shadow.camera.left = -d;
-    key.shadow.camera.right = d;
-    key.shadow.camera.top = d;
-    key.shadow.camera.bottom = -d;
-    key.shadow.bias = -0.0006;
     this.scene.add(key);
 
     const rimCyan = new THREE.DirectionalLight(pal.rimLight, 1.05);
@@ -568,51 +557,33 @@ export class Arena3D {
     const teamColor = team === 0 ? 0x38bdf8 : 0xff3b5c;
     const frameColor = teamColor;
 
-    // Sombra suave de contato no chão (dá peso e integração natural ao terreno ilustrado!)
-    const shadowGeo = new THREE.PlaneGeometry(1.85, 1.85);
-    shadowGeo.rotateX(-Math.PI / 2);
-    const shadowMesh = new THREE.Mesh(
-      shadowGeo,
-      new THREE.MeshBasicMaterial({ map: getContactShadowTexture(), transparent: true, depthWrite: false }),
-    );
+    // Sombra suave de contato no chão (geometria e material compartilhados!)
+    if (!sharedContactShadowMat) {
+      sharedContactShadowMat = new THREE.MeshBasicMaterial({
+        map: getContactShadowTexture(),
+        transparent: true,
+        depthWrite: false,
+      });
+    }
+    const shadowMesh = new THREE.Mesh(TOTEM_SHADOW_GEO, sharedContactShadowMat);
     shadowMesh.position.y = 0.025;
     group.add(shadowMesh);
 
-    // Pedestal metálico circular
-    const baseGeo = new THREE.CylinderGeometry(0.66, 0.76, 0.16, 24);
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: 0x161126,
-      roughness: 0.35,
-      metalness: 0.75,
-    });
-    const base = new THREE.Mesh(baseGeo, baseMat);
+    // Pedestal metálico circular compartilhado
+    const base = new THREE.Mesh(TOTEM_BASE_GEO, TOTEM_BASE_MAT);
     base.position.y = 0.1;
-    base.castShadow = true;
-    base.receiveShadow = true;
     group.add(base);
 
     // Anel luminoso de time na base
-    const ringGeo = new THREE.TorusGeometry(0.7, 0.045, 10, 32);
-    ringGeo.rotateX(Math.PI / 2);
     const baseRingMat = new THREE.MeshBasicMaterial({ color: teamColor });
-    const baseRing = new THREE.Mesh(ringGeo, baseRingMat);
+    const baseRing = new THREE.Mesh(TOTEM_RING_GEO, baseRingMat);
     baseRing.position.y = 0.2;
     group.add(baseRing);
 
     // Aura dourada girando para Lendários
     let haloMesh: THREE.Mesh | undefined;
     if (tier === 'lendario') {
-      const haloGeo = new THREE.RingGeometry(0.76, 0.92, 6);
-      haloGeo.rotateX(-Math.PI / 2);
-      const haloMat = new THREE.MeshBasicMaterial({
-        color: 0xffd43b,
-        transparent: true,
-        opacity: 0.65,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      haloMesh = new THREE.Mesh(haloGeo, haloMat);
+      haloMesh = new THREE.Mesh(TOTEM_HALO_GEO, TOTEM_HALO_MAT);
       haloMesh.position.y = 0.06;
       group.add(haloMesh);
     }
@@ -640,29 +611,16 @@ export class Arena3D {
       metalness: 0.08,
     });
 
-    // Caixa 3D da carta maior e mais inclinada de frente pra câmera (foto bem nítida!)
-    const cardGeo = new THREE.BoxGeometry(1.42, 1.74, 0.13);
-    const cardMesh = new THREE.Mesh(cardGeo, [frameMat, frameMat, frameMat, frameMat, cardMat, frameMat]);
+    // Caixa 3D da carta compartilhada
+    const cardMesh = new THREE.Mesh(TOTEM_CARD_GEO, [frameMat, frameMat, frameMat, frameMat, cardMat, frameMat]);
     cardMesh.position.y = 0.94;
     cardMesh.rotation.x = -0.36;
-    cardMesh.castShadow = true;
     cardMesh.userData = { unitUid: uid };
     cardPivot.add(cardMesh);
 
-    // Domo de escudo (visível quando shield > 0)
-    const shieldGeo = new THREE.SphereGeometry(0.95, 18, 14);
-    const shieldMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.28,
-      wireframe: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
-    shieldMesh.position.y = 0.95;
-    shieldMesh.visible = false;
-    group.add(shieldMesh);
+    // Domo de Escudo Hextech com Shader GLSL (Fresnel + colmeia hexagonal + flash dourado ao tomar dano)
+    const shield = createHexShieldMesh();
+    group.add(shield.mesh);
 
     this.scene.add(group);
 
@@ -697,7 +655,7 @@ export class Arena3D {
       cardMat,
       frameMat,
       baseRingMat,
-      shieldMesh,
+      shield,
       haloMesh,
       barEl,
       hpFillEl: barEl.querySelector('.tft-unitbar__hp-fill') as HTMLDivElement,
@@ -709,25 +667,19 @@ export class Arena3D {
   private clearTotems() {
     for (const t of this.totems.values()) {
       this.scene.remove(t.group);
+      t.baseRingMat.dispose();
+      t.frameMat.dispose();
+      t.cardMat.dispose();
+      t.shield.mat.dispose();
       t.barEl.remove();
     }
     this.totems.clear();
   }
 
   private clearVfx() {
-    for (const p of this.projectiles) {
-      this.scene.remove(p.mesh);
-      if (p.light) this.scene.remove(p.light);
-    }
-    this.projectiles = [];
-    for (const r of this.rings) this.scene.remove(r.mesh);
-    this.rings = [];
-    for (const p of this.pillars) this.scene.remove(p.mesh);
-    this.pillars = [];
-    for (const pt of this.particles) this.scene.remove(pt.mesh);
-    this.particles = [];
     for (const pop of this.popups) pop.el.remove();
     this.popups = [];
+    this.vfx.clear();
   }
 
   /** Sincroniza as peças no tabuleiro durante a fase de Preparação (Drag & Drop ativo). */
@@ -779,7 +731,7 @@ export class Arena3D {
     this.externalHighlight = active;
   }
 
-  /** Dispara explosão 3D, pilar de energia, ondas de choque e giro 360° na carta que acabou de evoluir no tabuleiro! */
+  /** Dispara explosão 3D, ondas rúnicas e giro 360° na carta que acabou de evoluir no tabuleiro! */
   public playMergeFx(uid: string, newStars: StarLevel) {
     const t = this.totems.get(uid);
     if (!t) return;
@@ -789,23 +741,7 @@ export class Arena3D {
 
     this.mergeSpins.set(uid, 0.95);
     this.shakeTime = Math.max(this.shakeTime, newStars === 3 ? 0.36 : 0.24);
-    this.spawnBurst(x, z, color, newStars === 3 ? 34 : 24, newStars === 3 ? 6.5 : 5.0);
-    this.spawnShockwave(x, z, color, newStars === 3 ? 3.2 : 2.3);
-    this.spawnShockwave(x, z, 0xffffff, newStars === 3 ? 2.0 : 1.5);
-
-    const pGeo = new THREE.CylinderGeometry(0.92, 0.92, 3.6, 24, 1, true);
-    const pMat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.72,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const pillar = new THREE.Mesh(pGeo, pMat);
-    pillar.position.set(x, 1.8, z);
-    this.scene.add(pillar);
-    this.pillars.push({ mesh: pillar, mat: pMat, elapsed: 0, dur: 0.78 });
+    this.vfx.spawnEvolutionBurst(x, z, color, newStars === 3);
   }
 
   /** Converte coordenadas de tela (ex.: drop vindo do banco React) para o hexágono 3D correspondente. */
@@ -952,42 +888,6 @@ export class Arena3D {
 
   private cleanupPointer = () => {};
 
-  private spawnBurst(x: number, z: number, color: number, count: number, speed = 4.2) {
-    const geo = new THREE.OctahedronGeometry(0.14, 0);
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
-    for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, 0.95, z);
-      const ang = Math.random() * Math.PI * 2;
-      const spd = speed * (0.45 + Math.random() * 0.75);
-      const vy = 1.6 + Math.random() * 3.4;
-      this.scene.add(m);
-      this.particles.push({
-        mesh: m,
-        vel: new THREE.Vector3(Math.cos(ang) * spd, vy, Math.sin(ang) * spd),
-        elapsed: 0,
-        dur: 0.45 + Math.random() * 0.3,
-      });
-    }
-  }
-
-  private spawnShockwave(x: number, z: number, color: number, radius: number) {
-    const geo = new THREE.RingGeometry(0.25, 0.45, 28);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, 0.14, z);
-    this.scene.add(mesh);
-    this.rings.push({ mesh, mat, maxScale: radius * 2.2, elapsed: 0, dur: 0.46 });
-  }
-
   private spawnPopup(x: number, z: number, value: number, style: 'normal' | 'crit' | 'magic' | 'heal' | 'shield') {
     const el = document.createElement('div');
     el.className = `tft-dmg tft-dmg--${style}`;
@@ -1012,127 +912,79 @@ export class Arena3D {
     switch (ev.kind) {
       case 'melee-hit': {
         const target = this.battleState?.units.find((u) => u.uid === ev.toUid);
+        const attacker = this.battleState?.units.find((u) => u.uid === ev.fromUid);
         if (target) {
-          this.spawnBurst(target.x, target.z, ev.crit ? 0xffd43b : 0xff7b54, ev.crit ? 14 : 6, ev.crit ? 5.2 : 3.2);
-          if (ev.crit || ev.heavy) {
-            this.shakeTime = Math.max(this.shakeTime, 0.22);
+          const isAssassin = attacker?.char.classe === 'assassino';
+          if (isAssassin && (ev.crit || ev.heavy)) {
+            this.vfx.spawnLightningStrike(target.x, target.z, 0x38f2ff);
+            this.vfx.spawnSlash(target.x, target.z, 0xc084fc, false);
+            this.shakeTime = Math.max(this.shakeTime, 0.28);
+            playSound('critico-impacto');
+          } else if (isAssassin) {
+            this.vfx.spawnSlash(target.x, target.z, 0xc084fc, false);
+            playSound('lance');
+          } else if (ev.crit || ev.heavy) {
+            this.vfx.spawnSlash(target.x, target.z, 0xffd43b, true);
+            this.shakeTime = Math.max(this.shakeTime, 0.24);
             playSound('critico-impacto');
           } else {
+            this.vfx.spawnSlash(target.x, target.z, 0xff8c42, false);
             playSound('lance');
+          }
+          if (target.shield > 0) {
+            const targetTotem = this.totems.get(target.uid);
+            if (targetTotem) targetTotem.shield.uniforms.uHit.value = 1.0;
           }
         }
         break;
       }
       case 'projectile': {
-        const orb = new THREE.Mesh(
-          new THREE.SphereGeometry(ev.isCrit ? 0.28 : 0.2, 12, 12),
-          new THREE.MeshBasicMaterial({ color: ev.color }),
-        );
-        const light = new THREE.PointLight(ev.color, 1.5, 5);
-        this.scene.add(orb, light);
-        this.projectiles.push({
-          mesh: orb,
-          light,
-          from: new THREE.Vector3(ev.fromX, 1.25, ev.fromZ),
-          to: new THREE.Vector3(ev.toX, 1.1, ev.toZ),
-          arcY: 0.7,
-          elapsed: 0,
-          dur: 0.26,
-          spin: false,
+        this.vfx.spawnArcaneComet(ev.fromX, ev.fromZ, ev.toX, ev.toZ, ev.color, {
+          big: false,
+          crit: ev.isCrit,
         });
         if (ev.isMagic) playSound('magia');
         break;
       }
       case 'rasengan': {
-        const g = new THREE.Group();
         const coreColor = ev.crit ? 0xff4fd8 : 0x38f2ff;
-        const core = new THREE.Mesh(
-          new THREE.SphereGeometry(0.46, 18, 18),
-          new THREE.MeshBasicMaterial({ color: 0xffffff }),
-        );
-        const shell = new THREE.Mesh(
-          new THREE.SphereGeometry(0.62, 18, 18),
-          new THREE.MeshBasicMaterial({ color: coreColor, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending }),
-        );
-        const r1 = new THREE.Mesh(
-          new THREE.TorusGeometry(0.75, 0.06, 8, 28),
-          new THREE.MeshBasicMaterial({ color: ev.crit ? 0xffd43b : 0x7dd3fc }),
-        );
-        const r2 = new THREE.Mesh(
-          new THREE.TorusGeometry(0.75, 0.06, 8, 28),
-          new THREE.MeshBasicMaterial({ color: coreColor }),
-        );
-        r2.rotation.x = Math.PI / 2;
-        g.add(core, shell, r1, r2);
-
-        const light = new THREE.PointLight(coreColor, 3.2, 9);
-        this.scene.add(g, light);
-        this.projectiles.push({
-          mesh: g,
-          light,
-          from: new THREE.Vector3(ev.fromX, 1.4, ev.fromZ),
-          to: new THREE.Vector3(ev.toX, 1.15, ev.toZ),
-          arcY: 1.2,
-          elapsed: 0,
-          dur: 0.36,
-          spin: true,
+        this.vfx.spawnArcaneComet(ev.fromX, ev.fromZ, ev.toX, ev.toZ, coreColor, {
+          big: true,
+          crit: ev.crit,
+          onImpact: () => {
+            this.shakeTime = Math.max(this.shakeTime, ev.crit ? 0.34 : 0.26);
+          },
         });
-        this.spawnBurst(ev.toX, ev.toZ, coreColor, 20, 6.2);
-        this.shakeTime = Math.max(this.shakeTime, 0.28);
         playSound(ev.crit ? 'magia-critico-impacto' : 'magia');
         break;
       }
       case 'heal-beam': {
-        const orb = new THREE.Mesh(
-          new THREE.SphereGeometry(0.24, 12, 12),
-          new THREE.MeshBasicMaterial({ color: 0x4ade80 }),
-        );
-        const light = new THREE.PointLight(0x4ade80, 1.8, 6);
-        this.scene.add(orb, light);
-        this.projectiles.push({
-          mesh: orb,
-          light,
-          from: new THREE.Vector3(ev.fromX, 1.3, ev.fromZ),
-          to: new THREE.Vector3(ev.toX, 1.1, ev.toZ),
-          arcY: 1.4,
-          elapsed: 0,
-          dur: 0.3,
-          spin: false,
-        });
-        // Pilar de luz verde subindo na carta curada
-        const pGeo = new THREE.CylinderGeometry(0.78, 0.78, 2.4, 20, 1, true);
-        const pMat = new THREE.MeshBasicMaterial({
-          color: 0x4ade80,
-          transparent: true,
-          opacity: 0.5,
-          side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
-        const pillar = new THREE.Mesh(pGeo, pMat);
-        pillar.position.set(ev.toX, 1.2, ev.toZ);
-        this.scene.add(pillar);
-        this.pillars.push({ mesh: pillar, mat: pMat, elapsed: 0, dur: 0.55 });
+        this.vfx.spawnHeal(ev.fromX, ev.fromZ, ev.toX, ev.toZ);
         playSound('cura');
         break;
       }
       case 'shield-pop':
-        this.spawnBurst(ev.x, ev.z, 0x38bdf8, 12, 3.8);
+        this.vfx.spawnRuneRing(ev.x, ev.z, 0x38e8ff, 1.55, 0.55);
+        this.vfx.spawnSparks(ev.x, 0.9, ev.z, 0x7dd3fc, 10, 3.6);
+        this.vfx.spawnFlashLight(ev.x, 1.2, ev.z, 0x38e8ff, 3.8, 7.0, 0.3);
         playSound('carta-rara');
         break;
       case 'shockwave':
-        this.spawnShockwave(ev.x, ev.z, ev.color, ev.radius);
+        this.vfx.spawnRuneRing(ev.x, ev.z, ev.color, ev.radius, 0.5);
         break;
       case 'leap':
-        this.spawnShockwave(ev.fromX, ev.fromZ, 0xc084fc, 1.4);
+        this.vfx.spawnRuneRing(ev.fromX, ev.fromZ, 0xc084fc, 1.35, 0.42);
+        this.vfx.spawnSparks(ev.fromX, 0.65, ev.fromZ, 0xc084fc, 10, 3.6);
         break;
       case 'dmg-number':
         this.spawnPopup(ev.x, ev.z, ev.value, ev.style);
         break;
       case 'ko':
-        this.spawnBurst(ev.x, ev.z, 0xf43f5e, 18, 5.4);
-        this.spawnShockwave(ev.x, ev.z, 0xf43f5e, 1.8);
-        this.shakeTime = Math.max(this.shakeTime, 0.2);
+        this.vfx.spawnStarburst(ev.x, 1.0, ev.z, 0xf43f5e, 2.8, 0.36);
+        this.vfx.spawnRuneRing(ev.x, ev.z, 0xf43f5e, 2.0, 0.52);
+        this.vfx.spawnSparks(ev.x, 0.9, ev.z, 0xf43f5e, 18, 5.8);
+        this.vfx.spawnFlashLight(ev.x, 1.3, ev.z, 0xf43f5e, 5.5, 9.0, 0.3);
+        this.shakeTime = Math.max(this.shakeTime, 0.22);
         playSound('ko');
         break;
     }
@@ -1226,7 +1078,8 @@ export class Arena3D {
       for (const t of this.totems.values()) {
         if (t.haloMesh) t.haloMesh.rotation.z = this.clockElapsed * 0.9;
         if (this.draggingUid === t.uid && this.isDraggingMoved) {
-          t.group.position.lerp(new THREE.Vector3(this.dragWorldPos.x, 1.35, this.dragWorldPos.z), 0.32);
+          this.lerpVec.set(this.dragWorldPos.x, 1.35, this.dragWorldPos.z);
+          t.group.position.lerp(this.lerpVec, 0.32);
           t.cardPivot.rotation.set(0.1, 0, Math.sin(this.clockElapsed * 8) * 0.06);
           this.dragBeam.visible = true;
           this.dragBeam.position.set(t.group.position.x, 0.72, t.group.position.z);
@@ -1249,7 +1102,8 @@ export class Arena3D {
             t.cardMat.emissiveIntensity = 0.48;
           }
         }
-        const pos = this.projectToScreen(new THREE.Vector3(t.group.position.x, t.group.position.y + 2.48, t.group.position.z));
+        this.projVec.set(t.group.position.x, t.group.position.y + 2.48, t.group.position.z);
+        const pos = this.projectToScreen(this.projVec);
         t.barEl.style.display = pos.visible ? 'flex' : 'none';
         t.barEl.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
       }
@@ -1292,9 +1146,16 @@ export class Arena3D {
           t.cardMat.emissiveIntensity = 0.48;
         }
 
-        // Escudo 3D
-        t.shieldMesh.visible = u.shield > 0;
-        if (u.shield > 0) t.shieldMesh.rotation.y = this.clockElapsed * 1.6;
+        // Escudo Hextech 3D (Shader Fresnel + colmeia hexagonal + flash dourado ao absorver dano)
+        t.shield.mesh.visible = u.shield > 0;
+        if (u.shield > 0) {
+          t.shield.uniforms.uTime.value = this.clockElapsed;
+          if (u.hitFlash > 0) {
+            t.shield.uniforms.uHit.value = Math.max(t.shield.uniforms.uHit.value, u.hitFlash * 2.2);
+          } else {
+            t.shield.uniforms.uHit.value = Math.max(0, t.shield.uniforms.uHit.value - rawDt * 4.2);
+          }
+        }
 
         // Atualiza barra projetada
         const totalPool = Math.max(u.maxHp, u.hp + u.shield);
@@ -1302,76 +1163,17 @@ export class Arena3D {
         t.shieldFillEl.style.width = `${Math.max(0, (u.shield / totalPool) * 100).toFixed(1)}%`;
         t.manaFillEl.style.width = `${Math.min(100, (u.mana / u.maxMana) * 100).toFixed(1)}%`;
 
-        const pos = this.projectToScreen(new THREE.Vector3(t.group.position.x, t.group.position.y + 2.52, t.group.position.z));
+        this.projVec.set(t.group.position.x, t.group.position.y + 2.52, t.group.position.z);
+        const pos = this.projectToScreen(this.projVec);
         t.barEl.style.display = pos.visible ? 'flex' : 'none';
         t.barEl.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
       }
     }
 
-    // 3. Atualiza projéteis 3D
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const p = this.projectiles[i];
-      p.elapsed += rawDt * this.battleSpeed;
-      const t = Math.min(1, p.elapsed / p.dur);
-      p.mesh.position.lerpVectors(p.from, p.to, t);
-      p.mesh.position.y += Math.sin(t * Math.PI) * p.arcY;
-      if (p.spin) {
-        p.mesh.rotation.x += rawDt * 12;
-        p.mesh.rotation.y += rawDt * 16;
-      }
-      if (p.light) p.light.position.copy(p.mesh.position);
-      if (t >= 1) {
-        this.scene.remove(p.mesh);
-        if (p.light) this.scene.remove(p.light);
-        this.projectiles.splice(i, 1);
-      }
-    }
+    // 3. Atualiza VFX 3D otimizados (pool de luzes + pool de partículas + cortes/cometas/raios)
+    this.vfx.update(rawDt, this.battleSpeed);
 
-    // 4. Atualiza ondas de choque
-    for (let i = this.rings.length - 1; i >= 0; i--) {
-      const r = this.rings[i];
-      r.elapsed += rawDt;
-      const t = Math.min(1, r.elapsed / r.dur);
-      const s = 0.5 + t * r.maxScale;
-      r.mesh.scale.set(s, s, 1);
-      r.mat.opacity = (1 - t) * 0.85;
-      if (t >= 1) {
-        this.scene.remove(r.mesh);
-        this.rings.splice(i, 1);
-      }
-    }
-
-    // 5. Atualiza pilares de cura
-    for (let i = this.pillars.length - 1; i >= 0; i--) {
-      const pl = this.pillars[i];
-      pl.elapsed += rawDt;
-      const t = Math.min(1, pl.elapsed / pl.dur);
-      pl.mesh.rotation.y += rawDt * 3.5;
-      pl.mesh.scale.set(1 + t * 0.35, 1, 1 + t * 0.35);
-      pl.mat.opacity = (1 - t) * 0.52;
-      if (t >= 1) {
-        this.scene.remove(pl.mesh);
-        this.pillars.splice(i, 1);
-      }
-    }
-
-    // 6. Atualiza partículas 3D
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const pt = this.particles[i];
-      pt.elapsed += rawDt;
-      const t = Math.min(1, pt.elapsed / pt.dur);
-      pt.vel.y -= 9.5 * rawDt;
-      pt.mesh.position.addScaledVector(pt.vel, rawDt);
-      pt.mesh.scale.setScalar(Math.max(0.01, 1 - t));
-      pt.mesh.rotation.x += rawDt * 6;
-      pt.mesh.rotation.y += rawDt * 5;
-      if (t >= 1) {
-        this.scene.remove(pt.mesh);
-        this.particles.splice(i, 1);
-      }
-    }
-
-    // 7. Atualiza números de dano flutuantes
+    // 4. Atualiza números de dano flutuantes
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const pop = this.popups[i];
       pop.elapsed += rawDt;
@@ -1429,6 +1231,7 @@ export class Arena3D {
     this.resizeObserver.disconnect();
     this.clearTotems();
     this.clearVfx();
+    this.vfx.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

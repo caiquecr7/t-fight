@@ -23,13 +23,21 @@ export interface RoomConfig {
   bots: number;
   /** Intervalo entre os lances mostrados nas lutas ao vivo (igual para todos da sala). */
   batalhaMs: number;
+  /** TFT: tempo de preparação entre lutas (segundos). */
+  tftPrepSec?: number;
+  /** TFT: vida inicial dos jogadores (60 ou 100 HP). */
+  tftStartHp?: number;
+  /** TFT: pular leilão inicial (partida relâmpago). */
+  tftSkipAuction?: boolean;
 }
 
 export const LIMITES = {
   minParticipantes: 4,
-  maxParticipantes: 8,
+  maxParticipantes: 12,
   lotMs: [1_500, 30_000] as const,
   batalhaMs: [120, 1_000] as const,
+  tftPrepSec: [20, 90] as const,
+  tftStartHp: [40, 150] as const,
   nome: 24,
   /** Foto de perfil vem como data URL; acima disso a sala recusa. */
   avatar: 150_000,
@@ -38,9 +46,12 @@ export const LIMITES = {
 export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   modo: 'formacao',
   teamSize: 5,
-  lotMs: 10_000,
+  lotMs: 8_000,
   bots: 3,
   batalhaMs: 520,
+  tftPrepSec: 50,
+  tftStartHp: 100,
+  tftSkipAuction: false,
 };
 
 export interface Perfil {
@@ -64,6 +75,9 @@ export type Command =
       lotMs?: number;
       bots?: number;
       batalhaMs?: number;
+      tftPrepSec?: number;
+      tftStartHp?: number;
+      tftSkipAuction?: boolean;
     }
   | { t: 'expulsar'; id: string }
   | { t: 'passarHost'; id: string }

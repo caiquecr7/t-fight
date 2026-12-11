@@ -12,7 +12,7 @@ import { initials } from '../ui/field';
 import { imageFor } from '../ui/images';
 import { play as playSound, setMuted, useMuted } from '../ui/sound';
 import { Arena3D } from './Arena3D';
-import type { TftAuctionPlayer } from './auction';
+import { autoCompleteTftAuction, createTftAuction, type TftAuctionPlayer } from './auction';
 import { placeCharsForSide } from './bots';
 import {
   addXp,
@@ -56,32 +56,69 @@ import {
   type TeamSide,
 } from './engine';
 import { isPlayerHex, sameHex, type HexCoord } from './hex';
-import { TFT_ME, TftAuctionScreen } from './TftAuctionScreen';
+import { findMatchupFor, pairRoundMatchups, type RoundPairing } from './matchmaking';
+import { buildTftEntrants, TFT_ME, TftAuctionScreen } from './TftAuctionScreen';
+import { DEFAULT_TFT_MATCH_CONFIG, type TftMatchConfig } from './TftLobby';
 import '../styles/tft.css';
 
-export function TftScreen() {
+export function TftScreen({
+  config = DEFAULT_TFT_MATCH_CONFIG,
+  onBackHome,
+}: {
+  config?: TftMatchConfig;
+  onBackHome?: () => void;
+} = {}) {
   const pool = usePool();
   const [auctionSeed, setAuctionSeed] = useState(() => Date.now());
-  const [draftResult, setDraftResult] = useState<{ players: TftAuctionPlayer[]; matchRoster: Character[] } | null>(null);
+  const [draftResult, setDraftResult] = useState<{ players: TftAuctionPlayer[]; matchRoster: Character[] } | null>(() => {
+    if (!config.skipAuction) return null;
+    const auto = autoCompleteTftAuction(
+      createTftAuction(buildTftEntrants(config.playerName, config.botCount), pool, Date.now()),
+      pool,
+    );
+    return { players: auto.players, matchRoster: auto.matchRoster };
+  });
 
   const handleAuctionComplete = useCallback((res: { players: TftAuctionPlayer[]; matchRoster: Character[] }) => {
     setDraftResult(res);
   }, []);
 
   const handleNewAuction = useCallback(() => {
-    setDraftResult(null);
-    setAuctionSeed(Date.now());
-  }, []);
+    const nextSeed = Date.now();
+    setAuctionSeed(nextSeed);
+    if (config.skipAuction) {
+      const auto = autoCompleteTftAuction(
+        createTftAuction(buildTftEntrants(config.playerName, config.botCount), pool, nextSeed),
+        pool,
+      );
+      setDraftResult({ players: auto.players, matchRoster: auto.matchRoster });
+    } else {
+      setDraftResult(null);
+    }
+  }, [config.skipAuction, config.playerName, config.botCount, pool]);
 
   if (!draftResult) {
-    return <TftAuctionScreen key={auctionSeed} pool={pool} seed={auctionSeed} onComplete={handleAuctionComplete} />;
+    return (
+      <TftAuctionScreen
+        key={auctionSeed}
+        pool={pool}
+        seed={auctionSeed}
+        playerName={config.playerName}
+        botCount={config.botCount}
+        lotMs={config.lotMs}
+        onBackHome={onBackHome}
+        onComplete={handleAuctionComplete}
+      />
+    );
   }
 
   return (
     <TftArenaView
       matchRoster={draftResult.matchRoster}
       draftedPlayers={draftResult.players}
+      startHp={config.startHp || TFT_START_HP}
       onNewAuction={handleNewAuction}
+      onBackHome={onBackHome}
     />
   );
 }
@@ -89,11 +126,15 @@ export function TftScreen() {
 function TftArenaView({
   matchRoster,
   draftedPlayers,
+  startHp,
   onNewAuction,
+  onBackHome,
 }: {
   matchRoster: readonly Character[];
   draftedPlayers: TftAuctionPlayer[];
+  startHp: number;
   onNewAuction: () => void;
+  onBackHome?: () => void;
 }) {
   const muted = useMuted();
   const meDraft = useMemo(() => draftedPlayers.find((p) => p.id === TFT_ME) ?? draftedPlayers[0], [draftedPlayers]);
@@ -105,7 +146,7 @@ function TftArenaView({
   const [showPoolModal, setShowPoolModal] = useState(false);
 
   // Estado do jogador humano (sobra do leilão + 5g de bônus de entrada no Estágio 1!)
-  const [hp, setHp] = useState(TFT_START_HP);
+  const [hp, setHp] = useState(startHp);
   const [gold, setGold] = useState(meDraft.gold + TFT_POST_AUCTION_BONUS);
   const [level, setLevel] = useState(3);
   const [xp, setXp] = useState(0);
@@ -113,12 +154,12 @@ function TftArenaView({
   const [board, setBoard] = useState<PlacedPiece[]>(() => placeCharsForSide(meDraft.team, 0, 'p', 3, 1));
   const [bench, setBench] = useState<BenchPiece[]>([]);
 
-  // Os 3 bots oponentes também recebem +5g de entrada no Estágio 1
+  // Bots oponentes também recebem +5g de entrada no Estágio 1
   const [bots, setBots] = useState<BotMatchPlayer[]>(() =>
     botDrafts.map((b, i) => ({
       id: b.id,
       nome: b.nome,
-      hp: TFT_START_HP,
+      hp: startHp,
       gold: b.gold + TFT_POST_AUCTION_BONUS,
       level: 3,
       xp: 0,
@@ -129,7 +170,12 @@ function TftArenaView({
       bench: [],
     })),
   );
-  const [opponentId, setOpponentId] = useState<string>(() => botDrafts[0]?.id ?? 'bot-0');
+  const [roundPairings, setRoundPairings] = useState<RoundPairing[]>(() =>
+    pairRoundMatchups([TFT_ME, ...botDrafts.map((b) => b.id)], Date.now()),
+  );
+  const myMatchup = useMemo(() => findMatchupFor(roundPairings, TFT_ME), [roundPairings]);
+  const opponentId = myMatchup?.opponentId ?? botDrafts[0]?.id ?? 'bot-0';
+  const againstGhost = Boolean(myMatchup?.againstGhost);
 
   // Loja inicial (usando elenco fechado de 28 personagens + peso dinâmico por demanda + afinidade)
   const [shop, setShop] = useState<ShopSlot[]>(() => {
@@ -147,6 +193,7 @@ function TftArenaView({
     won: boolean;
     dmg: number;
     oppName: string;
+    againstGhost: boolean;
     income: IncomeBreakdown;
     newStreak: number;
   } | null>(null);
@@ -194,8 +241,8 @@ function TftArenaView({
   const levelRef = useRef(level);
   levelRef.current = level;
   const battleAliveRef = useRef({ alive0: 3, alive1: 3 });
-  const stateRef = useRef({ round, hp, gold, streak, bots, opponentId });
-  stateRef.current = { round, hp, gold, streak, bots, opponentId };
+  const stateRef = useRef({ round, hp, gold, streak, bots, opponentId, againstGhost, roundPairings });
+  stateRef.current = { round, hp, gold, streak, bots, opponentId, againstGhost, roundPairings };
 
   const currentOpponent = useMemo(
     () => bots.find((b) => b.id === opponentId) ?? bots.find((b) => !b.eliminated) ?? bots[0],
@@ -334,9 +381,9 @@ function TftArenaView({
     return () => window.removeEventListener('keydown', onKey);
   }, [hoveredCard, phase, sellUnit]);
 
-  // Fim de combate: calcula dano aos jogadores, simulação dos outros bots, economia e eliminação
+  // Fim de combate: calcula dano aos jogadores, simulação de todos os confrontos paralelos (incluindo 👻 Fantasma), economia e eliminação
   const handleBattleEnd = useCallback((winner: TeamSide) => {
-    const { round: curRound, hp: curHp, gold: curGold, streak: curStreak, bots: curBots, opponentId: curOppId } = stateRef.current;
+    const { round: curRound, hp: curHp, gold: curGold, streak: curStreak, bots: curBots, opponentId: curOppId, againstGhost: curGhost, roundPairings: curPairings } = stateRef.current;
     const { alive0, alive1 } = battleAliveRef.current;
     const won = winner === 0;
     const newStreak = updateStreak(curStreak, won);
@@ -351,31 +398,46 @@ function TftArenaView({
     setGoldDelta({ key: Date.now(), amount: income.total });
     window.setTimeout(() => setGoldDelta(null), 1600);
 
-    // Atualiza bots (oponente direto + duelo paralelo entre os outros 2 bots vivos)
+    // Resolve todos os confrontos da rodada (reais 1v1 e 👻 Fantasma quando há número ímpar de vivos)
     const opp = curBots.find((b) => b.id === curOppId);
-    const others = curBots.filter((b) => !b.eliminated && b.id !== curOppId);
-    let sideLoserId: string | null = null;
-    if (others.length >= 2) {
-      const power = (b: BotMatchPlayer) => b.board.reduce((s, p) => s + p.char.ovr * (p.stars === 3 ? 2.4 : p.stars === 2 ? 1.6 : 1), 0);
-      sideLoserId = power(others[0]) >= power(others[1]) ? others[1].id : others[0].id;
+    const botById = new Map(curBots.map((b) => [b.id, b]));
+    const powerOf = (id: string) => {
+      if (id === TFT_ME) {
+        return boardRef.current.reduce((s, p) => s + p.char.ovr * (p.stars === 3 ? 2.4 : p.stars === 2 ? 1.6 : 1), 0);
+      }
+      const b = botById.get(id);
+      return b ? b.board.reduce((s, p) => s + p.char.ovr * (p.stars === 3 ? 2.4 : p.stars === 2 ? 1.6 : 1), 0) : 0;
+    };
+
+    const botOutcome = new Map<string, { won: boolean; dmg: number }>();
+    for (const pair of curPairings) {
+      // Confronto envolvendo o jogador humano
+      if (pair.a === TFT_ME || (!pair.bIsGhost && pair.b === TFT_ME)) {
+        if (!pair.bIsGhost) {
+          const otherBotId = pair.a === TFT_ME ? pair.b : pair.a;
+          botOutcome.set(otherBotId, { won: !won, dmg: won ? dmg : 0 });
+        }
+        // Se pair.bIsGhost === true, o dono do Fantasma NÃO perde HP deste duelo!
+        continue;
+      }
+
+      // Confronto paralelo entre bots (ou bot vs Fantasma)
+      const pA = powerOf(pair.a);
+      const pB = powerOf(pair.b);
+      const aWins = pA >= pB;
+      const sideDmg = computePlayerDamage(curRound, 2);
+      botOutcome.set(pair.a, { won: aWins, dmg: aWins ? 0 : sideDmg });
+      if (!pair.bIsGhost) {
+        botOutcome.set(pair.b, { won: !aWins, dmg: aWins ? sideDmg : 0 });
+      }
     }
 
     const updatedBots = curBots.map((b) => {
       if (b.eliminated) return b;
-      let botWon = true;
-      let botDmg = 0;
-
-      if (b.id === curOppId) {
-        botWon = !won;
-        botDmg = won ? dmg : 0;
-      } else if (others.length >= 2) {
-        botWon = b.id !== sideLoserId;
-        botDmg = botWon ? 0 : computePlayerDamage(curRound, 2);
-      }
-
-      const bHp = Math.max(0, b.hp - botDmg);
-      const bStreak = updateStreak(b.streak, botWon);
-      const bInc = computeRoundIncome(curRound, b.gold, botWon, bStreak);
+      const res = botOutcome.get(b.id) ?? { won: true, dmg: 0 };
+      const bHp = Math.max(0, b.hp - res.dmg);
+      const bStreak = updateStreak(b.streak, res.won);
+      const bInc = computeRoundIncome(curRound, b.gold, res.won, bStreak);
       const eliminated = bHp <= 0;
 
       if (eliminated && !b.eliminated) {
@@ -393,7 +455,7 @@ function TftArenaView({
     });
 
     setBots(updatedBots);
-    setRoundResult({ won, dmg, oppName: opp?.nome ?? 'Bot', income, newStreak });
+    setRoundResult({ won, dmg, oppName: opp?.nome ?? 'Bot', againstGhost: curGhost, income, newStreak });
     setPhase('result');
 
     const aliveBotsAfter = updatedBots.filter((b) => !b.eliminated).length;
@@ -529,7 +591,9 @@ function TftArenaView({
     const slot = shop[slotIdx];
     if (!slot || slot.bought || gold < slot.cost) return;
 
-    const canMergeNow = wouldMergeOnBuy(board, bench, slot.char.id);
+    const canMergeNow = phase === 'prep'
+      ? wouldMergeOnBuy(board, bench, slot.char.id)
+      : !board.some((p) => p.char.id === slot.char.id) && wouldMergeOnBuy([], bench, slot.char.id);
     if (bench.length >= TFT_BENCH_SLOTS && !canMergeNow) return;
 
     setGold((g) => g - slot.cost);
@@ -551,8 +615,12 @@ function TftArenaView({
       } else {
         playSound('compra');
       }
+    } else if (board.some((p) => p.char.id === slot.char.id)) {
+      // Durante combate, se o personagem já está em campo, guarda a cópia 0★ no banco para fundir direto nele ao fim da luta!
+      setBench((prev) => [...prev, newPiece]);
+      playSound('compra');
     } else {
-      // Durante combate, funde somente no banco para não alterar a luta em andamento
+      // Durante combate, se o personagem só existe no banco, pode fundir normalmente no banco
       const next = resolveAutoMerges([], [...bench, newPiece]);
       setBench(next.bench);
       if (next.merged.length > 0) {
@@ -634,12 +702,17 @@ function TftArenaView({
     const nextBots = bots.map((b, i) => runBotPrepTurn(b, mutableInPlay, matchRoster, nextRound, Date.now() + i * 31));
     setBots(nextBots);
 
-    // 4. Escolhe o próximo oponente vivo
+    // 4. Sorteia os confrontos da próxima rodada (com 👻 Fantasma automático se sobrar número ímpar de vivos!)
     const aliveBots = nextBots.filter((b) => !b.eliminated);
     if (aliveBots.length > 0) {
-      const curIdx = aliveBots.findIndex((b) => b.id === opponentId);
-      const nextOpp = aliveBots[(curIdx + 1) % aliveBots.length];
-      setOpponentId(nextOpp.id);
+      const lastOpp = new Map<string, string>();
+      for (const p of roundPairings) {
+        lastOpp.set(p.a, p.b);
+        if (!p.bIsGhost) lastOpp.set(p.b, p.a);
+      }
+      setRoundPairings(
+        pairRoundMatchups([TFT_ME, ...aliveBots.map((b) => b.id)], Date.now() + nextRound * 97, lastOpp),
+      );
     }
 
     // 5. Atualiza loja grátis (se não estiver travada) com peso dinâmico + afinidade
@@ -676,10 +749,10 @@ function TftArenaView({
   const xpReq = XP_TO_NEXT[level];
   const nextInterest = computeInterest(gold);
 
-  // Placar dos 4 jogadores ordenado por HP
+  // Placar dos jogadores ordenado por HP
   const standings = useMemo(() => {
     const list = [
-      { id: TFT_ME, nome: 'Você', hp, gold, level, streak, isMe: true, eliminated: hp <= 0 },
+      { id: TFT_ME, nome: meDraft.nome, hp, gold, level, streak, isMe: true, eliminated: hp <= 0 },
       ...bots.map((b) => ({
         id: b.id,
         nome: b.nome,
@@ -757,6 +830,12 @@ function TftArenaView({
             🔄 Novo leilão
           </button>
 
+          {onBackHome && (
+            <button type="button" className="tft-chip-btn" onClick={onBackHome} title="Voltar para a tela inicial">
+              🏠 Início
+            </button>
+          )}
+
           <button type="button" className="tft-chip-btn" onClick={() => setMuted(!muted)} aria-label={muted ? 'Ativar som' : 'Silenciar som'}>
             {muted ? '🔇' : '🔊'}
           </button>
@@ -801,7 +880,11 @@ function TftArenaView({
                 </span>
               </div>
               <div className="tft-round-card__sub">
-                Próx. duelo: <strong>{currentOpponent?.nome}</strong> (Nv.{currentOpponent?.level})
+                Próx. duelo:{' '}
+                <strong>
+                  {againstGhost ? `👻 Fantasma de ${currentOpponent?.nome}` : currentOpponent?.nome}
+                </strong>{' '}
+                (Nv.{currentOpponent?.level})
               </div>
             </>
           ) : (
@@ -814,7 +897,7 @@ function TftArenaView({
                 <span className="tft-matchbar__team tft-matchbar__team--ally">VOCÊ ({battleHud.alive0})</span>
                 <span className="tft-muted">×</span>
                 <span className="tft-matchbar__team tft-matchbar__team--enemy">
-                  {currentOpponent?.nome} ({battleHud.alive1})
+                  {againstGhost ? `👻 ${currentOpponent?.nome}` : currentOpponent?.nome} ({battleHud.alive1})
                 </span>
               </div>
             </>
@@ -835,9 +918,16 @@ function TftArenaView({
                   <div className="tft-syn-body">
                     <div className="tft-syn-row">
                       <strong>{s.nome}</strong>
-                      <span className="tft-syn-count">
-                        {s.count}/{s.tier >= 1 ? s.thresholds[1] : s.thresholds[0]}
+                      <span className="tft-syn-count" title={`Patamares: ${s.thresholds.join(' / ')}`}>
+                        {s.count}/{s.thresholds[2]}
                       </span>
+                    </div>
+                    <div className="tft-syn-tiers" aria-hidden="true">
+                      {s.thresholds.map((th, idx) => (
+                        <span key={th} className="tft-syn-pip" data-on={s.tier >= idx + 1 || undefined}>
+                          {th}
+                        </span>
+                      ))}
                     </div>
                     <span className="tft-syn-desc">{s.desc}</span>
                   </div>
@@ -848,9 +938,9 @@ function TftArenaView({
         </div>
       </aside>
 
-      {/* Painel direito superior: Placar de Vida (100 HP) dos 4 jogadores */}
+      {/* Painel direito superior: Placar de Vida dos jogadores */}
       <aside className="tft-standings" aria-label="Placar de vida dos jogadores">
-        <div className="tft-panel-head">Jogadores (100 HP)</div>
+        <div className="tft-panel-head">Jogadores ({startHp} HP)</div>
         <ul className="tft-standings__list">
           {standings.map((p) => (
             <li
@@ -873,7 +963,7 @@ function TftArenaView({
                 </span>
               </div>
               <div className="tft-standings__hpbar">
-                <div className="tft-standings__hpfill" style={{ width: `${Math.max(0, p.hp)}%` }} />
+                <div className="tft-standings__hpfill" style={{ width: `${Math.max(0, Math.min(100, (p.hp / startHp) * 100))}%` }} />
                 <span className="tft-standings__hpval">{p.hp}</span>
               </div>
             </li>
@@ -937,8 +1027,12 @@ function TftArenaView({
           <div className="tft-result-banner__title">{roundResult.won ? 'VITÓRIA!' : `DERROTA (-${roundResult.dmg} HP)`}</div>
           <p className="tft-result-banner__sub">
             {roundResult.won
-              ? `Você causou ${roundResult.dmg} de dano em ${roundResult.oppName}!`
-              : `${roundResult.oppName} venceu esta rodada.`}
+              ? roundResult.againstGhost
+                ? `Você venceu o 👻 Fantasma de ${roundResult.oppName}!`
+                : `Você causou ${roundResult.dmg} de dano em ${roundResult.oppName}!`
+              : roundResult.againstGhost
+                ? `O 👻 Fantasma de ${roundResult.oppName} venceu esta rodada.`
+                : `${roundResult.oppName} venceu esta rodada.`}
           </p>
           <div className="tft-income-breakdown">
             <span>🪙 +{roundResult.income.base} base</span>

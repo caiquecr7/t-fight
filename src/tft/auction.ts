@@ -119,7 +119,8 @@ export function createTftAuction(
   seed = Date.now(),
 ): TftAuctionState {
   const matchRoster = buildMatchRoster(pool, seed);
-  const deck = buildTftAuctionDeck(matchRoster, TFT_AUCTION_DECK_SIZE, seed);
+  const deckSize = Math.max(TFT_AUCTION_DECK_SIZE, entrants.length * 6);
+  const deck = buildTftAuctionDeck(matchRoster, deckSize, seed);
   const players: TftAuctionPlayer[] = entrants.map((e) => ({
     id: e.id,
     nome: e.nome,
