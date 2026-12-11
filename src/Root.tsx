@@ -1,7 +1,8 @@
-// Escolhe a tela pela rota: início, sala online ou treino contra bots (o protótipo original).
+// Escolhe a tela pela rota: "/" abre direto a nova Arena 3D T-Fight TFT (Fase 1); "/bots" mantém o protótipo clássico.
 
 import { App } from './App';
 import { useRoute } from './online/route';
+import { TftScreen } from './tft/TftScreen';
 import { BalancePage } from './ui/BalancePage';
 import { ListPlayersPage } from './ui/ListPlayersPage';
 import { Home } from './ui/online/Home';
@@ -10,7 +11,7 @@ import { AdminPage } from './ui/sugestoes/AdminPage';
 import { SugerirPage } from './ui/sugestoes/SugerirPage';
 
 export function Root() {
-  const { route, state } = useRoute();
+  const { route } = useRoute();
   switch (route.name) {
     case 'bots':
       return <App />;
@@ -27,6 +28,6 @@ export function Root() {
     case 'sala-invalida':
       return <Home ficar codigoInvalido={route.text} />;
     default:
-      return <Home ficar={!!state?.ficar} />;
+      return <TftScreen />;
   }
 }

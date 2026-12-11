@@ -1,0 +1,2070 @@
+/* Estilos do T-Fight TFT 3D (Fase 1): arena em tela cheia, HUD flutuante, barras projetadas e banco de reservas. */
+
+.tft-root {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #0b0714;
+  color: #f8fafc;
+  user-select: none;
+  font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
+}
+
+.tft-canvas-host {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+}
+.tft-canvas-host:active {
+  cursor: grabbing;
+}
+
+.tft-overlay-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 4;
+}
+
+/* ===== Barras projetadas em cima das cartas-totem 3D ===== */
+.tft-unitbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 78px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.tft-unitbar__top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 9px;
+  font-weight: 800;
+  text-shadow: 0 1px 3px #000;
+  white-space: nowrap;
+}
+
+.tft-unitbar__stars {
+  color: #ffd43b;
+  letter-spacing: -1px;
+}
+.tft-unitbar__stars[data-stars='2'] {
+  color: #e2e8f0;
+  text-shadow: 0 0 6px #38bdf8;
+}
+.tft-unitbar__stars[data-stars='3'] {
+  color: #ffe45e;
+  text-shadow: 0 0 8px #f59e0b;
+}
+
+.tft-unitbar__name {
+  max-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #fff8e7;
+}
+
+.tft-unitbar__hp {
+  position: relative;
+  height: 7px;
+  background: rgba(10, 6, 18, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+  overflow: hidden;
+  display: flex;
+}
+
+.tft-unitbar__hp-fill {
+  height: 100%;
+  transition: width 80ms linear;
+}
+.tft-unitbar--ally .tft-unitbar__hp-fill {
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+}
+.tft-unitbar--enemy .tft-unitbar__hp-fill {
+  background: linear-gradient(90deg, #e11d48, #fb7185);
+}
+
+.tft-unitbar__shield-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #e0f2fe, #38bdf8);
+  transition: width 80ms linear;
+}
+
+.tft-unitbar__mana {
+  height: 4px;
+  background: rgba(10, 6, 18, 0.85);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.tft-unitbar__mana-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #2563eb, #38f2ff);
+  transition: width 90ms linear;
+}
+
+/* Números de dano flutuantes */
+.tft-dmg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-weight: 900;
+  font-size: 16px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), 0 0 2px #000;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+.tft-dmg--normal { color: #ffffff; }
+.tft-dmg--crit { color: #ffe45e; font-size: 22px; text-shadow: 0 0 10px #f59e0b, 0 2px 6px #000; }
+.tft-dmg--magic { color: #38f2ff; font-size: 18px; text-shadow: 0 0 10px #06b6d4, 0 2px 6px #000; }
+.tft-dmg--heal { color: #4ade80; font-size: 17px; }
+.tft-dmg--shield { color: #7dd3fc; font-size: 15px; }
+
+/* ===== Top HUD ===== */
+.tft-topbar {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  right: 16px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+.tft-topbar > * {
+  pointer-events: auto;
+}
+
+.tft-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(16, 11, 28, 0.82);
+  border: 1px solid rgba(255, 212, 59, 0.35);
+  backdrop-filter: blur(8px);
+  padding: 6px 12px;
+  border-radius: 10px;
+}
+.tft-brand__logo {
+  font-family: var(--font-display, inherit);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fff;
+}
+.tft-brand__tag {
+  background: linear-gradient(135deg, #f59e0b, #ffd43b);
+  color: #140c1f;
+  font-weight: 900;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+.tft-pill {
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbd5e1;
+  padding-left: 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.tft-matchbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(16, 11, 28, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  padding: 7px 18px;
+  border-radius: 999px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+.tft-matchbar__status {
+  color: #ffd43b;
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+.tft-matchbar__hint {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.tft-matchbar__team {
+  font-weight: 800;
+  font-size: 13px;
+}
+.tft-matchbar__team--ally { color: #38bdf8; }
+.tft-matchbar__team--enemy { color: #fb7185; }
+.tft-matchbar__vs {
+  font-weight: 900;
+  font-size: 13px;
+  color: #ffd43b;
+  background: rgba(255, 212, 59, 0.12);
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.tft-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tft-level {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(16, 11, 28, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.tft-icon-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-weight: 900;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.tft-icon-btn:hover:not(:disabled) { background: rgba(255, 212, 59, 0.25); border-color: #ffd43b; }
+.tft-icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.tft-cap {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 900;
+}
+.tft-cap[data-full] {
+  background: rgba(255, 212, 59, 0.18);
+  border-color: #ffd43b;
+  color: #ffe45e;
+}
+
+.tft-chip-btn {
+  background: rgba(16, 11, 28, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f1f5f9;
+  padding: 6px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms, border-color 120ms;
+}
+.tft-chip-btn:hover:not(:disabled) {
+  background: rgba(255, 212, 59, 0.18);
+  border-color: #ffd43b;
+}
+.tft-chip-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ===== Sinergias (Esquerda) ===== */
+.tft-synergies {
+  position: absolute;
+  top: 72px;
+  left: 16px;
+  width: 210px;
+  z-index: 10;
+  background: rgba(14, 9, 24, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.tft-panel-head {
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #ffd43b;
+  margin-bottom: 8px;
+}
+
+.tft-muted {
+  font-size: 12px;
+  color: #94a3b8;
+  margin: 0;
+}
+
+.tft-syn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tft-syn-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  opacity: 0.7;
+}
+.tft-syn-item[data-tier='1'] {
+  opacity: 1;
+  background: rgba(217, 119, 6, 0.18);
+  border-color: rgba(245, 158, 11, 0.55);
+}
+.tft-syn-item[data-tier='2'] {
+  opacity: 1;
+  background: rgba(255, 212, 59, 0.22);
+  border-color: #ffd43b;
+  box-shadow: 0 0 12px rgba(255, 212, 59, 0.25);
+}
+
+.tft-syn-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+.tft-syn-body {
+  min-width: 0;
+  flex: 1;
+}
+.tft-syn-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+.tft-syn-count {
+  font-weight: 900;
+  color: #ffd43b;
+}
+.tft-syn-desc {
+  display: block;
+  font-size: 10px;
+  color: #cbd5e1;
+  line-height: 1.25;
+  margin-top: 2px;
+}
+
+/* ===== Inspetor da Carta (Direita) ===== */
+.tft-inspector {
+  position: absolute;
+  top: 72px;
+  right: 16px;
+  width: 248px;
+  z-index: 10;
+  background: rgba(14, 9, 24, 0.88);
+  border: 1px solid rgba(255, 212, 59, 0.35);
+  backdrop-filter: blur(10px);
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.tft-inspector__close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.tft-inspector__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.tft-inspector__thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 2px solid #94a3b8;
+  flex-shrink: 0;
+}
+.tft-inspector__thumb[data-tier='lendario'] { border-color: #ffd43b; box-shadow: 0 0 10px rgba(255, 212, 59, 0.5); }
+.tft-inspector__thumb[data-tier='raro'] { border-color: #fb923c; }
+.tft-inspector__thumb[data-tier='comum'] { border-color: #f59e0b; }
+.tft-inspector__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tft-inspector__stars {
+  color: #ffd43b;
+  font-size: 12px;
+  line-height: 1;
+}
+.tft-inspector__name {
+  margin: 2px 0;
+  font-size: 14px;
+  font-weight: 900;
+}
+.tft-inspector__meta {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.tft-inspector__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.tft-inspector__stats span {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+}
+
+.tft-inspector__ult {
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 11px;
+}
+.tft-inspector__ult strong {
+  color: #38f2ff;
+  display: block;
+  margin-bottom: 3px;
+}
+.tft-inspector__ult p {
+  margin: 0;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+.tft-inspector__action {
+  width: 100%;
+  margin-top: 10px;
+}
+
+/* ===== Banner de Resultado ===== */
+.tft-result-banner {
+  position: absolute;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  background: rgba(14, 9, 24, 0.92);
+  border: 2px solid #fb7185;
+  border-radius: 16px;
+  padding: 16px 28px;
+  text-align: center;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7);
+}
+.tft-result-banner[data-win] {
+  border-color: #ffd43b;
+  box-shadow: 0 0 36px rgba(255, 212, 59, 0.28), 0 18px 48px rgba(0, 0, 0, 0.7);
+}
+.tft-result-banner__title {
+  font-family: var(--font-display, inherit);
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fb7185;
+}
+.tft-result-banner[data-win] .tft-result-banner__title {
+  color: #ffd43b;
+}
+.tft-result-banner__sub {
+  margin: 4px 0 14px;
+  font-size: 13px;
+  color: #e2e8f0;
+}
+.tft-result-banner__actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* ===== Dock Inferior (Banco + Botão Lutar) ===== */
+.tft-dock {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(14, 9, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  padding: 10px 14px;
+  border-radius: 16px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+  max-width: calc(100vw - 24px);
+}
+
+.tft-dock__tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tft-bench {
+  display: flex;
+  gap: 8px;
+}
+
+.tft-bench-slot {
+  width: 78px;
+  height: 102px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+  flex-shrink: 0;
+}
+
+.tft-bench-card {
+  border-style: solid;
+  border-width: 2px;
+  border-color: #64748b;
+  background: #181126;
+  cursor: grab;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 120ms, box-shadow 120ms;
+}
+.tft-bench-card:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+}
+.tft-bench-card[data-tier='comum'] { border-color: #f59e0b; }
+.tft-bench-card[data-tier='raro'] { border-color: #fb923c; }
+.tft-bench-card[data-tier='lendario'] { border-color: #ffd43b; box-shadow: 0 0 14px rgba(255, 212, 59, 0.35); }
+.tft-bench-card[data-dragging] { opacity: 0.35; }
+
+.tft-bench-card__art {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background: #231836;
+  display: grid;
+  place-items: center;
+}
+.tft-bench-card__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tft-bench-card__ovr {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: rgba(10, 6, 18, 0.85);
+  color: #ffe45e;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.tft-bench-card__stars {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  color: #ffd43b;
+  font-size: 10px;
+  text-shadow: 0 1px 3px #000;
+}
+.tft-bench-card__cls {
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: rgba(10, 6, 18, 0.85);
+  display: grid;
+  place-items: center;
+}
+.tft-bench-card__name {
+  font-size: 10px;
+  font-weight: 800;
+  text-align: center;
+  padding: 3px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #fff8e7;
+}
+
+.tft-fight-btn {
+  height: 62px;
+  padding: 0 22px;
+  border-radius: 12px;
+  border: 2px solid #ffd43b;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #fff;
+  font-family: var(--font-display, inherit);
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  box-shadow: 0 0 22px rgba(249, 115, 22, 0.45);
+  transition: transform 100ms, filter 120ms;
+  white-space: nowrap;
+}
+.tft-fight-btn:hover:not(:disabled) {
+  transform: scale(1.04);
+  filter: brightness(1.1);
+}
+.tft-fight-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.tft-fight-btn--cancel {
+  background: rgba(244, 63, 94, 0.2);
+  border-color: #fb7185;
+  box-shadow: none;
+  font-size: 13px;
+}
+
+/* Ghost card no arraste banco -> 3D */
+.tft-drag-ghost {
+  position: fixed;
+  transform: translate(-50%, -60%);
+  pointer-events: none;
+  z-index: 50;
+  width: 74px;
+  background: #1a122a;
+  border: 2px solid #ffd43b;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+}
+.tft-drag-ghost img {
+  width: 100%;
+  height: 70px;
+  object-fit: cover;
+}
+.tft-drag-ghost span {
+  font-size: 10px;
+  font-weight: 800;
+  text-align: center;
+  padding: 3px;
+  color: #fff8e7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Pill de ouro restante do leilão na Arena 3D */
+.tft-gold-pill {
+  background: rgba(255, 212, 59, 0.16);
+  border: 1px solid rgba(255, 212, 59, 0.65);
+  color: #ffe45e;
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 0 0 12px rgba(255, 212, 59, 0.18);
+}
+
+/* ===== Tela do Leilão Inicial TFT (50 cartas, 30 ouro, 3 cartas por time) ===== */
+.tfta-root {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 25%, rgba(249, 115, 22, 0.14), transparent 70%),
+    radial-gradient(ellipse 60% 45% at 50% 80%, rgba(56, 189, 248, 0.08), transparent 70%),
+    #0b0714;
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 18px 20px;
+  gap: 14px;
+  box-sizing: border-box;
+}
+
+.tfta-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tfta-banner-pill {
+  background: rgba(16, 11, 28, 0.88);
+  border: 1px solid rgba(255, 212, 59, 0.3);
+  border-radius: 999px;
+  padding: 7px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fef3c7;
+  text-align: center;
+}
+
+.tfta-layout {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr) 260px;
+  gap: 16px;
+  align-items: start;
+  max-width: 1360px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.tfta-panel {
+  background: rgba(16, 11, 28, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 12px;
+  backdrop-filter: blur(8px);
+}
+
+.tfta-player-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tfta-player {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 9px 10px;
+  transition: border-color 140ms, background 140ms;
+}
+.tfta-player[data-me] {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.07);
+}
+.tfta-player[data-leader] {
+  border-color: #ffd43b;
+  background: rgba(255, 212, 59, 0.12);
+  box-shadow: 0 0 16px rgba(255, 212, 59, 0.18);
+}
+.tfta-player[data-passed] {
+  opacity: 0.58;
+}
+
+.tfta-player__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+}
+.tfta-me-tag {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  background: rgba(56, 189, 248, 0.25);
+  color: #7dd3fc;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.tfta-gold {
+  font-weight: 900;
+  color: #ffe45e;
+  font-size: 13px;
+}
+
+.tfta-player__status {
+  margin: 5px 0 8px;
+}
+.tfta-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+.tfta-badge--lead {
+  background: rgba(255, 212, 59, 0.22);
+  color: #ffe45e;
+}
+.tfta-badge--done {
+  background: rgba(34, 197, 94, 0.22);
+  color: #86efac;
+}
+.tfta-badge--pass {
+  background: rgba(148, 163, 184, 0.15);
+  color: #94a3b8;
+}
+
+.tfta-player__slots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.tfta-mini-slot {
+  position: relative;
+  height: 58px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 2px solid #64748b;
+  background: rgba(255, 255, 255, 0.04);
+}
+.tfta-mini-slot--empty {
+  border-style: dashed;
+  border-width: 1px;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.tfta-mini-slot[data-tier='comum'] { border-color: #f59e0b; }
+.tfta-mini-slot[data-tier='raro'] { border-color: #fb923c; }
+.tfta-mini-slot[data-tier='lendario'] { border-color: #ffd43b; box-shadow: 0 0 10px rgba(255, 212, 59, 0.35); }
+.tfta-mini-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tfta-mini-slot__ovr {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  background: rgba(10, 6, 18, 0.88);
+  color: #ffe45e;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+/* Palco Central */
+.tfta-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  min-height: calc(100vh - 96px);
+  justify-content: center;
+}
+
+.tfta-synergy-alert {
+  background: linear-gradient(90deg, rgba(56, 242, 255, 0.18), rgba(255, 212, 59, 0.22));
+  border: 1px solid #ffd43b;
+  color: #fff8e7;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 6px 14px;
+  border-radius: 999px;
+  box-shadow: 0 0 18px rgba(255, 212, 59, 0.25);
+}
+
+.tfta-card-arena {
+  position: relative;
+  height: clamp(500px, 60vh, 560px);
+  width: 100%;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+}
+
+.tfta-card-arena .lotcard__flip {
+  width: 334px;
+  height: 468px;
+}
+
+.tfta-bidbox {
+  position: relative;
+  z-index: 6;
+  width: 100%;
+  max-width: 480px;
+  margin-top: 8px;
+  background: rgba(16, 11, 28, 0.92);
+  border: 1px solid rgba(255, 212, 59, 0.32);
+  border-radius: 14px;
+  padding: 14px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.tfta-timer {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.tfta-timer__fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f97316, #ffd43b);
+  transition: width 60ms linear;
+}
+
+.tfta-bidbox__info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.tfta-bidbox__label {
+  display: block;
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+.tfta-bidbox__value {
+  font-size: 20px;
+  font-weight: 900;
+  color: #ffe45e;
+}
+.tfta-bidbox__cap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+  gap: 2px;
+}
+
+.tfta-bidbox__actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) auto;
+  gap: 8px;
+}
+
+.tfta-bid-btn {
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 1px solid #ffd43b;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #fff;
+  font-weight: 900;
+  font-size: 13px;
+  cursor: pointer;
+  transition: transform 90ms, filter 120ms;
+}
+.tfta-bid-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.1);
+}
+.tfta-bid-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.tfta-pass-btn {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-weight: 800;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tfta-pass-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.tfta-wait-msg {
+  text-align: center;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+.tfta-wait-msg--lead {
+  background: rgba(255, 212, 59, 0.14);
+  border: 1px solid rgba(255, 212, 59, 0.45);
+  color: #ffe45e;
+}
+
+/* Histórico na Direita */
+.tfta-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tfta-history__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.tfta-history__name {
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tfta-history__sold {
+  color: #ffe45e;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.tfta-history__pass {
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+@media (max-width: 960px) {
+  .tfta-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== Fase 2: Placar 100 HP, Loja TFT, XP/Odds, Fusão e Fim de Partida ===== */
+.tft-gold-pill__int {
+  font-size: 10px;
+  color: #fde68a;
+  opacity: 0.85;
+  margin-left: 3px;
+}
+
+.tft-merge-toast {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  background: linear-gradient(90deg, #92400e, #d97706, #f59e0b);
+  border: 2px solid #fff7c2;
+  color: #fffdf5;
+  font-weight: 900;
+  font-size: 14px;
+  padding: 8px 20px;
+  border-radius: 999px;
+  box-shadow: 0 0 28px rgba(255, 212, 59, 0.65);
+  pointer-events: none;
+}
+
+/* Placar de 4 jogadores (100 HP) na direita */
+.tft-standings {
+  position: absolute;
+  top: 68px;
+  right: 16px;
+  width: 230px;
+  z-index: 10;
+  background: rgba(14, 9, 24, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.tft-standings__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tft-standings__row {
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.tft-standings__row[data-me] {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.08);
+}
+.tft-standings__row[data-opp] {
+  border-color: rgba(244, 63, 94, 0.65);
+}
+.tft-standings__row[data-dead] {
+  opacity: 0.45;
+}
+
+.tft-standings__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.tft-standings__name {
+  font-weight: 800;
+  color: #f8fafc;
+}
+.tft-standings__meta {
+  font-size: 10px;
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.tft-standings__hpbar {
+  position: relative;
+  height: 11px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.tft-standings__hpfill {
+  height: 100%;
+  background: linear-gradient(90deg, #16a34a, #4ade80);
+  transition: width 260ms ease-out;
+}
+.tft-standings__row[data-opp] .tft-standings__hpfill {
+  background: linear-gradient(90deg, #e11d48, #fb7185);
+}
+.tft-standings__hpval {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}
+
+/* Inspetor reposicionado abaixo do placar */
+.tft-inspector--below {
+  top: 292px;
+  width: 230px;
+}
+.tft-inspector__btns {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+.tft-inspector__btns > button {
+  flex: 1;
+}
+.tft-chip-btn--sell {
+  border-color: rgba(255, 212, 59, 0.55);
+  color: #ffe45e;
+}
+
+/* Detalhamento da economia no banner de fim de rodada */
+.tft-income-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(255, 212, 59, 0.1);
+  border: 1px solid rgba(255, 212, 59, 0.3);
+  font-size: 12px;
+  color: #fef3c7;
+}
+.tft-income-breakdown strong {
+  color: #ffe45e;
+}
+
+/* Modal Fim de Partida */
+.tft-matchover {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(7, 4, 14, 0.78);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+}
+.tft-matchover__card {
+  background: #140d24;
+  border: 2px solid #fb7185;
+  border-radius: 20px;
+  padding: 28px 36px;
+  text-align: center;
+  max-width: 440px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+}
+.tft-matchover__card[data-win] {
+  border-color: #ffd43b;
+  box-shadow: 0 0 48px rgba(255, 212, 59, 0.35), 0 24px 64px rgba(0, 0, 0, 0.8);
+}
+.tft-matchover__crown {
+  font-size: 48px;
+  margin-bottom: 6px;
+}
+.tft-matchover__card h2 {
+  margin: 0 0 8px;
+  font-family: var(--font-display, inherit);
+  font-size: 26px;
+  color: #ffe45e;
+}
+.tft-matchover__card p {
+  margin: 0 0 18px;
+  font-size: 14px;
+  color: #cbd5e1;
+}
+
+/* ===== Área Inferior Integrada (Banco de 9 + Loja de 5 + XP/Reroll) ===== */
+.tft-bottom-hud {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 16px);
+}
+
+.tft-bench-row {
+  background: rgba(14, 9, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  padding: 5px 8px;
+  border-radius: 12px;
+}
+
+.tft-bench-row .tft-bench {
+  gap: 5px;
+}
+
+.tft-bench-row .tft-bench-slot {
+  width: 56px;
+  height: 70px;
+  border-radius: 8px;
+}
+
+.tft-inspector__prog {
+  color: #7dd3fc;
+  font-size: 10px;
+  font-weight: 700;
+}
+.tft-bench-row .tft-bench-card__name {
+  font-size: 9px;
+  padding: 2px 3px;
+}
+
+.tft-shop-dock {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  background: rgba(14, 9, 24, 0.92);
+  border: 1px solid rgba(255, 212, 59, 0.28);
+  backdrop-filter: blur(12px);
+  padding: 8px 12px;
+  border-radius: 14px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+}
+
+.tft-shop-controls {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  width: 196px;
+}
+
+.tft-xp-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+.tft-xp-box__top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.tft-xp-box__top span {
+  color: #94a3b8;
+  font-weight: 700;
+}
+.tft-xp-bar {
+  height: 5px;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 5px;
+}
+.tft-xp-bar__fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  transition: width 200ms;
+}
+
+.tft-odds {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 800;
+}
+.tft-odd--tirica { color: #94a3b8; }
+.tft-odd--comum { color: #4ade80; }
+.tft-odd--raro { color: #fb923c; }
+.tft-odd--lendario { color: #ffd43b; }
+
+.tft-shop-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 5px;
+}
+
+.tft-act-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.tft-act-btn small {
+  font-size: 10px;
+  color: #ffe45e;
+}
+.tft-act-btn--xp {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.14);
+}
+.tft-act-btn--roll {
+  border-color: rgba(255, 212, 59, 0.55);
+  background: rgba(255, 212, 59, 0.14);
+}
+.tft-act-btn:hover:not(:disabled) {
+  filter: brightness(1.18);
+}
+.tft-act-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.tft-lock-btn {
+  width: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  font-size: 13px;
+}
+.tft-lock-btn[data-locked] {
+  border-color: #ffd43b;
+  background: rgba(255, 212, 59, 0.22);
+}
+
+/* 5 Cartas da Loja */
+.tft-shop-cards {
+  display: flex;
+  gap: 8px;
+}
+
+.tft-shop-card {
+  width: 122px;
+  height: 98px;
+  padding: 0;
+  border-radius: 10px;
+  border: 2px solid #64748b;
+  background: #181126;
+  color: #fff;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: transform 110ms, box-shadow 110ms;
+}
+.tft-shop-card:hover:not(:disabled) {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+}
+.tft-shop-card:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.tft-shop-card[data-tier='comum'] { border-color: #22c55e; }
+.tft-shop-card[data-tier='raro'] { border-color: #fb923c; }
+.tft-shop-card[data-tier='lendario'] { border-color: #ffd43b; box-shadow: 0 0 14px rgba(255, 212, 59, 0.35); }
+.tft-shop-card[data-pair] { box-shadow: 0 0 14px rgba(56, 189, 248, 0.45); }
+.tft-shop-card[data-merge] {
+  border-color: #ffe45e;
+  box-shadow: 0 0 18px rgba(255, 212, 59, 0.75);
+}
+
+.tft-shop-card--bought {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.02);
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: default;
+}
+
+.tft-shop-card__art {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  overflow: hidden;
+  background: #231836;
+}
+.tft-shop-card__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tft-shop-card__ovr {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: rgba(10, 6, 18, 0.86);
+  color: #ffe45e;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.tft-shop-card__tag {
+  position: absolute;
+  bottom: 3px;
+  left: 3px;
+  background: rgba(14, 165, 233, 0.9);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.tft-shop-card__tag--merge {
+  background: linear-gradient(90deg, #d97706, #ffd43b);
+  color: #140c1f;
+}
+
+.tft-shop-card__foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  background: rgba(10, 6, 18, 0.92);
+  font-size: 10px;
+  font-weight: 800;
+}
+.tft-shop-card__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fff8e7;
+}
+.tft-shop-card__cost {
+  color: #ffe45e;
+  white-space: nowrap;
+}
+
+.tft-combat-pill {
+  height: 98px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 212, 59, 0.35);
+  background: rgba(255, 212, 59, 0.08);
+  color: #ffe45e;
+  font-size: 13px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  white-space: nowrap;
+}
+
+.tft-shop-dock .tft-fight-btn {
+  height: 98px;
+  padding: 0 18px;
+}
+
+/* ===== Contador de raridades no Leilão + Seu Time detalhado + Pool Modal ===== */
+.tfta-rarity-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.15);
+  font-size: 11px;
+  font-weight: 800;
+}
+.tfta-rc--tirica { color: #cbd5e1; }
+.tfta-rc--comum { color: #4ade80; }
+.tfta-rc--raro { color: #fb923c; }
+.tfta-rc--lendario { color: #ffd43b; }
+
+.tfta-mini-slot__cls {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  background: rgba(10, 6, 18, 0.88);
+  display: grid;
+  place-items: center;
+}
+
+.tfta-myteam {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tfta-myteam__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.tfta-myteam__item[data-tier='comum'] { border-color: rgba(34, 197, 94, 0.5); }
+.tfta-myteam__item[data-tier='raro'] { border-color: rgba(251, 146, 60, 0.6); }
+.tfta-myteam__item[data-tier='lendario'] { border-color: rgba(255, 212, 59, 0.8); box-shadow: 0 0 12px rgba(255, 212, 59, 0.2); }
+
+.tfta-myteam__img {
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.tfta-myteam__info {
+  min-width: 0;
+  flex: 1;
+}
+.tfta-myteam__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.tfta-myteam__top strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tfta-myteam__ovr {
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffe45e;
+  background: rgba(10, 6, 18, 0.85);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.tfta-myteam__cls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #38f2ff;
+  margin-top: 3px;
+}
+.tfta-myteam__cls small {
+  color: #94a3b8;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tft-focus-row {
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #fde68a;
+  margin-bottom: 3px;
+}
+
+.tft-shop-card__cls {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  background: rgba(10, 6, 18, 0.88);
+  display: grid;
+  place-items: center;
+}
+.tft-shop-card__tag--syn {
+  background: rgba(168, 85, 247, 0.9);
+  color: #fff;
+}
+
+/* Modal Pool da Partida (36 personagens) */
+.tft-pool-modal {
+  width: min(880px, 92vw);
+  max-height: 82vh;
+  overflow-y: auto;
+  background: #140d24;
+  border: 1px solid rgba(255, 212, 59, 0.45);
+  border-radius: 16px;
+  padding: 18px 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+}
+.tft-pool-modal__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.tft-pool-modal__head h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  color: #ffe45e;
+}
+.tft-pool-modal__head p {
+  margin: 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.tft-pool-modal__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.tft-pool-group__title {
+  font-size: 12px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 6px;
+  color: #cbd5e1;
+}
+.tft-pool-group__title[data-tier='comum'] { color: #4ade80; }
+.tft-pool-group__title[data-tier='raro'] { color: #fb923c; }
+.tft-pool-group__title[data-tier='lendario'] { color: #ffd43b; }
+
+.tft-pool-group__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 8px;
+}
+.tft-pool-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.tft-pool-item[data-tier='lendario'] { border-color: rgba(255, 212, 59, 0.5); }
+.tft-pool-item[data-tier='raro'] { border-color: rgba(251, 146, 60, 0.45); }
+.tft-pool-item[data-tier='comum'] { border-color: rgba(34, 197, 94, 0.4); }
+.tft-pool-item img {
+  width: 32px;
+  height: 32px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+.tft-pool-item__info {
+  min-width: 0;
+  flex: 1;
+}
+.tft-pool-item__info strong {
+  display: block;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tft-pool-item__info span {
+  font-size: 10px;
+  color: #94a3b8;
+}
+.tft-pool-item__left {
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffe45e;
+}
+
+/* ===== Cores vivas de classe no tabuleiro 3D, Loja e Banco ===== */
+.tft-unitbar {
+  width: 92px;
+}
+
+.tft-unitbar__cls {
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: #090612;
+  text-shadow: none;
+  flex-shrink: 0;
+}
+.tft-unitbar__cls[data-classe='tanque'],
+.tft-shop-card__cls-pill[data-classe='tanque'],
+.tft-bench-card__cls[data-classe='tanque'] {
+  background: #38bdf8;
+  color: #081220;
+}
+.tft-unitbar__cls[data-classe='guerreiro'],
+.tft-shop-card__cls-pill[data-classe='guerreiro'],
+.tft-bench-card__cls[data-classe='guerreiro'] {
+  background: #ff6b4a;
+  color: #1c0705;
+}
+.tft-unitbar__cls[data-classe='assassino'],
+.tft-shop-card__cls-pill[data-classe='assassino'],
+.tft-bench-card__cls[data-classe='assassino'] {
+  background: #c084fc;
+  color: #160726;
+}
+.tft-unitbar__cls[data-classe='mago'],
+.tft-shop-card__cls-pill[data-classe='mago'],
+.tft-bench-card__cls[data-classe='mago'] {
+  background: #22d3ee;
+  color: #041820;
+}
+.tft-unitbar__cls[data-classe='curandeiro'],
+.tft-shop-card__cls-pill[data-classe='curandeiro'],
+.tft-bench-card__cls[data-classe='curandeiro'] {
+  background: #4ade80;
+  color: #051c0d;
+}
+
+/* Etiqueta fixa de classe em TODA carta da loja */
+.tft-shop-card__cls-pill {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+}
+.tft-shop-card__cls-pill svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* Banco: traço inferior colorido da classe + ícone com fundo vivo */
+.tft-bench-card[data-classe='tanque'] { border-bottom: 4px solid #38bdf8; }
+.tft-bench-card[data-classe='guerreiro'] { border-bottom: 4px solid #ff6b4a; }
+.tft-bench-card[data-classe='assassino'] { border-bottom: 4px solid #c084fc; }
+.tft-bench-card[data-classe='mago'] { border-bottom: 4px solid #22d3ee; }
+.tft-bench-card[data-classe='curandeiro'] { border-bottom: 4px solid #4ade80; }
+.tft-bench-card__cls {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+/* Ícone de classe compacto na barra 2D do tabuleiro 3D */
+.tft-unitbar__cls {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+}
+
+/* Card Zoom Preview acompanhando o mouse (um pouco acima e à direita) */
+.tft-hover-card {
+  position: fixed;
+  width: 248px;
+  z-index: 45;
+  pointer-events: none;
+  background: rgba(14, 9, 24, 0.97);
+  border: 2px solid #94a3b8;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.85);
+  animation: tft-hover-pop 110ms ease-out;
+}
+@keyframes tft-hover-pop {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+.tft-hover-card[data-tier='comum'] { border-color: #22c55e; }
+.tft-hover-card[data-tier='raro'] { border-color: #fb923c; }
+.tft-hover-card[data-tier='lendario'] { border-color: #ffd43b; box-shadow: 0 0 26px rgba(255, 212, 59, 0.5), 0 18px 44px rgba(0, 0, 0, 0.85); }
+
+.tft-hover-card__art {
+  position: relative;
+  width: 100%;
+  height: 222px;
+  background: #201533;
+}
+.tft-hover-card__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tft-hover-card__ovr {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgba(10, 6, 18, 0.88);
+  color: #ffe45e;
+  font-size: 13px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 212, 59, 0.45);
+}
+.tft-hover-card__stars {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  background: rgba(10, 6, 18, 0.85);
+  color: #ffd43b;
+  font-size: 13px;
+  padding: 1px 7px;
+  border-radius: 6px;
+}
+.tft-hover-card__body {
+  padding: 9px 11px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tft-hover-card__body strong {
+  font-size: 14px;
+  color: #fff8e7;
+}
+.tft-hover-card__ult {
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+/* Coluna esquerda: Card de Preparação/Combate + Sinergias (libera 100% o topo central!) */
+.tft-left-col {
+  position: absolute;
+  top: 68px;
+  left: 16px;
+  width: 224px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tft-round-card,
+.tft-synergies-box {
+  background: rgba(14, 9, 24, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(8px);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.tft-round-card {
+  border-color: rgba(255, 212, 59, 0.35);
+}
+.tft-round-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 5px;
+}
+.tft-round-card__cap {
+  font-size: 11px;
+  font-weight: 900;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.16);
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.tft-round-card__sub {
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.3;
+}
+.tft-round-card__duel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+/* Badges de disponibilidade dinâmica no modal Pool */
+.tft-pool-demand {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.tft-pool-demand[data-level='Alta'] {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+}
+.tft-pool-demand[data-level='Média'] {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+}
+.tft-pool-demand[data-level='Disputada'] {
+  background: rgba(244, 63, 94, 0.22);
+  color: #fb7185;
+}
+
+/* Banner de virada de Estágio (+5g / +10g / +15g) */
+.tft-stage-banner {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 12px 28px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(20, 13, 36, 0.96), rgba(45, 25, 10, 0.96));
+  border: 2px solid #ffd43b;
+  box-shadow: 0 0 36px rgba(255, 212, 59, 0.4), 0 14px 36px rgba(0, 0, 0, 0.75);
+  text-align: center;
+}
+.tft-stage-banner strong {
+  font-family: var(--font-display, inherit);
+  font-size: 20px;
+  letter-spacing: 0.06em;
+  color: #ffe45e;
+}
+.tft-stage-banner span {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fef3c7;
+}
+
+.tft-gold-pill {
+  position: relative;
+}
+.tft-gold-delta {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #4ade80;
+  text-shadow: 0 2px 6px #000;
+  pointer-events: none;
+  animation: tft-gold-pop 1.5s ease-out forwards;
+}
+@keyframes tft-gold-pop {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.8); }
+  18% { opacity: 1; transform: translate(-50%, 0) scale(1.1); }
+  75% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -12px) scale(0.95); }
+}
+
+/* Zonas de drop ao arrastar (Banco = guardar, Loja = vender) */
+.tft-bench-row {
+  transition: border-color 140ms, box-shadow 140ms, background 140ms;
+}
+.tft-bench-row[data-drop-active] {
+  border-color: rgba(56, 189, 248, 0.75);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
+}
+.tft-bench-row[data-drop-hover] {
+  border-color: #38f2ff;
+  background: rgba(14, 116, 144, 0.42);
+  box-shadow: 0 0 26px rgba(56, 242, 255, 0.6);
+}
+
+.tft-shop-dock {
+  position: relative;
+}
+
+.tft-sell-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.92), rgba(180, 83, 9, 0.92));
+  border: 2px dashed #ffd43b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  pointer-events: none;
+  color: #fff8e7;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  box-shadow: inset 0 0 32px rgba(255, 212, 59, 0.25);
+  transition: background 120ms, border-color 120ms, transform 120ms;
+}
+.tft-sell-overlay strong {
+  background: rgba(10, 6, 18, 0.78);
+  color: #ffe45e;
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 1px solid #ffd43b;
+  font-size: 18px;
+}
+.tft-sell-overlay[data-hover] {
+  background: linear-gradient(135deg, rgba(185, 28, 28, 0.95), rgba(217, 119, 6, 0.95));
+  border-style: solid;
+  border-color: #fff7c2;
+  box-shadow: 0 0 34px rgba(255, 212, 59, 0.6), inset 0 0 36px rgba(255, 247, 194, 0.3);
+}

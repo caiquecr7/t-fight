@@ -1,0 +1,1218 @@
+// Tela principal do T-Fight TFT 3D (Fase 2):
+// Leilão Inicial (50 cartas, 30g) → Partida TFT completa com 100 HP, 4 jogadores,
+// Pool compartilhada, Loja de 5 cartas, Reroll, Trava, XP/Nível (3..8), Juros até 50g,
+// Streaks, Banco de 9 espaços, Fusão automática 1★→2★→3★, Venda e Bots com IA.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Character } from '../engine/characters';
+import { CLASSES, displayStats, tierOf, TIER_NAME, type Tier } from '../engine/classes';
+import { usePool } from '../online/pool';
+import { ClassIcon } from '../ui/battleFx';
+import { initials } from '../ui/field';
+import { imageFor } from '../ui/images';
+import { play as playSound, setMuted, useMuted } from '../ui/sound';
+import { Arena3D } from './Arena3D';
+import type { TftAuctionPlayer } from './auction';
+import { placeCharsForSide } from './bots';
+import {
+  addXp,
+  baseIncomeForStage,
+  computeInterest,
+  computePlayerDamage,
+  computeRoundIncome,
+  countCopiesInPlay,
+  demandStatusFor,
+  firstFreePlayerHex,
+  NEXT_STAR_COPIES,
+  resolveAutoMerges,
+  rollShop,
+  runBotPrepTurn,
+  sellValueOf,
+  shopOddsFor,
+  shopProgressFor,
+  stageOfRound,
+  TFT_BENCH_SLOTS,
+  TFT_MAX_LEVEL,
+  TFT_PASSIVE_XP,
+  TFT_POST_AUCTION_BONUS,
+  TFT_REROLL_COST,
+  TFT_START_HP,
+  TFT_XP_COST,
+  TFT_XP_GAIN,
+  updateStreak,
+  wouldMergeOnBuy,
+  XP_TO_NEXT,
+  type BotMatchPlayer,
+  type IncomeBreakdown,
+  type ShopSlot,
+} from './economy';
+import {
+  computeSynergies,
+  createBattleState,
+  ULTIMATE_INFO,
+  unitRangeOf,
+  type BenchPiece,
+  type PlacedPiece,
+  type StarLevel,
+  type TeamSide,
+} from './engine';
+import { isPlayerHex, sameHex, type HexCoord } from './hex';
+import { TFT_ME, TftAuctionScreen } from './TftAuctionScreen';
+import '../styles/tft.css';
+
+interface SelectedUnit {
+  uid: string;
+  char: Character;
+  stars: StarLevel;
+  team: TeamSide;
+  onBoard: boolean;
+}
+
+export function TftScreen() {
+  const pool = usePool();
+  const [auctionSeed, setAuctionSeed] = useState(() => Date.now());
+  const [draftResult, setDraftResult] = useState<{ players: TftAuctionPlayer[]; matchRoster: Character[] } | null>(null);
+
+  const handleAuctionComplete = useCallback((res: { players: TftAuctionPlayer[]; matchRoster: Character[] }) => {
+    setDraftResult(res);
+  }, []);
+
+  const handleNewAuction = useCallback(() => {
+    setDraftResult(null);
+    setAuctionSeed(Date.now());
+  }, []);
+
+  if (!draftResult) {
+    return <TftAuctionScreen key={auctionSeed} pool={pool} seed={auctionSeed} onComplete={handleAuctionComplete} />;
+  }
+
+  return (
+    <TftArenaView
+      matchRoster={draftResult.matchRoster}
+      draftedPlayers={draftResult.players}
+      onNewAuction={handleNewAuction}
+    />
+  );
+}
+
+function TftArenaView({
+  matchRoster,
+  draftedPlayers,
+  onNewAuction,
+}: {
+  matchRoster: readonly Character[];
+  draftedPlayers: TftAuctionPlayer[];
+  onNewAuction: () => void;
+}) {
+  const muted = useMuted();
+  const meDraft = useMemo(() => draftedPlayers.find((p) => p.id === TFT_ME) ?? draftedPlayers[0], [draftedPlayers]);
+  const botDrafts = useMemo(() => draftedPlayers.filter((p) => p.id !== meDraft.id), [draftedPlayers, meDraft.id]);
+
+  const [round, setRound] = useState(1);
+  const [phase, setPhase] = useState<'prep' | 'combat' | 'result'>('prep');
+  const [speed, setSpeed] = useState<1 | 2>(1);
+  const [showPoolModal, setShowPoolModal] = useState(false);
+
+  // Estado do jogador humano (sobra do leilão + 5g de bônus de entrada no Estágio 1!)
+  const [hp, setHp] = useState(TFT_START_HP);
+  const [gold, setGold] = useState(meDraft.gold + TFT_POST_AUCTION_BONUS);
+  const [level, setLevel] = useState(3);
+  const [xp, setXp] = useState(0);
+  const [streak, setStreak] = useState(0);
+  const [board, setBoard] = useState<PlacedPiece[]>(() => placeCharsForSide(meDraft.team, 0, 'p', 3, 1));
+  const [bench, setBench] = useState<BenchPiece[]>([]);
+
+  // Os 3 bots oponentes também recebem +5g de entrada no Estágio 1
+  const [bots, setBots] = useState<BotMatchPlayer[]>(() =>
+    botDrafts.map((b, i) => ({
+      id: b.id,
+      nome: b.nome,
+      hp: TFT_START_HP,
+      gold: b.gold + TFT_POST_AUCTION_BONUS,
+      level: 3,
+      xp: 0,
+      streak: 0,
+      eliminated: false,
+      eliminatedOrder: 0,
+      board: placeCharsForSide(b.team, 1, `e${i}`, 3, i + 2),
+      bench: [],
+    })),
+  );
+  const [opponentId, setOpponentId] = useState<string>(() => botDrafts[0]?.id ?? 'bot-0');
+
+  // Loja inicial (usando elenco fechado de 28 personagens + peso dinâmico por demanda + afinidade)
+  const [shop, setShop] = useState<ShopSlot[]>(() => {
+    const initialInPlay = new Map<string, number>();
+    for (const p of draftedPlayers) {
+      for (const c of p.team) initialInPlay.set(c.id, (initialInPlay.get(c.id) ?? 0) + 1);
+    }
+    const myInitialIds = new Set(meDraft.team.map((c) => c.id));
+    return rollShop(matchRoster, 3, Date.now(), 1, initialInPlay, myInitialIds);
+  });
+  const [shopLocked, setShopLocked] = useState(false);
+
+  // Resultado da rodada atual + fim de partida
+  const [roundResult, setRoundResult] = useState<{
+    won: boolean;
+    dmg: number;
+    oppName: string;
+    income: IncomeBreakdown;
+    newStreak: number;
+  } | null>(null);
+  const [matchOver, setMatchOver] = useState<{ place: number; won: boolean } | null>(null);
+  const [mergeBanner, setMergeBanner] = useState<string | null>(null);
+  const [goldDelta, setGoldDelta] = useState<{ key: number; amount: number } | null>(null);
+  const [stageBanner, setStageBanner] = useState<{ title: string; sub: string } | null>({
+    title: 'ESTÁGIO 1 COMEÇANDO!',
+    sub: `Todos receberam +🪙${TFT_POST_AUCTION_BONUS} · Renda base: +5g por rodada`,
+  });
+
+  // Esconde automaticamente o banner inicial do Estágio 1 após 3,2s
+  useEffect(() => {
+    if (!stageBanner) return;
+    const id = window.setTimeout(() => setStageBanner(null), 3200);
+    return () => window.clearTimeout(id);
+  }, [stageBanner]);
+
+  const [selected, setSelected] = useState<SelectedUnit | null>(null);
+  const [hoveredCard, setHoveredCard] = useState<{ char: Character; stars: StarLevel; x: number; y: number } | null>(null);
+  const [battleHud, setBattleHud] = useState({ elapsed: 0, alive0: 3, alive1: 3 });
+  const [draggingBench, setDraggingBench] = useState<{ piece: BenchPiece; x: number; y: number } | null>(null);
+  const [draggingBoard, setDraggingBoard] = useState<{ uid: string; char: Character; stars: StarLevel; x: number; y: number } | null>(null);
+
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const shopDockRef = useRef<HTMLDivElement | null>(null);
+  const benchRowRef = useRef<HTMLDivElement | null>(null);
+  const arenaRef = useRef<Arena3D | null>(null);
+  const elimCounterRef = useRef(0);
+
+  // Refs para callbacks frescos dentro do Arena3D
+  const boardRef = useRef(board);
+  boardRef.current = board;
+  const benchRef = useRef(bench);
+  benchRef.current = bench;
+  const levelRef = useRef(level);
+  levelRef.current = level;
+  const battleAliveRef = useRef({ alive0: 3, alive1: 3 });
+  const stateRef = useRef({ round, hp, gold, streak, bots, opponentId });
+  stateRef.current = { round, hp, gold, streak, bots, opponentId };
+
+  const currentOpponent = useMemo(
+    () => bots.find((b) => b.id === opponentId) ?? bots.find((b) => !b.eliminated) ?? bots[0],
+    [bots, opponentId],
+  );
+
+  const showMergeToast = useCallback((msg: string, isThreeStar: boolean) => {
+    setMergeBanner(msg);
+    playSound(isThreeStar ? 'carta-lendaria' : 'carta-rara');
+    window.setTimeout(() => {
+      setMergeBanner((cur) => (cur === msg ? null : cur));
+    }, 2600);
+  }, []);
+
+  const moveBoardPiece = useCallback((uid: string, toHex: HexCoord) => {
+    setBoard((prev) => {
+      const moving = prev.find((p) => p.uid === uid);
+      if (!moving || sameHex(moving.hex, toHex)) return prev;
+      const occupant = prev.find((p) => sameHex(p.hex, toHex));
+      return prev.map((p) => {
+        if (p.uid === uid) return { ...p, hex: { ...toHex } };
+        if (occupant && p.uid === occupant.uid) return { ...p, hex: { ...moving.hex } };
+        return p;
+      });
+    });
+  }, []);
+
+  const sendToBench = useCallback((uid: string) => {
+    const piece = boardRef.current.find((p) => p.uid === uid);
+    if (!piece) return;
+    if (benchRef.current.length >= TFT_BENCH_SLOTS) return;
+    setBoard((prev) => prev.filter((p) => p.uid !== uid));
+    setBench((prev) => [...prev, { uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0 }]);
+    setSelected((cur) => (cur?.uid === uid ? { ...cur, onBoard: false } : cur));
+  }, []);
+
+  const deployFromBench = useCallback((uid: string, targetHex?: HexCoord) => {
+    const piece = benchRef.current.find((b) => b.uid === uid);
+    if (!piece) return;
+    const currentBoard = boardRef.current;
+
+    if (targetHex && isPlayerHex(targetHex)) {
+      const occupant = currentBoard.find((p) => sameHex(p.hex, targetHex));
+      if (occupant) {
+        setBoard((prev) =>
+          prev.map((p) =>
+            p.uid === occupant.uid
+              ? { uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, hex: { ...targetHex } }
+              : p,
+          ),
+        );
+        setBench((prev) =>
+          prev.map((b) =>
+            b.uid === uid
+              ? { uid: occupant.uid, char: occupant.char, stars: occupant.stars, progress: occupant.progress ?? 0 }
+              : b,
+          ),
+        );
+        playSound('carta');
+        return;
+      }
+      if (currentBoard.length >= levelRef.current) return;
+      setBoard((prev) => [...prev, { uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, hex: { ...targetHex } }]);
+      setBench((prev) => prev.filter((b) => b.uid !== uid));
+      playSound('carta');
+      return;
+    }
+
+    if (currentBoard.length >= levelRef.current) return;
+    const freeHex = firstFreePlayerHex(currentBoard);
+    if (!freeHex) return;
+    setBoard((prev) => [...prev, { uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, hex: freeHex }]);
+    setBench((prev) => prev.filter((b) => b.uid !== uid));
+    playSound('carta');
+  }, []);
+
+  const pointInEl = (el: HTMLElement | null, x: number, y: number): boolean => {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  };
+
+  const sellUnit = useCallback(
+    (uid: string, onBoard: boolean) => {
+      if (phase !== 'prep') return;
+      if (onBoard) {
+        const piece = boardRef.current.find((p) => p.uid === uid);
+        if (!piece) return;
+        const val = sellValueOf(piece.char, piece.stars, piece.progress ?? 0);
+        setBoard((prev) => prev.filter((p) => p.uid !== uid));
+        setGold((g) => g + val);
+        setGoldDelta({ key: Date.now(), amount: val });
+        window.setTimeout(() => setGoldDelta(null), 1500);
+        setSelected((cur) => (cur?.uid === uid ? null : cur));
+        playSound('compra');
+      } else {
+        const piece = benchRef.current.find((b) => b.uid === uid);
+        if (!piece) return;
+        const val = sellValueOf(piece.char, piece.stars, piece.progress ?? 0);
+        setBench((prev) => prev.filter((b) => b.uid !== uid));
+        setGold((g) => g + val);
+        setGoldDelta({ key: Date.now(), amount: val });
+        window.setTimeout(() => setGoldDelta(null), 1500);
+        setSelected((cur) => (cur?.uid === uid ? null : cur));
+        playSound('compra');
+      }
+    },
+    [phase],
+  );
+
+  const sellUnitRef = useRef(sellUnit);
+  sellUnitRef.current = sellUnit;
+
+  const handleBoardDropClient = useCallback(
+    (uid: string, clientX: number, clientY: number): boolean => {
+      if (pointInEl(shopDockRef.current, clientX, clientY)) {
+        sellUnitRef.current(uid, true);
+        return true;
+      }
+      if (pointInEl(benchRowRef.current, clientX, clientY)) {
+        sendToBench(uid);
+        playSound('carta');
+        return true;
+      }
+      return false;
+    },
+    [sendToBench],
+  );
+
+  // Atalho de teclado `E` para vender a carta selecionada (igual TFT!)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'e' || !selected || selected.team !== 0 || phase !== 'prep') return;
+      sellUnit(selected.uid, selected.onBoard);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selected, phase, sellUnit]);
+
+  // Fim de combate: calcula dano aos jogadores, simulação dos outros bots, economia e eliminação
+  const handleBattleEnd = useCallback((winner: TeamSide) => {
+    const { round: curRound, hp: curHp, gold: curGold, streak: curStreak, bots: curBots, opponentId: curOppId } = stateRef.current;
+    const { alive0, alive1 } = battleAliveRef.current;
+    const won = winner === 0;
+    const newStreak = updateStreak(curStreak, won);
+    const income = computeRoundIncome(curRound, curGold, won, newStreak);
+    const dmg = computePlayerDamage(curRound, won ? alive0 : alive1);
+
+    const nextHp = won ? curHp : Math.max(0, curHp - dmg);
+    setHp(nextHp);
+    setStreak(newStreak);
+    // Paga a renda da rodada IMEDIATAMENTE ao fim do combate (igual aos bots e ao TFT real!)
+    setGold((g) => g + income.total);
+    setGoldDelta({ key: Date.now(), amount: income.total });
+    window.setTimeout(() => setGoldDelta(null), 1600);
+
+    // Atualiza bots (oponente direto + duelo paralelo entre os outros 2 bots vivos)
+    const opp = curBots.find((b) => b.id === curOppId);
+    const others = curBots.filter((b) => !b.eliminated && b.id !== curOppId);
+    let sideLoserId: string | null = null;
+    if (others.length >= 2) {
+      const power = (b: BotMatchPlayer) => b.board.reduce((s, p) => s + p.char.ovr * (p.stars === 3 ? 2.4 : p.stars === 2 ? 1.6 : 1), 0);
+      sideLoserId = power(others[0]) >= power(others[1]) ? others[1].id : others[0].id;
+    }
+
+    const updatedBots = curBots.map((b) => {
+      if (b.eliminated) return b;
+      let botWon = true;
+      let botDmg = 0;
+
+      if (b.id === curOppId) {
+        botWon = !won;
+        botDmg = won ? dmg : 0;
+      } else if (others.length >= 2) {
+        botWon = b.id !== sideLoserId;
+        botDmg = botWon ? 0 : computePlayerDamage(curRound, 2);
+      }
+
+      const bHp = Math.max(0, b.hp - botDmg);
+      const bStreak = updateStreak(b.streak, botWon);
+      const bInc = computeRoundIncome(curRound, b.gold, botWon, bStreak);
+      const eliminated = bHp <= 0;
+
+      if (eliminated && !b.eliminated) {
+        elimCounterRef.current += 1;
+      }
+
+      return {
+        ...b,
+        hp: bHp,
+        gold: b.gold + bInc.total,
+        streak: bStreak,
+        eliminated,
+        eliminatedOrder: eliminated ? elimCounterRef.current : b.eliminatedOrder,
+      };
+    });
+
+    setBots(updatedBots);
+    setRoundResult({ won, dmg, oppName: opp?.nome ?? 'Bot', income, newStreak });
+    setPhase('result');
+
+    const aliveBotsAfter = updatedBots.filter((b) => !b.eliminated).length;
+    if (nextHp <= 0) {
+      setMatchOver({ place: aliveBotsAfter + 1, won: false });
+      playSound('derrota');
+    } else if (aliveBotsAfter === 0) {
+      setMatchOver({ place: 1, won: true });
+      playSound('campeao');
+    } else {
+      playSound(won ? 'vitoria' : 'derrota');
+    }
+  }, []);
+
+  // Inicializa a Arena3D uma única vez
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    const overlay = overlayRef.current;
+    if (!host || !overlay) return;
+
+    const arena = new Arena3D(host, overlay, {
+      onSelectUnit: (info) => {
+        if (!info) {
+          setSelected(null);
+          return;
+        }
+        setSelected({ ...info, onBoard: true });
+      },
+      onHoverUnit: (info) => {
+        setHoveredCard(info ? { char: info.char, stars: info.stars, x: info.x, y: info.y } : null);
+      },
+      onBoardDragState: (info) => {
+        setDraggingBoard(info);
+        if (info) setHoveredCard(null);
+      },
+      onBoardDropClient: handleBoardDropClient,
+      onMoveBoardPiece: moveBoardPiece,
+      onSendToBench: sendToBench,
+      onBattleEnd: handleBattleEnd,
+      onBattleTick: (elapsed, alive0, alive1) => {
+        battleAliveRef.current = { alive0, alive1 };
+        setBattleHud({ elapsed, alive0, alive1 });
+      },
+    });
+    arenaRef.current = arena;
+    return () => {
+      arena.dispose();
+      arenaRef.current = null;
+    };
+  }, [moveBoardPiece, sendToBench, handleBattleEnd, handleBoardDropClient]);
+
+  useEffect(() => {
+    arenaRef.current?.setSpeed(speed);
+  }, [speed]);
+
+  useEffect(() => {
+    if (phase === 'prep' && currentOpponent) {
+      arenaRef.current?.setPrepPieces(board, currentOpponent.board);
+    }
+  }, [phase, board, currentOpponent]);
+
+  // Arraste do banco para o tabuleiro 3D
+  useEffect(() => {
+    if (!draggingBench) return;
+    arenaRef.current?.setExternalDragHighlight(true);
+
+    const onMove = (e: PointerEvent) => {
+      setDraggingBench((cur) => (cur ? { ...cur, x: e.clientX, y: e.clientY } : null));
+      arenaRef.current?.setHoveredClientPoint(e.clientX, e.clientY);
+    };
+
+    const onUp = (e: PointerEvent) => {
+      const hex = arenaRef.current?.clientPointToHex(e.clientX, e.clientY);
+      arenaRef.current?.setExternalDragHighlight(false);
+      arenaRef.current?.setHoveredClientPoint(null, null);
+      const piece = draggingBench.piece;
+      setDraggingBench(null);
+      if (pointInEl(shopDockRef.current, e.clientX, e.clientY)) {
+        sellUnitRef.current(piece.uid, false);
+        return;
+      }
+      if (hex && isPlayerHex(hex)) deployFromBench(piece.uid, hex);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      arenaRef.current?.setExternalDragHighlight(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [draggingBench, deployFromBench]);
+
+  // Contagem ao vivo de cópias em jogo (todos os jogadores vivos) para o peso dinâmico da loja
+  const liveInPlayCounts = useMemo(() => {
+    const rosters: Array<ReadonlyArray<{ char: Character; stars: StarLevel; progress?: number }>> = [board, bench];
+    for (const b of bots) {
+      if (!b.eliminated) {
+        rosters.push(b.board, b.bench);
+      }
+    }
+    return countCopiesInPlay(rosters);
+  }, [board, bench, bots]);
+
+  const myUnmaxedIds = useMemo(
+    () => new Set([...board, ...bench].filter((x) => x.stars < 3).map((x) => x.char.id)),
+    [board, bench],
+  );
+
+  // Comprar carta na loja (com evolução progressiva 0★→★→★★→★★★!)
+  function handleBuySlot(slotIdx: number) {
+    const slot = shop[slotIdx];
+    if (!slot || slot.bought || gold < slot.cost) return;
+
+    const canMergeNow = wouldMergeOnBuy(board, bench, slot.char.id);
+    if (bench.length >= TFT_BENCH_SLOTS && !canMergeNow) return;
+
+    setGold((g) => g - slot.cost);
+    setShop((prev) => prev.map((s, i) => (i === slotIdx ? { ...s, bought: true } : s)));
+
+    const newPiece: BenchPiece = {
+      uid: `p-${slot.char.id}-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+      char: slot.char,
+      stars: 0,
+      progress: 0,
+    };
+
+    if (phase === 'prep') {
+      const next = resolveAutoMerges(board, [...bench, newPiece]);
+      setBoard(next.board);
+      setBench(next.bench);
+      if (next.merged.length > 0) {
+        const top = next.merged[next.merged.length - 1];
+        showMergeToast(`✨ EVOLUÇÃO ${'★'.repeat(top.newStars)}! ${top.char.nome} chegou a ${top.newStars}★!`, top.newStars === 3);
+      } else if (next.absorbed.length > 0) {
+        const abs = next.absorbed[next.absorbed.length - 1];
+        setMergeBanner(`⬆️ ${abs.char.nome}: ${abs.progress}/${abs.needed} cópias para ${'★'.repeat(abs.nextStar)}`);
+        playSound('compra');
+        window.setTimeout(() => setMergeBanner(null), 1800);
+      } else {
+        playSound('compra');
+      }
+    } else {
+      // Durante combate, funde somente no banco para não alterar a luta em andamento
+      const next = resolveAutoMerges([], [...bench, newPiece]);
+      setBench(next.bench);
+      if (next.merged.length > 0) {
+        const top = next.merged[next.merged.length - 1];
+        showMergeToast(`✨ EVOLUÇÃO ${'★'.repeat(top.newStars)}! ${top.char.nome} evoluiu no banco!`, top.newStars === 3);
+      } else {
+        playSound('compra');
+      }
+    }
+  }
+
+  function handleReroll() {
+    if (gold < TFT_REROLL_COST) return;
+    setGold((g) => g - TFT_REROLL_COST);
+    setShopLocked(false);
+    setShop(rollShop(matchRoster, level, Date.now(), round, liveInPlayCounts, myUnmaxedIds));
+    playSound('carta');
+  }
+
+  function handleBuyXp() {
+    if (level >= TFT_MAX_LEVEL || gold < TFT_XP_COST) return;
+    setGold((g) => g - TFT_XP_COST);
+    const res = addXp(level, xp, TFT_XP_GAIN);
+    setLevel(res.level);
+    setXp(res.xp);
+    playSound(res.leveledUp ? 'carta-rara' : 'lance');
+  }
+
+  function startFight() {
+    if (phase !== 'prep' || board.length === 0 || !currentOpponent) return;
+    const state = createBattleState(board, currentOpponent.board, Date.now());
+    battleAliveRef.current = { alive0: board.length, alive1: currentOpponent.board.length };
+    setBattleHud({ elapsed: 0, alive0: board.length, alive1: currentOpponent.board.length });
+    setRoundResult(null);
+    setPhase('combat');
+    playSound('apito');
+    arenaRef.current?.startCombat(state);
+  }
+
+  function advanceNextRound() {
+    if (matchOver || !roundResult) return;
+    const nextRound = round + 1;
+
+    // 1. Aplica XP passivo da nova rodada (o ouro já foi creditado imediatamente no fim do combate!)
+    const xpRes = addXp(level, xp, TFT_PASSIVE_XP);
+    setLevel(xpRes.level);
+    setXp(xpRes.xp);
+
+    // 2. Caso o jogador tenha feito compra durante o combate, resolve fusões pendentes com o tabuleiro agora!
+    const mergedNow = resolveAutoMerges(board, bench);
+    setBoard(mergedNow.board);
+    setBench(mergedNow.bench);
+
+    // 3. Turno de preparação dos bots vivos (peso dinâmico atualizado a cada compra)
+    const mutableInPlay = new Map(liveInPlayCounts);
+    const nextBots = bots.map((b, i) => runBotPrepTurn(b, mutableInPlay, matchRoster, nextRound, Date.now() + i * 31));
+    setBots(nextBots);
+
+    // 4. Escolhe o próximo oponente vivo
+    const aliveBots = nextBots.filter((b) => !b.eliminated);
+    if (aliveBots.length > 0) {
+      const curIdx = aliveBots.findIndex((b) => b.id === opponentId);
+      const nextOpp = aliveBots[(curIdx + 1) % aliveBots.length];
+      setOpponentId(nextOpp.id);
+    }
+
+    // 5. Atualiza loja grátis (se não estiver travada) com peso dinâmico + afinidade
+    if (!shopLocked) {
+      const nextUnmaxed = new Set([...mergedNow.board, ...mergedNow.bench].filter((x) => x.stars < 3).map((x) => x.char.id));
+      setShop(rollShop(matchRoster, xpRes.level, Date.now() + nextRound * 13, nextRound, mutableInPlay, nextUnmaxed));
+    } else {
+      setShopLocked(false);
+    }
+
+    const prevStage = stageOfRound(round);
+    const nextStage = stageOfRound(nextRound);
+    if (nextStage > prevStage) {
+      const nextBase = baseIncomeForStage(nextStage);
+      const prevBase = baseIncomeForStage(prevStage);
+      setStageBanner({
+        title: `ESTÁGIO ${nextStage}!`,
+        sub:
+          nextBase > prevBase
+            ? `💰 Renda base aumentou para +${nextBase}g por rodada!`
+            : `Renda base mantida em +${nextBase}g por rodada`,
+      });
+    }
+
+    setRound(nextRound);
+    setRoundResult(null);
+    setPhase('prep');
+    playSound(nextStage > prevStage || xpRes.leveledUp ? 'carta-rara' : 'carta');
+  }
+
+  const synergies = useMemo(() => computeSynergies(board), [board]);
+  const boardClasses = useMemo(() => new Set(board.map((p) => p.char.classe)), [board]);
+  const selPiece = selected
+    ? selected.onBoard
+      ? board.find((p) => p.uid === selected.uid) ?? currentOpponent?.board.find((p) => p.uid === selected.uid)
+      : bench.find((b) => b.uid === selected.uid)
+    : undefined;
+  const selStars: StarLevel = selPiece?.stars ?? selected?.stars ?? 0;
+  const selProgress = selPiece?.progress ?? 0;
+  const selStats = selected ? displayStats(selected.char.classe, selected.char.ovr) : null;
+  const { odds, focus: shopFocus } = shopOddsFor(round, level);
+  const xpReq = XP_TO_NEXT[level];
+  const nextInterest = computeInterest(gold);
+
+  // Placar dos 4 jogadores ordenado por HP
+  const standings = useMemo(() => {
+    const list = [
+      { id: TFT_ME, nome: 'Você', hp, gold, level, streak, isMe: true, eliminated: hp <= 0 },
+      ...bots.map((b) => ({
+        id: b.id,
+        nome: b.nome,
+        hp: b.hp,
+        gold: b.gold,
+        level: b.level,
+        streak: b.streak,
+        isMe: false,
+        eliminated: b.eliminated,
+      })),
+    ];
+    return list.sort((a, b) => b.hp - a.hp);
+  }, [hp, gold, level, streak, bots]);
+
+  const activeDrag = draggingBoard
+    ? {
+        x: draggingBoard.x,
+        y: draggingBoard.y,
+        sellVal: sellValueOf(
+          draggingBoard.char,
+          draggingBoard.stars,
+          board.find((p) => p.uid === draggingBoard.uid)?.progress ?? 0,
+        ),
+        fromBoard: true,
+      }
+    : draggingBench
+      ? {
+          x: draggingBench.x,
+          y: draggingBench.y,
+          sellVal: sellValueOf(draggingBench.piece.char, draggingBench.piece.stars, draggingBench.piece.progress ?? 0),
+          fromBoard: false,
+        }
+      : null;
+
+  const overShopSell = Boolean(activeDrag && pointInEl(shopDockRef.current, activeDrag.x, activeDrag.y));
+  const overBenchDrop = Boolean(activeDrag?.fromBoard && pointInEl(benchRowRef.current, activeDrag.x, activeDrag.y));
+
+  return (
+    <div className="tft-root">
+      <div ref={canvasHostRef} className="tft-canvas-host" />
+      <div ref={overlayRef} className="tft-overlay-layer" />
+
+      {/* Top HUD */}
+      <header className="tft-topbar">
+        <div className="tft-brand">
+          <span className="tft-brand__logo">T-FIGHT</span>
+          <span className="tft-brand__tag">TFT 3D</span>
+          <span className="tft-pill">
+            Estágio {stageOfRound(round)}-{((round - 1) % 3) + 1}
+          </span>
+        </div>
+
+        <div className="tft-controls">
+          <span
+            className="tft-gold-pill"
+            title={`Ouro atual · Estágio ${stageOfRound(round)}: +${baseIncomeForStage(stageOfRound(round))}g base · Incoming: +${nextInterest}g (+2g a cada 5g, máx +16g em 40g) · Vitória: +5g`}
+          >
+            🪙 {gold} <small className="tft-gold-pill__int">+{nextInterest}j</small>
+            {goldDelta && (
+              <span key={goldDelta.key} className="tft-gold-delta keep-motion">
+                +{goldDelta.amount}g
+              </span>
+            )}
+          </span>
+
+          <span className="tft-cap" data-full={board.length >= level || undefined}>
+            {board.length} / {level}
+          </span>
+
+          <button type="button" className="tft-chip-btn" onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}>
+            {speed}x
+          </button>
+
+          <button type="button" className="tft-chip-btn" onClick={() => setShowPoolModal(true)} title="Ver os 36 personagens sorteados nesta partida e quantas cópias restam">
+            📖 Pool ({matchRoster.length})
+          </button>
+
+          <button type="button" className="tft-chip-btn" onClick={onNewAuction} title="Reiniciar partida do Leilão Inicial">
+            🔄 Novo leilão
+          </button>
+
+          <button type="button" className="tft-chip-btn" onClick={() => setMuted(!muted)} aria-label={muted ? 'Ativar som' : 'Silenciar som'}>
+            {muted ? '🔇' : '🔊'}
+          </button>
+        </div>
+      </header>
+
+      {/* Banner de anúncio de Estágio (Estágio 1 começando / Estágio 2 +10g / Estágio 3 +15g) */}
+      {stageBanner && (
+        <div className="tft-stage-banner" role="status">
+          <strong>{stageBanner.title}</strong>
+          <span>{stageBanner.sub}</span>
+        </div>
+      )}
+
+      {/* Alerta de Fusão ★★ / ★★★ */}
+      {mergeBanner && <div className="tft-merge-toast">{mergeBanner}</div>}
+
+      {/* Coluna esquerda: Status da Rodada + Sinergias ao vivo */}
+      <aside className="tft-left-col" aria-label="Status da rodada e sinergias">
+        <div className="tft-round-card" data-phase={phase}>
+          {phase === 'prep' ? (
+            <>
+              <div className="tft-round-card__head">
+                <span className="tft-matchbar__status">PREPARAÇÃO</span>
+                <span className="tft-round-card__cap">
+                  {board.length}/{level}
+                </span>
+              </div>
+              <div className="tft-round-card__sub">
+                Próx. duelo: <strong>{currentOpponent?.nome}</strong> (Nv.{currentOpponent?.level})
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="tft-round-card__head">
+                <span className="tft-matchbar__status">⚔️ COMBATE</span>
+                <span className="tft-matchbar__vs">{Math.floor(battleHud.elapsed)}s</span>
+              </div>
+              <div className="tft-round-card__duel">
+                <span className="tft-matchbar__team tft-matchbar__team--ally">VOCÊ ({battleHud.alive0})</span>
+                <span className="tft-muted">×</span>
+                <span className="tft-matchbar__team tft-matchbar__team--enemy">
+                  {currentOpponent?.nome} ({battleHud.alive1})
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="tft-synergies-box">
+          <div className="tft-panel-head">Sinergias</div>
+          {synergies.length === 0 ? (
+            <p className="tft-muted">Coloque cartas no tabuleiro.</p>
+          ) : (
+            <ul className="tft-syn-list">
+              {synergies.map((s) => (
+                <li key={s.classe} className="tft-syn-item" data-tier={s.tier} title={s.desc}>
+                  <span className="tft-syn-icon" data-classe={s.classe}>
+                    <ClassIcon classe={s.classe} />
+                  </span>
+                  <div className="tft-syn-body">
+                    <div className="tft-syn-row">
+                      <strong>{s.nome}</strong>
+                      <span className="tft-syn-count">
+                        {s.count}/{s.tier >= 1 ? s.thresholds[1] : s.thresholds[0]}
+                      </span>
+                    </div>
+                    <span className="tft-syn-desc">{s.desc}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </aside>
+
+      {/* Painel direito superior: Placar de Vida (100 HP) dos 4 jogadores */}
+      <aside className="tft-standings" aria-label="Placar de vida dos jogadores">
+        <div className="tft-panel-head">Jogadores (100 HP)</div>
+        <ul className="tft-standings__list">
+          {standings.map((p) => (
+            <li
+              key={p.id}
+              className="tft-standings__row"
+              data-me={p.isMe || undefined}
+              data-opp={p.id === currentOpponent?.id || undefined}
+              data-dead={p.eliminated || undefined}
+            >
+              <div className="tft-standings__top">
+                <span className="tft-standings__name">
+                  {p.id === currentOpponent?.id && !p.eliminated && '⚔️ '}
+                  {p.eliminated && '💀 '}
+                  {p.nome}
+                </span>
+                <span className="tft-standings__meta">
+                  Nv.{p.level} · 🪙{p.gold}
+                  {p.streak >= 2 && ` 🔥${p.streak}`}
+                  {p.streak <= -2 && ` ❄️${Math.abs(p.streak)}`}
+                </span>
+              </div>
+              <div className="tft-standings__hpbar">
+                <div className="tft-standings__hpfill" style={{ width: `${Math.max(0, p.hp)}%` }} />
+                <span className="tft-standings__hpval">{p.hp}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      {/* Card Zoom Preview acompanhando o mouse (um pouco acima e à direita, com proteção de borda) */}
+      {hoveredCard && !draggingBench && (() => {
+        const cardW = 248;
+        const cardH = 318;
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+        let left = hoveredCard.x + 18;
+        if (left + cardW > vw - 12) left = Math.max(12, hoveredCard.x - cardW - 18);
+        let top = hoveredCard.y - cardH - 14;
+        if (top < 12) top = Math.min(vh - cardH - 12, hoveredCard.y + 18);
+        return (
+          <aside
+            className="tft-hover-card keep-motion"
+            data-tier={tierOf(hoveredCard.char.ovr)}
+            style={{ left, top }}
+            aria-hidden="true"
+          >
+            <div className="tft-hover-card__art">
+              <img src={imageFor(hoveredCard.char.id)} alt={hoveredCard.char.nome} />
+              <span className="tft-shop-card__cls-pill" data-classe={hoveredCard.char.classe}>
+                <ClassIcon classe={hoveredCard.char.classe} />
+                <span>{CLASSES[hoveredCard.char.classe].nome}</span>
+              </span>
+              <span className="tft-hover-card__ovr">{hoveredCard.char.ovr}</span>
+              {hoveredCard.stars > 0 && <span className="tft-hover-card__stars">{'★'.repeat(hoveredCard.stars)}</span>}
+            </div>
+            <div className="tft-hover-card__body">
+              <strong>{hoveredCard.char.nome}</strong>
+              <span className="tft-hover-card__ult">
+                ⚡ {ULTIMATE_INFO[hoveredCard.char.classe].nome}: {ULTIMATE_INFO[hoveredCard.char.classe].desc}
+              </span>
+            </div>
+          </aside>
+        );
+      })()}
+
+      {/* Inspetor da carta selecionada (abaixo do placar na direita) */}
+      {selected && selStats && (
+        <aside className="tft-inspector tft-inspector--below" aria-label={`Detalhes de ${selected.char.nome}`}>
+          <button type="button" className="tft-inspector__close" onClick={() => setSelected(null)} aria-label="Fechar inspetor">
+            ×
+          </button>
+          <div className="tft-inspector__head">
+            <div className="tft-inspector__thumb" data-tier={tierOf(selected.char.ovr)}>
+              <img src={imageFor(selected.char.id)} alt={selected.char.nome} />
+            </div>
+            <div>
+              <div className="tft-inspector__stars">
+                {selStars > 0 ? '★'.repeat(selStars) : 'Base (0★)'}
+                {(selStars === 1 || selStars === 2) && (
+                  <small className="tft-inspector__prog">
+                    {' '}
+                    · {selProgress}/{NEXT_STAR_COPIES[selStars]} p/ {'★'.repeat(selStars + 1)}
+                  </small>
+                )}
+              </div>
+              <h3 className="tft-inspector__name">{selected.char.nome}</h3>
+              <span className="tft-inspector__meta">
+                {CLASSES[selected.char.classe].nome} · OVR {selected.char.ovr}
+              </span>
+            </div>
+          </div>
+
+          <div className="tft-inspector__stats">
+            <span>PV {selStats.vida}</span>
+            <span>ATK {selStats.ataque}</span>
+            <span>DEF {selStats.defesa}</span>
+            <span>VEL {selStats.velocidade}</span>
+            <span>Alcance {unitRangeOf(selected.char.classe)}</span>
+          </div>
+
+          <div className="tft-inspector__ult">
+            <strong>⚡ {ULTIMATE_INFO[selected.char.classe].nome}</strong>
+            <p>{ULTIMATE_INFO[selected.char.classe].desc}</p>
+          </div>
+
+          {phase === 'prep' && selected.team === 0 && (
+            <div className="tft-inspector__btns">
+              {selected.onBoard && (
+                <button type="button" className="tft-chip-btn" onClick={() => sendToBench(selected.uid)}>
+                  Pro banco
+                </button>
+              )}
+              <button
+                type="button"
+                className="tft-chip-btn tft-chip-btn--sell"
+                onClick={() => sellUnit(selected.uid, selected.onBoard)}
+                title="Atalho: tecla E"
+              >
+                💰 Vender (+🪙{sellValueOf(selected.char, selStars, selProgress)})
+              </button>
+            </div>
+          )}
+        </aside>
+      )}
+
+      {/* Banner de Resultado da Rodada (com detalhamento da economia!) */}
+      {phase === 'result' && roundResult && !matchOver && (
+        <div className="tft-result-banner" data-win={roundResult.won || undefined}>
+          <div className="tft-result-banner__title">{roundResult.won ? 'VITÓRIA!' : `DERROTA (-${roundResult.dmg} HP)`}</div>
+          <p className="tft-result-banner__sub">
+            {roundResult.won
+              ? `Você causou ${roundResult.dmg} de dano em ${roundResult.oppName}!`
+              : `${roundResult.oppName} venceu esta rodada.`}
+          </p>
+          <div className="tft-income-breakdown">
+            <span>🪙 +{roundResult.income.base} base</span>
+            {roundResult.income.interest > 0 && <span>+{roundResult.income.interest} juros</span>}
+            {roundResult.income.winBonus > 0 && <span>+{roundResult.income.winBonus} vitória</span>}
+            {roundResult.income.streakBonus > 0 && <span>+{roundResult.income.streakBonus} streak</span>}
+            <strong>= +{roundResult.income.total}g (+{TFT_PASSIVE_XP} XP)</strong>
+          </div>
+          <div className="tft-result-banner__actions">
+            <button type="button" className="btn" onClick={advanceNextRound}>
+              Próxima rodada →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Fim de Partida (Campeão ou Eliminado) */}
+      {matchOver && (
+        <div className="tft-matchover">
+          <div className="tft-matchover__card" data-win={matchOver.won || undefined}>
+            <div className="tft-matchover__crown">{matchOver.won ? '🏆' : '💀'}</div>
+            <h2>{matchOver.won ? 'CAMPEÃO DO T-FIGHT TFT!' : `${matchOver.place}º LUGAR · ELIMINADO`}</h2>
+            <p>
+              {matchOver.won
+                ? `Você eliminou todos os adversários em ${round} rodadas!`
+                : `Você resistiu até a rodada ${round}. Bora pra revanche!`}
+            </p>
+            <button type="button" className="btn" onClick={onNewAuction}>
+              🔄 Nova partida (Leilão Inicial)
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Área Inferior Integrada: Banco de 12 espaços + Loja TFT de 5 cartas + XP/Reroll + Botão LUTAR */}
+      <footer className="tft-bottom-hud">
+        {/* Linha de cima: Banco de 12 espaços (recebe peças arrastadas do tabuleiro 3D!) */}
+        <div
+          ref={benchRowRef}
+          className="tft-bench-row"
+          data-drop-active={Boolean(draggingBoard) || undefined}
+          data-drop-hover={overBenchDrop || undefined}
+        >
+          <div className="tft-bench" aria-label="Banco de reservas (12 espaços)">
+            {Array.from({ length: TFT_BENCH_SLOTS }, (_, i) => {
+              const b = bench[i];
+              if (!b) return <div key={`empty-${i}`} className="tft-bench-slot tft-bench-slot--empty" />;
+              const tier = tierOf(b.char.ovr);
+              const src = imageFor(b.char.id);
+              const isBeingDragged = draggingBench?.piece.uid === b.uid;
+              return (
+                <div
+                  key={b.uid}
+                  className="tft-bench-slot tft-bench-card"
+                  data-tier={tier}
+                  data-classe={b.char.classe}
+                  data-dragging={isBeingDragged || undefined}
+                  onMouseEnter={(e) => setHoveredCard({ char: b.char, stars: b.stars, x: e.clientX, y: e.clientY })}
+                  onMouseMove={(e) => setHoveredCard({ char: b.char, stars: b.stars, x: e.clientX, y: e.clientY })}
+                  onMouseLeave={() => setHoveredCard(null)}
+                  onPointerDown={(e) => {
+                    if (phase !== 'prep' || e.button !== 0) return;
+                    setSelected({ uid: b.uid, char: b.char, stars: b.stars, team: 0, onBoard: false });
+                    setDraggingBench({ piece: b, x: e.clientX, y: e.clientY });
+                  }}
+                  onClick={() => {
+                    if (phase !== 'prep') return;
+                    deployFromBench(b.uid);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (phase === 'prep') sellUnit(b.uid, false);
+                  }}
+                  title="Clique ou arraste pro 3D · Botão direito vende"
+                >
+                  <div className="tft-bench-card__art">
+                    {src ? <img src={src} alt={b.char.nome} draggable={false} /> : <span>{initials(b.char.nome)}</span>}
+                    <span className="tft-bench-card__ovr">{b.char.ovr}</span>
+                    {b.stars > 0 && <span className="tft-bench-card__stars">{'★'.repeat(b.stars)}</span>}
+                    <span className="tft-bench-card__cls" data-classe={b.char.classe}>
+                      <ClassIcon classe={b.char.classe} />
+                    </span>
+                  </div>
+                  <span className="tft-bench-card__name">{b.char.nome}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Linha de baixo: Controles de Nível/XP/Reroll + Loja de 5 cartas + Botão LUTAR (vira zona de Venda ao arrastar!) */}
+        <div ref={shopDockRef} className="tft-shop-dock">
+          {activeDrag && (
+            <div className="tft-sell-overlay" data-hover={overShopSell || undefined}>
+              <span>💰 SOLTE AQUI PARA VENDER</span>
+              <strong>+🪙 {activeDrag.sellVal}</strong>
+            </div>
+          )}
+          <div className="tft-shop-controls">
+            <div className="tft-xp-box">
+              <div className="tft-xp-box__top">
+                <strong>Nível {level}</strong>
+                <span>{level >= TFT_MAX_LEVEL ? 'MÁX' : `${xp}/${xpReq} XP`}</span>
+              </div>
+              <div className="tft-xp-bar">
+                <div className="tft-xp-bar__fill" style={{ width: `${level >= TFT_MAX_LEVEL ? 100 : (xp / Math.max(1, xpReq)) * 100}%` }} />
+              </div>
+              <div className="tft-focus-row">Foco: {shopFocus}</div>
+              <div className="tft-odds" title="Chances da loja (Rodada + Nível): Tiriça (1g) · Comum (2g) · Raro (3g) · Lendário (5g)">
+                <span className="tft-odd tft-odd--tirica">⚪{odds.tirica}%</span>
+                <span className="tft-odd tft-odd--comum">🟢{odds.comum}%</span>
+                <span className="tft-odd tft-odd--raro">🟠{odds.raro}%</span>
+                <span className="tft-odd tft-odd--lendario">🟡{odds.lendario}%</span>
+              </div>
+            </div>
+
+            <div className="tft-shop-btns">
+              <button
+                type="button"
+                className="tft-act-btn tft-act-btn--xp"
+                onClick={handleBuyXp}
+                disabled={level >= TFT_MAX_LEVEL || gold < TFT_XP_COST}
+              >
+                <span>⬆ Comprar XP</span>
+                <small>🪙 {TFT_XP_COST}</small>
+              </button>
+              <button type="button" className="tft-act-btn tft-act-btn--roll" onClick={handleReroll} disabled={gold < TFT_REROLL_COST}>
+                <span>🎲 Reroll</span>
+                <small>🪙 {TFT_REROLL_COST}</small>
+              </button>
+              <button
+                type="button"
+                className="tft-lock-btn"
+                data-locked={shopLocked || undefined}
+                onClick={() => setShopLocked((l) => !l)}
+                title={shopLocked ? 'Loja travada para a próxima rodada' : 'Travar loja para a próxima rodada'}
+              >
+                {shopLocked ? '🔒' : '🔓'}
+              </button>
+            </div>
+          </div>
+
+          {/* 5 Cartas da Loja */}
+          <div className="tft-shop-cards" aria-label="Loja de campeões">
+            {shop.map((slot, idx) => {
+              if (slot.bought) {
+                return <div key={slot.slotId} className="tft-shop-card tft-shop-card--bought">Comprada</div>;
+              }
+              const tier = tierOf(slot.char.ovr);
+              const prog = shopProgressFor(board, bench, slot.char.id);
+              const matchesSyn = boardClasses.has(slot.char.classe);
+              const canMerge = wouldMergeOnBuy(board, bench, slot.char.id);
+              const canAfford = gold >= slot.cost && !prog.maxed && (bench.length < TFT_BENCH_SLOTS || canMerge);
+              const src = imageFor(slot.char.id);
+              return (
+                <button
+                  key={slot.slotId}
+                  type="button"
+                  className="tft-shop-card"
+                  data-tier={tier}
+                  data-merge={prog.willEvolve || undefined}
+                  data-pair={(prog.hasCopy && !prog.willEvolve && !prog.maxed) || undefined}
+                  disabled={!canAfford}
+                  onMouseEnter={(e) => setHoveredCard({ char: slot.char, stars: 0, x: e.clientX, y: e.clientY })}
+                  onMouseMove={(e) => setHoveredCard({ char: slot.char, stars: 0, x: e.clientX, y: e.clientY })}
+                  onMouseLeave={() => setHoveredCard(null)}
+                  onClick={() => {
+                    setHoveredCard(null);
+                    handleBuySlot(idx);
+                  }}
+                >
+                  <div className="tft-shop-card__art">
+                    {src ? <img src={src} alt={slot.char.nome} /> : <span>{initials(slot.char.nome)}</span>}
+                    <span className="tft-shop-card__cls-pill" data-classe={slot.char.classe}>
+                      <ClassIcon classe={slot.char.classe} />
+                      <span>{CLASSES[slot.char.classe].nome}</span>
+                    </span>
+                    <span className="tft-shop-card__ovr">{slot.char.ovr}</span>
+                    {prog.label ? (
+                      <span className={`tft-shop-card__tag ${prog.willEvolve ? 'tft-shop-card__tag--merge' : ''}`}>
+                        {prog.label}
+                      </span>
+                    ) : matchesSyn ? (
+                      <span className="tft-shop-card__tag tft-shop-card__tag--syn">⚡ Sinergia</span>
+                    ) : null}
+                  </div>
+                  <div className="tft-shop-card__foot">
+                    <span className="tft-shop-card__name">{slot.char.nome}</span>
+                    <span className="tft-shop-card__cost">🪙 {slot.cost}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* CTA de Luta */}
+          <div className="tft-dock__cta">
+            {phase === 'prep' ? (
+              <button type="button" className="tft-fight-btn" onClick={startFight} disabled={board.length === 0}>
+                ⚔️ LUTAR!
+              </button>
+            ) : phase === 'combat' ? (
+              <div className="tft-combat-pill">⚔️ Em combate...</div>
+            ) : (
+              <button type="button" className="tft-fight-btn" onClick={advanceNextRound} disabled={Boolean(matchOver)}>
+                Próx. rodada →
+              </button>
+            )}
+          </div>
+        </div>
+      </footer>
+
+      {/* Modal do Elenco da Partida (36 personagens + cópias restantes na pool) */}
+      {showPoolModal && (
+        <div className="tft-matchover" onClick={() => setShowPoolModal(false)}>
+          <div className="tft-pool-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="tft-pool-modal__head">
+              <div>
+                <h3>📖 Elenco desta Partida ({matchRoster.length} personagens)</h3>
+                <p>Nenhuma carta zera: quanto mais jogadores têm cópias dela, menor o peso na loja (Tiriça e Comum continuam sempre frequentes).</p>
+              </div>
+              <button type="button" className="tft-chip-btn" onClick={() => setShowPoolModal(false)}>
+                Fechar
+              </button>
+            </div>
+            <div className="tft-pool-modal__groups">
+              {(['lendario', 'raro', 'comum', 'tirica'] as Tier[]).map((t) => {
+                const chars = matchRoster.filter((c) => tierOf(c.ovr) === t);
+                return (
+                  <div key={t} className="tft-pool-group">
+                    <div className="tft-pool-group__title" data-tier={t}>
+                      {TIER_NAME[t]} ({chars.length})
+                    </div>
+                    <div className="tft-pool-group__grid">
+                      {chars.map((c) => {
+                        const inPlay = liveInPlayCounts.get(c.id) ?? 0;
+                        const status = demandStatusFor(c, inPlay);
+                        return (
+                          <div key={c.id} className="tft-pool-item" data-tier={t}>
+                            <img src={imageFor(c.id)} alt={c.nome} />
+                            <div className="tft-pool-item__info">
+                              <strong>{c.nome}</strong>
+                              <span>
+                                {CLASSES[c.classe].nome} · Em jogo: {inPlay}
+                              </span>
+                            </div>
+                            <span className="tft-pool-demand" data-level={status.label} title={`Peso relativo atual: ${status.pct}%`}>
+                              {status.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {draggingBench && (
+        <div className="tft-drag-ghost" style={{ left: draggingBench.x, top: draggingBench.y }}>
+          <img src={imageFor(draggingBench.piece.char.id)} alt={draggingBench.piece.char.nome} />
+          <span>{draggingBench.piece.char.nome}</span>
+        </div>
+      )}
+    </div>
+  );
+}
