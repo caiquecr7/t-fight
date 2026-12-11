@@ -3,6 +3,7 @@
 // barras de vida/mana projetadas em 2D sem lag e Drag & Drop direto nos hexágonos.
 
 import * as THREE from 'three';
+import florestaUrl from '../assets/tft-arenas/floresta.jpg';
 import type { Character } from '../engine/characters';
 import { CLASSES, tierOf, type ClassId, type Tier } from '../engine/classes';
 import { initials } from '../ui/field';
@@ -36,13 +37,6 @@ const CLASS_HEX_COLOR: Record<ClassId, string> = {
   curandeiro: '#4ade80',
 };
 
-const TIER_FRAME_HEX: Record<Tier, number> = {
-  tirica: 0x64748b,
-  comum: 0xd97706,
-  raro: 0xf97316,
-  lendario: 0xffd43b,
-};
-
 const TIER_FRAME_CSS: Record<Tier, string> = {
   tirica: '#94a3b8',
   comum: '#f59e0b',
@@ -55,6 +49,7 @@ interface TotemVisual {
   team: TeamSide;
   char: Character;
   stars: StarLevel;
+  homePos: THREE.Vector3;
   group: THREE.Group;
   cardPivot: THREE.Group;
   cardMat: THREE.MeshStandardMaterial;
@@ -109,6 +104,68 @@ interface FloatingPopup {
   dur: number;
 }
 
+const ARENA_PALETTE = {
+  bg: 0x0b161b,
+  imageUrl: florestaUrl,
+  playerRing: 0x38e8d4,
+  enemyRing: 0xf4a261,
+  playerFill: 0x0ac8b9,
+  enemyFill: 0xe76f51,
+  divider: 0xf0d68a,
+  brazierGlow: 0xffb74d,
+  particle: 0xfff0a6,
+  keyLight: 0xfff5e0,
+  rimLight: 0x4fd1c5,
+  warmLight: 0xffb74d,
+};
+
+const arenaTextureLoader = new THREE.TextureLoader();
+let arenaTexCache: THREE.Texture | null = null;
+
+function getArenaTexture(): THREE.Texture {
+  if (arenaTexCache) return arenaTexCache;
+  const tex = arenaTextureLoader.load(ARENA_PALETTE.imageUrl);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  arenaTexCache = tex;
+  return tex;
+}
+
+let softGlowTex: THREE.CanvasTexture | null = null;
+function getSoftGlowTexture(): THREE.CanvasTexture {
+  if (softGlowTex) return softGlowTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.35, 'rgba(255,240,180,0.65)');
+  g.addColorStop(0.7, 'rgba(255,190,80,0.18)');
+  g.addColorStop(1, 'rgba(255,160,40,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  softGlowTex = new THREE.CanvasTexture(c);
+  return softGlowTex;
+}
+
+let contactShadowTex: THREE.CanvasTexture | null = null;
+function getContactShadowTexture(): THREE.CanvasTexture {
+  if (contactShadowTex) return contactShadowTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 60);
+  g.addColorStop(0, 'rgba(0,0,0,0.62)');
+  g.addColorStop(0.55, 'rgba(0,0,0,0.32)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  contactShadowTex = new THREE.CanvasTexture(c);
+  return contactShadowTex;
+}
+
 export interface ArenaCallbacks {
   onSelectUnit: (info: { char: Character; stars: StarLevel; team: TeamSide; uid: string } | null) => void;
   onHoverUnit?: (info: { char: Character; stars: StarLevel; team: TeamSide; uid: string; x: number; y: number } | null) => void;
@@ -128,11 +185,12 @@ const CLASS_SVG: Record<ClassId, string> = {
   curandeiro: '<svg viewBox="0 0 16 16" width="11" height="11"><path d="M6.2 2h3.6v4.2H14v3.6H9.8V14H6.2V9.8H2V6.2h4.2V2z" fill="currentColor"/></svg>',
 };
 
-/** Cache de texturas de carta (foto full-bleed + moldura brilhante) para não recriar canvas toda hora. */
+/** Cache de texturas de carta (foto full-bleed + moldura por TIME: azul = aliado, vermelho = inimigo). */
 const textureCache = new Map<string, THREE.CanvasTexture>();
 
-function getCardTexture(char: Character): THREE.CanvasTexture {
-  const existing = textureCache.get(char.id);
+function getCardTexture(char: Character, team: TeamSide): THREE.CanvasTexture {
+  const cacheKey = `${char.id}:${team}`;
+  const existing = textureCache.get(cacheKey);
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
@@ -140,26 +198,27 @@ function getCardTexture(char: Character): THREE.CanvasTexture {
   canvas.height = 312;
   const ctx = canvas.getContext('2d')!;
   const tier = tierOf(char.ovr);
-  const frameColor = TIER_FRAME_CSS[tier];
+  const tierColor = TIER_FRAME_CSS[tier];
+  const teamBorderColor = team === 0 ? '#38bdf8' : '#ff3b5c';
   const clsColor = CLASS_HEX_COLOR[char.classe];
 
   const drawCard = (img?: HTMLImageElement) => {
     ctx.fillStyle = '#0f0a1b';
     ctx.fillRect(0, 0, 256, 312);
 
-    // Foto ocupando quase 100% da carta 3D (muito mais visível e engraçada!)
+    // Foto ocupando quase 100% da carta 3D
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(10, 10, 236, 282, 12);
+    ctx.roundRect(12, 12, 232, 278, 12);
     ctx.clip();
     if (img && img.naturalWidth > 0) {
-      const scale = Math.max(236 / img.naturalWidth, 282 / img.naturalHeight);
+      const scale = Math.max(232 / img.naturalWidth, 278 / img.naturalHeight);
       const w = img.naturalWidth * scale;
       const h = img.naturalHeight * scale;
-      ctx.drawImage(img, 10 + (236 - w) / 2, 10 + (282 - h) / 2, w, h);
+      ctx.drawImage(img, 12 + (232 - w) / 2, 12 + (278 - h) / 2, w, h);
     } else {
       ctx.fillStyle = '#251a38';
-      ctx.fillRect(10, 10, 236, 282);
+      ctx.fillRect(12, 12, 232, 278);
       ctx.fillStyle = clsColor;
       ctx.font = '900 84px system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -170,35 +229,35 @@ function getCardTexture(char: Character): THREE.CanvasTexture {
 
     // Faixa colorida da classe na base
     ctx.fillStyle = clsColor;
-    ctx.fillRect(10, 292, 236, 10);
+    ctx.fillRect(12, 290, 232, 10);
 
-    // Moldura externa brilhante do tier
-    ctx.strokeStyle = frameColor;
-    ctx.lineWidth = tier === 'lendario' ? 11 : 8;
+    // Moldura externa grossa na cor do TIME (Azul = seu time, Vermelho = inimigo)
+    ctx.strokeStyle = teamBorderColor;
+    ctx.lineWidth = 13;
     ctx.beginPath();
-    ctx.roundRect(5, 5, 246, 302, 15);
+    ctx.roundRect(6, 6, 244, 300, 15);
     ctx.stroke();
 
-    // Badge OVR discreto no canto superior direito
-    ctx.fillStyle = 'rgba(10, 6, 18, 0.86)';
+    // Badge OVR no canto superior direito mantém a cor da raridade (Lendário dourado, Raro laranja...)
+    ctx.fillStyle = 'rgba(10, 6, 18, 0.9)';
     ctx.beginPath();
-    ctx.roundRect(186, 16, 52, 34, 8);
+    ctx.roundRect(184, 18, 52, 34, 8);
     ctx.fill();
-    ctx.strokeStyle = frameColor;
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = tierColor;
+    ctx.lineWidth = 3;
     ctx.stroke();
     ctx.fillStyle = tier === 'lendario' ? '#ffe45e' : '#ffffff';
     ctx.font = '900 21px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(char.ovr), 212, 34);
+    ctx.fillText(String(char.ovr), 210, 36);
   };
 
   drawCard();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  textureCache.set(char.id, tex);
+  textureCache.set(cacheKey, tex);
 
   const src = imageFor(char.id);
   if (src) {
@@ -231,9 +290,13 @@ export class Arena3D {
   private pillars: ActivePillar[] = [];
   private particles: ActiveParticle[] = [];
   private popups: FloatingPopup[] = [];
+  private mergeSpins = new Map<string, number>();
 
   private ambientParticles: THREE.Points;
   private dragBeam: THREE.Mesh;
+  private brazierSprites: THREE.Sprite[] = [];
+  private goldOrbs: THREE.Mesh[] = [];
+  private litGoldOrbs = 0;
   private raycaster = new THREE.Raycaster();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private tmpVec = new THREE.Vector3();
@@ -268,9 +331,10 @@ export class Arena3D {
     this.overlayLayer = overlayLayer;
     this.callbacks = callbacks;
 
+    const pal = ARENA_PALETTE;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b0714);
-    this.scene.fog = new THREE.FogExp2(0x0b0714, 0.022);
+    this.scene.background = new THREE.Color(pal.bg);
+    this.scene.fog = new THREE.FogExp2(pal.bg, 0.019);
 
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
@@ -303,13 +367,14 @@ export class Arena3D {
   }
 
   private setupLights() {
-    const hemi = new THREE.HemisphereLight(0xd8b4fe, 0x1e1b4b, 0.85);
+    const pal = ARENA_PALETTE;
+    const hemi = new THREE.HemisphereLight(0xcbe8ff, 0x101828, 0.9);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff1d6, 1.9);
+    const key = new THREE.DirectionalLight(pal.keyLight, 1.85);
     key.position.set(7, 16, 10);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.set(1024, 1024);
     key.shadow.camera.near = 2;
     key.shadow.camera.far = 42;
     const d = 13;
@@ -317,54 +382,100 @@ export class Arena3D {
     key.shadow.camera.right = d;
     key.shadow.camera.top = d;
     key.shadow.camera.bottom = -d;
-    key.shadow.bias = -0.0005;
+    key.shadow.bias = -0.0006;
     this.scene.add(key);
 
-    const rimCyan = new THREE.DirectionalLight(0x38bdf8, 0.9);
+    const rimCyan = new THREE.DirectionalLight(pal.rimLight, 1.05);
     rimCyan.position.set(-10, 8, -9);
     this.scene.add(rimCyan);
 
-    const rimWarm = new THREE.PointLight(0xff8c00, 1.4, 24);
+    const rimWarm = new THREE.PointLight(pal.warmLight, 1.3, 26);
     rimWarm.position.set(0, 4.5, 8);
     this.scene.add(rimWarm);
   }
 
   private buildArenaStage() {
-    // Base principal da plataforma (compacta nas bordas para o tabuleiro aproveitar bem a tela)
-    const stageGeo = new THREE.BoxGeometry(15.6, 0.9, 11.4);
-    const stageMat = new THREE.MeshStandardMaterial({
-      color: 0x140e24,
-      roughness: 0.72,
-      metalness: 0.35,
-    });
-    const stage = new THREE.Mesh(stageGeo, stageMat);
-    stage.position.set(0, -0.58, 0);
-    stage.receiveShadow = true;
-    this.scene.add(stage);
+    const pal = ARENA_PALETTE;
 
-    // Moldura dourada chanfrada ao redor do tabuleiro
-    const rimGeo = new THREE.BoxGeometry(16.0, 0.22, 11.8);
-    const rimMat = new THREE.MeshStandardMaterial({
-      color: 0xd97706,
-      emissive: 0x78350f,
-      emissiveIntensity: 0.35,
-      roughness: 0.35,
+    // Terreno 3D ilustrado pintado à mão estilo TFT Mobile (sem "caixão" primitivo!)
+    const terrainGeo = new THREE.PlaneGeometry(29.5, 16.6);
+    terrainGeo.rotateX(-Math.PI / 2);
+    const terrainMat = new THREE.MeshBasicMaterial({
+      map: getArenaTexture(),
+    });
+    const terrain = new THREE.Mesh(terrainGeo, terrainMat);
+    terrain.position.set(0, -0.02, 0.35);
+    this.scene.add(terrain);
+
+    // 4 Brilhos suaves de tocha/braseiro nos cantos (sprites leves, zero geometria dura!)
+    const glowTex = getSoftGlowTexture();
+    const corners: [number, number][] = [
+      [-8.6, -5.2],
+      [8.6, -5.2],
+      [-8.6, 5.4],
+      [8.6, 5.4],
+    ];
+    for (const [cx, cz] of corners) {
+      const sMat = new THREE.SpriteMaterial({
+        map: glowTex,
+        color: pal.brazierGlow,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(sMat);
+      sp.position.set(cx, 0.65, cz);
+      sp.scale.set(2.4, 2.4, 1);
+      this.scene.add(sp);
+      this.brazierSprites.push(sp);
+    }
+
+    // 8 Pedestais discretos de Orbes de Ouro 3D nas laterais do jogador (1 orbe a cada 5g de incoming!)
+    const ringBaseGeo = new THREE.RingGeometry(0.18, 0.3, 18);
+    ringBaseGeo.rotateX(-Math.PI / 2);
+    const ringBaseMat = new THREE.MeshBasicMaterial({
+      color: 0xc89b3c,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const orbGeo = new THREE.SphereGeometry(0.24, 14, 12);
+    const orbMat = new THREE.MeshStandardMaterial({
+      color: 0xffe45e,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.15,
+      roughness: 0.15,
       metalness: 0.85,
     });
-    const rim = new THREE.Mesh(rimGeo, rimMat);
-    rim.position.set(0, -0.22, 0);
-    this.scene.add(rim);
+    for (let i = 0; i < 8; i++) {
+      const sideX = i < 4 ? -7.65 : 7.65;
+      const idx = i % 4;
+      const z = 0.85 + idx * 1.18;
+      const baseRing = new THREE.Mesh(ringBaseGeo, ringBaseMat);
+      baseRing.position.set(sideX, 0.03, z);
+      this.scene.add(baseRing);
 
-    // Linha luminosa dividindo campo aliado e inimigo
-    const divGeo = new THREE.BoxGeometry(13.8, 0.04, 0.07);
-    const divMat = new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.55 });
+      const orb = new THREE.Mesh(orbGeo, orbMat);
+      orb.position.set(sideX, 0.36, z);
+      orb.visible = false;
+      this.scene.add(orb);
+      this.goldOrbs.push(orb);
+    }
+
+    // Linha divisória sutil entre campo aliado e inimigo
+    const divGeo = new THREE.PlaneGeometry(13.2, 0.055);
+    divGeo.rotateX(-Math.PI / 2);
+    const divMat = new THREE.MeshBasicMaterial({ color: pal.divider, transparent: true, opacity: 0.42 });
     const div = new THREE.Mesh(divGeo, divMat);
-    div.position.set(0, 0.03, 0);
+    div.position.set(0, 0.025, 0);
     this.scene.add(div);
 
-    // 42 Hexágonos 3D (7x6)
-    const hexGeo = new THREE.CylinderGeometry(HEX_RADIUS * 0.93, HEX_RADIUS * 0.97, 0.24, 6);
-    const ringGeo = new THREE.RingGeometry(HEX_RADIUS * 0.82, HEX_RADIUS * 0.92, 6);
+    // 42 Hexágonos translúcidos estilo TFT Mobile (o cenário ilustrado aparece lindo por baixo!)
+    const hexFillGeo = new THREE.CircleGeometry(HEX_RADIUS * 0.9, 6);
+    hexFillGeo.rotateX(-Math.PI / 2);
+    hexFillGeo.rotateY(Math.PI / 6);
+    const ringGeo = new THREE.RingGeometry(HEX_RADIUS * 0.86, HEX_RADIUS * 0.93, 6);
     ringGeo.rotateX(-Math.PI / 2);
     ringGeo.rotateY(Math.PI / 6);
 
@@ -373,31 +484,40 @@ export class Arena3D {
         const coord = { col, row };
         const w = hexToWorld(coord);
         const isMine = isPlayerHex(coord);
-        const baseColor = isMine ? 0x1f1938 : 0x26152b;
+        const baseColor = isMine ? pal.playerFill : pal.enemyFill;
 
-        const mat = new THREE.MeshStandardMaterial({
+        const mat = new THREE.MeshBasicMaterial({
           color: baseColor,
-          roughness: 0.55,
-          metalness: 0.28,
+          transparent: true,
+          opacity: isMine ? 0.12 : 0.05,
+          depthWrite: false,
         });
-        const mesh = new THREE.Mesh(hexGeo, mat);
-        mesh.position.set(w.x, -0.12, w.z);
-        mesh.receiveShadow = true;
+        const mesh = new THREE.Mesh(hexFillGeo, mat);
+        mesh.position.set(w.x, 0.012, w.z);
         mesh.userData = { hex: coord };
         this.scene.add(mesh);
 
         const ringMat = new THREE.MeshBasicMaterial({
-          color: isMine ? 0x38bdf8 : 0xf43f5e,
+          color: isMine ? pal.playerRing : pal.enemyRing,
           transparent: true,
-          opacity: isMine ? 0.22 : 0.16,
+          opacity: isMine ? 0.45 : 0.22,
           side: THREE.DoubleSide,
+          depthWrite: false,
         });
         const ring = new THREE.Mesh(ringGeo, ringMat);
-        ring.position.set(w.x, 0.015, w.z);
+        ring.position.set(w.x, 0.018, w.z);
         this.scene.add(ring);
 
         this.hexMeshes.set(hexKey(coord), { mesh, ring, coord, baseColor });
       }
+    }
+  }
+
+  /** Acende os Orbes de Ouro 3D nas laterais do tabuleiro (0..8 orbes = 0g..40g de incoming). */
+  public setGoldOrbs(count: number) {
+    this.litGoldOrbs = Math.max(0, Math.min(this.goldOrbs.length, count));
+    for (let i = 0; i < this.goldOrbs.length; i++) {
+      this.goldOrbs[i].visible = i < this.litGoldOrbs;
     }
   }
 
@@ -445,11 +565,21 @@ export class Arena3D {
     group.scale.setScalar(scale);
 
     const tier = tierOf(char.ovr);
-    const frameColor = TIER_FRAME_HEX[tier];
-    const teamColor = team === 0 ? 0x38bdf8 : 0xf43f5e;
+    const teamColor = team === 0 ? 0x38bdf8 : 0xff3b5c;
+    const frameColor = teamColor;
+
+    // Sombra suave de contato no chão (dá peso e integração natural ao terreno ilustrado!)
+    const shadowGeo = new THREE.PlaneGeometry(1.85, 1.85);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMesh = new THREE.Mesh(
+      shadowGeo,
+      new THREE.MeshBasicMaterial({ map: getContactShadowTexture(), transparent: true, depthWrite: false }),
+    );
+    shadowMesh.position.y = 0.025;
+    group.add(shadowMesh);
 
     // Pedestal metálico circular
-    const baseGeo = new THREE.CylinderGeometry(0.66, 0.76, 0.2, 24);
+    const baseGeo = new THREE.CylinderGeometry(0.66, 0.76, 0.16, 24);
     const baseMat = new THREE.MeshStandardMaterial({
       color: 0x161126,
       roughness: 0.35,
@@ -500,7 +630,7 @@ export class Arena3D {
       metalness: 0.72,
     });
 
-    const cardTex = getCardTexture(char);
+    const cardTex = getCardTexture(char, team);
     const cardMat = new THREE.MeshStandardMaterial({
       map: cardTex,
       emissiveMap: cardTex,
@@ -561,6 +691,7 @@ export class Arena3D {
       team,
       char,
       stars,
+      homePos: new THREE.Vector3(),
       group,
       cardPivot,
       cardMat,
@@ -610,7 +741,8 @@ export class Arena3D {
     const add = (p: PlacedPiece, team: TeamSide) => {
       const t = this.createTotem(p.uid, p.char, p.stars, team);
       const w = hexToWorld(p.hex);
-      t.group.position.set(w.x, 0, w.z);
+      t.homePos.set(w.x, 0, w.z);
+      t.group.position.copy(t.homePos);
       t.hpFillEl.style.width = '100%';
       t.shieldFillEl.style.width = '0%';
       t.manaFillEl.style.width = '20%';
@@ -645,6 +777,35 @@ export class Arena3D {
 
   public setExternalDragHighlight(active: boolean) {
     this.externalHighlight = active;
+  }
+
+  /** Dispara explosão 3D, pilar de energia, ondas de choque e giro 360° na carta que acabou de evoluir no tabuleiro! */
+  public playMergeFx(uid: string, newStars: StarLevel) {
+    const t = this.totems.get(uid);
+    if (!t) return;
+    const x = t.homePos.x;
+    const z = t.homePos.z;
+    const color = newStars === 3 ? 0xffd43b : newStars === 2 ? 0x38f2ff : 0x4ade80;
+
+    this.mergeSpins.set(uid, 0.95);
+    this.shakeTime = Math.max(this.shakeTime, newStars === 3 ? 0.36 : 0.24);
+    this.spawnBurst(x, z, color, newStars === 3 ? 34 : 24, newStars === 3 ? 6.5 : 5.0);
+    this.spawnShockwave(x, z, color, newStars === 3 ? 3.2 : 2.3);
+    this.spawnShockwave(x, z, 0xffffff, newStars === 3 ? 2.0 : 1.5);
+
+    const pGeo = new THREE.CylinderGeometry(0.92, 0.92, 3.6, 24, 1, true);
+    const pMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const pillar = new THREE.Mesh(pGeo, pMat);
+    pillar.position.set(x, 1.8, z);
+    this.scene.add(pillar);
+    this.pillars.push({ mesh: pillar, mat: pMat, elapsed: 0, dur: 0.78 });
   }
 
   /** Converte coordenadas de tela (ex.: drop vindo do banco React) para o hexágono 3D correspondente. */
@@ -978,39 +1139,42 @@ export class Arena3D {
   }
 
   private updateHexHighlights() {
+    const pal = ARENA_PALETTE;
     const showDropZones = this.mode === 'prep' && (Boolean(this.draggingUid && this.isDraggingMoved) || this.externalHighlight);
     for (const { mesh, ring, coord, baseColor } of this.hexMeshes.values()) {
-      const mat = mesh.material as THREE.MeshStandardMaterial;
+      const mat = mesh.material as THREE.MeshBasicMaterial;
       const rMat = ring.material as THREE.MeshBasicMaterial;
       const isMine = isPlayerHex(coord);
       const isHovered = this.hoveredHex && sameHex(this.hoveredHex, coord);
 
       if (showDropZones && isMine) {
         if (isHovered) {
-          mat.color.setHex(0x4338ca);
-          mat.emissive.setHex(0xffd43b);
-          mat.emissiveIntensity = 0.35;
-          rMat.color.setHex(0xffd43b);
+          mat.color.setHex(0xffd43b);
+          mat.opacity = 0.36;
+          rMat.color.setHex(0xfff3a1);
           rMat.opacity = 0.95;
         } else {
-          mat.color.setHex(0x282252);
-          mat.emissive.setHex(0x38bdf8);
-          mat.emissiveIntensity = 0.12;
-          rMat.color.setHex(0x38bdf8);
-          rMat.opacity = 0.55;
+          mat.color.setHex(pal.playerFill);
+          mat.opacity = 0.2;
+          rMat.color.setHex(pal.playerRing);
+          rMat.opacity = 0.72;
         }
       } else if (this.mode === 'prep' && isHovered && isMine) {
-        mat.color.setHex(0x2e2554);
-        mat.emissive.setHex(0x38bdf8);
-        mat.emissiveIntensity = 0.16;
-        rMat.color.setHex(0x7dd3fc);
-        rMat.opacity = 0.65;
+        mat.color.setHex(pal.playerRing);
+        mat.opacity = 0.22;
+        rMat.color.setHex(0xfff3a1);
+        rMat.opacity = 0.85;
+      } else if (this.mode === 'combat') {
+        // Durante o combate, hexágonos ficam super sutis igual TFT Mobile para o cenário brilhar!
+        mat.color.setHex(baseColor);
+        mat.opacity = 0.03;
+        rMat.color.setHex(isMine ? pal.playerRing : pal.enemyRing);
+        rMat.opacity = 0.16;
       } else {
         mat.color.setHex(baseColor);
-        mat.emissive.setHex(0x000000);
-        mat.emissiveIntensity = 0;
-        rMat.color.setHex(isMine ? 0x38bdf8 : 0xf43f5e);
-        rMat.opacity = isMine ? 0.22 : 0.15;
+        mat.opacity = isMine ? 0.12 : 0.05;
+        rMat.color.setHex(isMine ? pal.playerRing : pal.enemyRing);
+        rMat.opacity = isMine ? 0.45 : 0.22;
       }
     }
   }
@@ -1067,9 +1231,23 @@ export class Arena3D {
           this.dragBeam.visible = true;
           this.dragBeam.position.set(t.group.position.x, 0.72, t.group.position.z);
         } else {
-          // Leve respiração/flutuação idle
-          t.cardPivot.position.y = 0.2 + Math.sin(this.clockElapsed * 2.4 + t.group.position.x) * 0.04;
-          t.cardPivot.rotation.set(0, 0, 0);
+          // Volta suavemente para o hexágono de origem se foi solta fora de uma casa válida (nunca fica fora do tabuleiro!)
+          t.group.position.lerp(t.homePos, 0.28);
+          const spinLeft = this.mergeSpins.get(t.uid) ?? 0;
+          if (spinLeft > 0) {
+            const nextSpin = Math.max(0, spinLeft - rawDt);
+            if (nextSpin <= 0) this.mergeSpins.delete(t.uid);
+            else this.mergeSpins.set(t.uid, nextSpin);
+            const p = 1 - nextSpin / 0.95;
+            t.cardPivot.position.y = 0.2 + Math.sin(p * Math.PI) * 1.15;
+            t.cardPivot.rotation.set(0, p * Math.PI * 2, 0);
+            t.cardMat.emissiveIntensity = 0.48 + Math.sin(p * Math.PI) * 1.4;
+          } else {
+            // Leve respiração/flutuação idle
+            t.cardPivot.position.y = 0.2 + Math.sin(this.clockElapsed * 2.4 + t.homePos.x) * 0.04;
+            t.cardPivot.rotation.set(0, 0, 0);
+            t.cardMat.emissiveIntensity = 0.48;
+          }
         }
         const pos = this.projectToScreen(new THREE.Vector3(t.group.position.x, t.group.position.y + 2.48, t.group.position.z));
         t.barEl.style.display = pos.visible ? 'flex' : 'none';
@@ -1208,8 +1386,18 @@ export class Arena3D {
       }
     }
 
-    // 8. Partículas ambientais + leve tremor de câmera em críticos
-    this.ambientParticles.rotation.y = this.clockElapsed * 0.04;
+    // 8. Animações ambientais leves (tochas suaves, orbes de ouro 3D, partículas e tremor de câmera)
+    this.ambientParticles.rotation.y = this.clockElapsed * 0.03;
+    for (let i = 0; i < this.brazierSprites.length; i++) {
+      const sp = this.brazierSprites[i];
+      const pulse = 2.15 + Math.sin(this.clockElapsed * 5.2 + i * 1.7) * 0.28;
+      sp.scale.set(pulse, pulse, 1);
+      sp.material.opacity = 0.62 + Math.sin(this.clockElapsed * 6.5 + i * 2.1) * 0.16;
+    }
+    for (let i = 0; i < this.litGoldOrbs; i++) {
+      const orb = this.goldOrbs[i];
+      orb.position.y = 0.36 + Math.sin(this.clockElapsed * 3.0 + i * 0.7) * 0.06;
+    }
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - rawDt);
       const amp = this.shakeTime * 0.45;

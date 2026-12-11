@@ -1248,26 +1248,31 @@
   z-index: 12;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
   max-width: calc(100vw - 16px);
 }
 
 .tft-bench-row {
+  width: 100%;
+  box-sizing: border-box;
   background: rgba(14, 9, 24, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(8px);
-  padding: 5px 8px;
+  padding: 6px 8px;
   border-radius: 12px;
 }
 
 .tft-bench-row .tft-bench {
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
 }
 
 .tft-bench-row .tft-bench-slot {
-  width: 56px;
-  height: 70px;
+  width: 100%;
+  height: 80px;
   border-radius: 8px;
 }
 
@@ -2067,4 +2072,393 @@
   border-style: solid;
   border-color: #fff7c2;
   box-shadow: 0 0 34px rgba(255, 212, 59, 0.6), inset 0 0 36px rgba(255, 247, 194, 0.3);
+}
+
+/* ===== Redesign Visual Hextech / TFT AAA ===== */
+.tft-root {
+  background: #07101c;
+  color: #f0e6d2;
+}
+
+.tft-brand,
+.tft-round-card,
+.tft-synergies-box,
+.tft-standings,
+.tft-bench-row,
+.tft-shop-dock {
+  background: linear-gradient(180deg, rgba(13, 27, 46, 0.9), rgba(7, 16, 28, 0.94));
+  border: 1px solid rgba(200, 155, 60, 0.42);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(240, 230, 210, 0.08);
+}
+
+.tft-brand__tag {
+  background: linear-gradient(135deg, #0ac8b9, #0397ab);
+  color: #04131c;
+  letter-spacing: 0.06em;
+}
+
+.tft-panel-head {
+  color: #c89b3c;
+  letter-spacing: 0.12em;
+  border-bottom: 1px solid rgba(200, 155, 60, 0.22);
+  padding-bottom: 5px;
+}
+
+.tft-chip-btn {
+  background: linear-gradient(180deg, rgba(17, 36, 58, 0.92), rgba(9, 20, 34, 0.96));
+  border: 1px solid rgba(200, 155, 60, 0.4);
+  color: #f0e6d2;
+}
+.tft-chip-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(10, 200, 185, 0.22), rgba(13, 38, 60, 0.95));
+  border-color: #0ac8b9;
+  color: #ffffff;
+}
+
+.tft-gold-pill {
+  background: linear-gradient(180deg, rgba(46, 34, 12, 0.92), rgba(22, 16, 6, 0.96));
+  border: 1px solid #c89b3c;
+  color: #f6d57a;
+  box-shadow: 0 0 16px rgba(200, 155, 60, 0.28);
+}
+
+.tft-cap {
+  background: linear-gradient(180deg, rgba(10, 56, 72, 0.85), rgba(7, 28, 42, 0.95));
+  border: 1px solid rgba(10, 200, 185, 0.6);
+  color: #5eead4;
+}
+.tft-cap[data-full] {
+  background: linear-gradient(180deg, rgba(58, 42, 14, 0.9), rgba(28, 20, 8, 0.95));
+  border-color: #f0c966;
+  color: #ffe48f;
+}
+
+/* Sinergias com Emblema Hexagonal (igual TFT!) */
+.tft-syn-item {
+  background: rgba(9, 20, 34, 0.65);
+  border-color: rgba(200, 155, 60, 0.16);
+}
+.tft-syn-icon {
+  width: 30px;
+  height: 32px;
+  border-radius: 0;
+  clip-path: polygon(50% 0%, 96% 25%, 96% 75%, 50% 100%, 4% 75%, 4% 25%);
+  background: linear-gradient(180deg, #27374d, #162130);
+  color: #94a3b8;
+}
+.tft-syn-item[data-tier='1'] {
+  background: linear-gradient(90deg, rgba(146, 86, 36, 0.24), rgba(9, 20, 34, 0.72));
+  border-color: rgba(205, 127, 50, 0.65);
+}
+.tft-syn-item[data-tier='1'] .tft-syn-icon {
+  background: linear-gradient(180deg, #e09145, #8c4a19);
+  color: #1a0c04;
+}
+.tft-syn-item[data-tier='2'] {
+  background: linear-gradient(90deg, rgba(200, 155, 60, 0.3), rgba(9, 20, 34, 0.78));
+  border-color: #f0c966;
+  box-shadow: 0 0 16px rgba(240, 201, 102, 0.28);
+}
+.tft-syn-item[data-tier='2'] .tft-syn-icon {
+  background: linear-gradient(180deg, #fff1a8, #c89b3c);
+  color: #1c1204;
+}
+
+/* Botões AAA Hextech na Loja */
+.tft-act-btn {
+  border-radius: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  transition: transform 90ms, filter 120ms, box-shadow 120ms;
+}
+.tft-act-btn--xp {
+  background: linear-gradient(180deg, #164e63, #0b2938);
+  border: 1px solid #0ac8b9;
+  color: #cffafe;
+}
+.tft-act-btn--xp:hover:not(:disabled) {
+  box-shadow: 0 0 14px rgba(10, 200, 185, 0.45);
+}
+.tft-act-btn--roll {
+  background: linear-gradient(180deg, #6b4e16, #3b290a);
+  border: 1px solid #c89b3c;
+  color: #fef3c7;
+}
+.tft-act-btn--roll:hover:not(:disabled) {
+  box-shadow: 0 0 14px rgba(200, 155, 60, 0.45);
+}
+
+.tft-fight-btn {
+  border-radius: 8px;
+  border: 2px solid #f0d68a;
+  background: linear-gradient(180deg, #0ac8b9 0%, #037a8c 100%);
+  color: #04131c;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 24px rgba(10, 200, 185, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.tft-fight-btn:hover:not(:disabled) {
+  box-shadow: 0 0 32px rgba(10, 200, 185, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+/* Stats compactos dentro do Hover Card Preview */
+.tft-hover-card {
+  width: 252px;
+  background: linear-gradient(180deg, rgba(13, 27, 46, 0.98), rgba(7, 16, 28, 0.98));
+}
+.tft-hover-card__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 4px;
+}
+.tft-hover-card__stats span {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(10, 200, 185, 0.14);
+  border: 1px solid rgba(10, 200, 185, 0.28);
+  color: #d8f3f0;
+}
+
+/* ===== Loja alinhada em altura + Botões Compactos + Glow por Estrela (★ Verde / ★★ Ciano / ★★★ Dourado) ===== */
+.tft-shop-controls {
+  width: 184px;
+  gap: 5px;
+  justify-content: space-between;
+}
+.tft-shop-btns {
+  height: 36px;
+  gap: 5px;
+}
+.tft-act-btn {
+  flex-direction: row;
+  gap: 4px;
+  padding: 0 6px;
+  height: 100%;
+  font-size: 12px;
+}
+.tft-act-btn__ico {
+  font-size: 14px;
+  line-height: 1;
+}
+.tft-act-btn small {
+  font-size: 11px;
+  font-weight: 900;
+}
+.tft-lock-btn {
+  width: 34px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.tft-shop-card {
+  width: 126px;
+  height: 112px;
+}
+.tft-shop-dock .tft-fight-btn,
+.tft-combat-pill {
+  height: 112px;
+}
+
+/* Glow BEM intenso na moldura da Loja para bater o olho e reconhecer na hora! */
+.tft-shop-card[data-evolve-star] {
+  border-width: 3px;
+  position: relative;
+  z-index: 2;
+  transform: translateY(-2px);
+}
+.tft-shop-card[data-evolve-star='1'] {
+  border-color: #4ade80;
+  animation: tft-glow-s1 1.5s ease-in-out infinite alternate;
+}
+.tft-shop-card[data-evolve-star='2'] {
+  border-color: #38f2ff;
+  animation: tft-glow-s2 1.3s ease-in-out infinite alternate;
+}
+.tft-shop-card[data-evolve-star='3'] {
+  border-color: #ffd43b;
+  animation: tft-glow-s3 1.05s ease-in-out infinite alternate;
+}
+
+/* Quando a próxima compra já EVOLUI na hora: pulso ainda mais forte! */
+.tft-shop-card[data-evolve-now] {
+  animation-duration: 0.6s;
+  transform: translateY(-4px);
+}
+
+@keyframes tft-glow-s1 {
+  from { box-shadow: 0 0 14px rgba(74, 222, 128, 0.75), 0 0 28px rgba(34, 197, 94, 0.45), inset 0 0 12px rgba(74, 222, 128, 0.35); }
+  to { box-shadow: 0 0 24px rgba(74, 222, 128, 1), 0 0 46px rgba(34, 197, 94, 0.82), inset 0 0 18px rgba(134, 239, 172, 0.55); }
+}
+@keyframes tft-glow-s2 {
+  from { box-shadow: 0 0 16px rgba(56, 242, 255, 0.8), 0 0 32px rgba(6, 182, 212, 0.5), inset 0 0 14px rgba(56, 242, 255, 0.35); }
+  to { box-shadow: 0 0 26px rgba(56, 242, 255, 1), 0 0 52px rgba(6, 182, 212, 0.88), inset 0 0 20px rgba(165, 243, 252, 0.6); }
+}
+@keyframes tft-glow-s3 {
+  from { box-shadow: 0 0 18px rgba(255, 212, 59, 0.85), 0 0 36px rgba(245, 158, 11, 0.55), inset 0 0 16px rgba(255, 212, 59, 0.4); }
+  to { box-shadow: 0 0 30px rgba(255, 212, 59, 1), 0 0 60px rgba(245, 158, 11, 0.95), inset 0 0 22px rgba(255, 243, 161, 0.65); }
+}
+
+.tft-shop-card__star-badge {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.2;
+  background: rgba(10, 6, 18, 0.88);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+.tft-shop-card__star-badge[data-evolve-star='1'] { color: #4ade80; border: 1px solid #4ade80; }
+.tft-shop-card__star-badge[data-evolve-star='2'] { color: #38f2ff; border: 1px solid #38f2ff; }
+.tft-shop-card__star-badge[data-evolve-star='3'] { color: #ffd43b; border: 1px solid #ffd43b; }
+
+/* Linha de progresso de evolução no Hover Card */
+.tft-hover-card__prog {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fde68a;
+}
+.tft-hover-card__prog[data-evolve-star='1'] { background: rgba(74, 222, 128, 0.16); color: #86efac; }
+.tft-hover-card__prog[data-evolve-star='2'] { background: rgba(56, 242, 255, 0.16); color: #7dd3fc; }
+.tft-hover-card__prog[data-evolve-star='3'] { background: rgba(255, 212, 59, 0.2); color: #ffe45e; }
+
+/* ===== Animação brilhante de Fusão de Cartas (★ Verde / ★★ Ciano / ★★★ Dourado) ===== */
+.tft-fusion-fx {
+  --fx-color: #4ade80;
+  position: fixed;
+  top: 44%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 42;
+  pointer-events: none;
+  width: 340px;
+  height: 240px;
+  display: grid;
+  place-items: center;
+  animation: tft-fusion-wrap 1.55s ease-out forwards;
+}
+.tft-fusion-fx[data-star='2'] { --fx-color: #38f2ff; }
+.tft-fusion-fx[data-star='3'] { --fx-color: #ffd43b; }
+
+.tft-fusion-fx__rays {
+  position: absolute;
+  width: 320px;
+  height: 320px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, var(--fx-color) 0deg 14deg, transparent 14deg 30deg);
+  opacity: 0;
+  filter: blur(2px);
+  animation: tft-fusion-rays 1.5s ease-out forwards;
+}
+
+.tft-fusion-fx__flash {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, var(--fx-color) 45%, transparent 72%);
+  opacity: 0;
+  animation: tft-fusion-flash 0.55s 0.28s ease-out forwards;
+}
+
+.tft-fusion-fx__ghost {
+  position: absolute;
+  width: 96px;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 2px solid var(--fx-color);
+  box-shadow: 0 0 22px var(--fx-color);
+}
+.tft-fusion-fx__ghost--l {
+  animation: tft-ghost-left 0.36s cubic-bezier(0.5, 0, 0.2, 1) forwards;
+}
+.tft-fusion-fx__ghost--r {
+  animation: tft-ghost-right 0.36s cubic-bezier(0.5, 0, 0.2, 1) forwards;
+}
+
+.tft-fusion-fx__hero {
+  position: relative;
+  width: 136px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 3px solid var(--fx-color);
+  background: #0b1422;
+  box-shadow: 0 0 36px var(--fx-color), 0 14px 36px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  opacity: 0;
+  animation: tft-fusion-hero 1.22s 0.28s cubic-bezier(0.18, 0.9, 0.28, 1.1) forwards;
+}
+.tft-fusion-fx__hero img {
+  width: 100%;
+  height: 132px;
+  object-fit: cover;
+}
+.tft-fusion-fx__stars {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(8, 12, 22, 0.9);
+  border: 1px solid var(--fx-color);
+  color: var(--fx-color);
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-shadow: 0 0 12px var(--fx-color);
+}
+.tft-fusion-fx__hero strong {
+  width: 100%;
+  text-align: center;
+  padding: 6px 6px 7px;
+  font-size: 12px;
+  color: #fff8e7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes tft-fusion-wrap {
+  0%, 82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes tft-ghost-left {
+  0% { transform: translateX(-150px) rotate(-18deg) scale(0.85); opacity: 0.95; }
+  85% { transform: translateX(-8px) rotate(0deg) scale(1.05); opacity: 1; }
+  100% { transform: translateX(0) scale(0.4); opacity: 0; }
+}
+@keyframes tft-ghost-right {
+  0% { transform: translateX(150px) rotate(18deg) scale(0.85); opacity: 0.95; }
+  85% { transform: translateX(8px) rotate(0deg) scale(1.05); opacity: 1; }
+  100% { transform: translateX(0) scale(0.4); opacity: 0; }
+}
+@keyframes tft-fusion-flash {
+  0% { transform: scale(0.2); opacity: 0.95; }
+  45% { transform: scale(1.35); opacity: 0.85; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+@keyframes tft-fusion-rays {
+  0% { transform: scale(0.2) rotate(0deg); opacity: 0; }
+  22% { transform: scale(1) rotate(35deg); opacity: 0.45; }
+  80% { transform: scale(1.12) rotate(130deg); opacity: 0.35; }
+  100% { transform: scale(1.25) rotate(165deg); opacity: 0; }
+}
+@keyframes tft-fusion-hero {
+  0% { transform: scale(0.35); opacity: 0; }
+  25% { transform: scale(1.12); opacity: 1; }
+  45% { transform: scale(1); opacity: 1; }
+  85% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(0.92) translateY(-10px); opacity: 0; }
 }

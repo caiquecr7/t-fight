@@ -110,8 +110,11 @@ export interface ShopSlot {
 }
 
 export interface MergeEvent {
+  uid: string;
   char: Character;
   newStars: StarLevel;
+  onBoard: boolean;
+  copiesUsed: number;
 }
 
 export interface IncomeBreakdown {
@@ -304,60 +307,57 @@ export function computePlayerDamage(round: number, survivingEnemies: number): nu
 }
 
 /**
- * Evolução progressiva (Opção A):
- * - 3 cópias 0★ fundem em ★ (1 estrela)
- * - Se já existe uma peça ★ ou ★★ daquele personagem, cópias 0★ compradas são absorvidas no progresso dela:
- *   +4 cópias → ★★ (2 estrelas), +5 cópias → ★★★ (3 estrelas)!
+ * Fusão física (cópias 0★ ficam visíveis no banco de 12 espaços até completar o número exato):
+ * - 3 cópias 0★ → fundem em ★ (1 estrela)
+ * - 1 carta ★ + 4 cópias 0★ → fundem em ★★ (2 estrelas)
+ * - 1 carta ★★ + 5 cópias 0★ → fundem em ★★★ (3 estrelas)
  */
 export function resolveAutoMerges(
   boardIn: readonly PlacedPiece[],
   benchIn: readonly BenchPiece[],
-): { board: PlacedPiece[]; bench: BenchPiece[]; merged: MergeEvent[]; absorbed: { char: Character; progress: number; needed: number; nextStar: StarLevel }[] } {
-  let board = boardIn.map((p) => ({ ...p, progress: p.progress ?? 0 }));
-  let bench = benchIn.map((b) => ({ ...b, progress: b.progress ?? 0 }));
+): { board: PlacedPiece[]; bench: BenchPiece[]; merged: MergeEvent[] } {
+  let board = boardIn.map((p) => ({ ...p, progress: 0 }));
+  let bench = benchIn.map((b) => ({ ...b, progress: 0 }));
   const merged: MergeEvent[] = [];
-  const absorbed: { char: Character; progress: number; needed: number; nextStar: StarLevel }[] = [];
 
   let changed = true;
   while (changed) {
     changed = false;
 
-    // 1. Primeiro: se já existe uma peça 1★ ou 2★ e há cópias 0★ soltas do mesmo personagem, absorve!
-    const allStarred = [
-      ...board.filter((p) => p.stars === 1 || p.stars === 2).map((p) => ({ loc: 'board' as const, uid: p.uid, char: p.char, stars: p.stars, progress: p.progress ?? 0 })),
-      ...bench.filter((b) => b.stars === 1 || b.stars === 2).map((b) => ({ loc: 'bench' as const, uid: b.uid, char: b.char, stars: b.stars, progress: b.progress ?? 0 })),
+    // 1. Primeiro: checa se alguma carta ★ ou ★★ já tem cópias 0★ suficientes (4 para ★★, 5 para ★★★)
+    const starredHosts = [
+      ...board.filter((p) => p.stars === 1 || p.stars === 2).map((p) => ({ loc: 'board' as const, uid: p.uid, char: p.char, stars: p.stars })),
+      ...bench.filter((b) => b.stars === 1 || b.stars === 2).map((b) => ({ loc: 'bench' as const, uid: b.uid, char: b.char, stars: b.stars })),
     ];
 
-    for (const host of allStarred) {
-      const donorBench = bench.find((b) => b.char.id === host.char.id && b.stars === 0);
-      const donorBoard = !donorBench ? board.find((p) => p.char.id === host.char.id && p.stars === 0) : undefined;
-      if (!donorBench && !donorBoard) continue;
-
-      if (donorBench) bench = bench.filter((b) => b.uid !== donorBench.uid);
-      else if (donorBoard) board = board.filter((p) => p.uid !== donorBoard.uid);
-
+    for (const host of starredHosts) {
       const needed = NEXT_STAR_COPIES[host.stars];
-      let nextProg = host.progress + 1;
-      let nextStars: StarLevel = host.stars;
-      if (nextProg >= needed) {
-        nextProg -= needed;
-        nextStars = (host.stars + 1) as StarLevel;
-        merged.push({ char: host.char, newStars: nextStars });
-      } else {
-        absorbed.push({ char: host.char, progress: nextProg, needed, nextStar: (host.stars + 1) as StarLevel });
-      }
+      const benchDonors = bench.filter((b) => b.char.id === host.char.id && b.stars === 0);
+      const boardDonors = board.filter((p) => p.char.id === host.char.id && p.stars === 0);
+      if (benchDonors.length + boardDonors.length < needed) continue;
+
+      // Consome cópias do banco primeiro, e do tabuleiro se precisar completar
+      const removeBenchIds = new Set(benchDonors.slice(0, needed).map((b) => b.uid));
+      const remFromBoard = needed - removeBenchIds.size;
+      const removeBoardIds = new Set(boardDonors.slice(0, remFromBoard).map((p) => p.uid));
+
+      const nextStars = (host.stars + 1) as StarLevel;
+      bench = bench.filter((b) => !removeBenchIds.has(b.uid));
+      board = board.filter((p) => !removeBoardIds.has(p.uid));
 
       if (host.loc === 'board') {
-        board = board.map((p) => (p.uid === host.uid ? { ...p, stars: nextStars, progress: nextProg } : p));
+        board = board.map((p) => (p.uid === host.uid ? { ...p, stars: nextStars, progress: 0 } : p));
       } else {
-        bench = bench.map((b) => (b.uid === host.uid ? { ...b, stars: nextStars, progress: nextProg } : b));
+        bench = bench.map((b) => (b.uid === host.uid ? { ...b, stars: nextStars, progress: 0 } : b));
       }
+
+      merged.push({ uid: host.uid, char: host.char, newStars: nextStars, onBoard: host.loc === 'board', copiesUsed: needed });
       changed = true;
       break;
     }
     if (changed) continue;
 
-    // 2. Segundo: 3 cópias 0★ iguais fundem em ★ (1 estrela)!
+    // 2. Segundo: 3 cópias 0★ iguais fundem em ★ (1 estrela), priorizando manter no tabuleiro!
     const counts0 = new Map<string, number>();
     for (const p of board) if (p.stars === 0) counts0.set(p.char.id, (counts0.get(p.char.id) ?? 0) + 1);
     for (const b of bench) if (b.stars === 0) counts0.set(b.char.id, (counts0.get(b.char.id) ?? 0) + 1);
@@ -367,10 +367,8 @@ export function resolveAutoMerges(
       const onBoard = board.filter((p) => p.char.id === charId && p.stars === 0);
       const onBench = bench.filter((b) => b.char.id === charId && b.stars === 0);
 
-      let keptChar: Character;
       if (onBoard.length > 0) {
         const keeper = onBoard[0];
-        keptChar = keeper.char;
         const removeBenchIds = new Set(onBench.slice(0, 2).map((b) => b.uid));
         const remFromBoard = 2 - removeBenchIds.size;
         const removeBoardIds = new Set(onBoard.slice(1, 1 + remFromBoard).map((p) => p.uid));
@@ -379,66 +377,72 @@ export function resolveAutoMerges(
           .filter((p) => !removeBoardIds.has(p.uid))
           .map((p) => (p.uid === keeper.uid ? { ...p, stars: 1 as StarLevel, progress: 0 } : p));
         bench = bench.filter((b) => !removeBenchIds.has(b.uid));
+        merged.push({ uid: keeper.uid, char: keeper.char, newStars: 1, onBoard: true, copiesUsed: 3 });
       } else {
         const keeper = onBench[0];
-        keptChar = keeper.char;
         const removeBenchIds = new Set(onBench.slice(1, 3).map((b) => b.uid));
         bench = bench
           .filter((b) => !removeBenchIds.has(b.uid))
           .map((b) => (b.uid === keeper.uid ? { ...b, stars: 1 as StarLevel, progress: 0 } : b));
+        merged.push({ uid: keeper.uid, char: keeper.char, newStars: 1, onBoard: false, copiesUsed: 3 });
       }
 
-      merged.push({ char: keptChar, newStars: 1 });
       changed = true;
       break;
     }
   }
 
-  return { board, bench, merged, absorbed };
+  return { board, bench, merged };
 }
 
-/** Retorna o estado de evolução de um personagem no elenco do jogador (para badges na Loja). */
+/** Retorna o estado de evolução de um personagem no elenco do jogador (baseado nas cópias 0★ físicas no banco/tabuleiro). */
 export function shopProgressFor(
   board: readonly PlacedPiece[],
   bench: readonly BenchPiece[],
   charId: string,
-): { label: string | null; willEvolve: boolean; hasCopy: boolean; maxed: boolean } {
+): { label: string | null; willEvolve: boolean; hasCopy: boolean; maxed: boolean; targetStar: 1 | 2 | 3 | null } {
   const all = [...board, ...bench].filter((x) => x.char.id === charId);
-  if (all.length === 0) return { label: null, willEvolve: false, hasCopy: false, maxed: false };
+  if (all.length === 0) return { label: null, willEvolve: false, hasCopy: false, maxed: false, targetStar: null };
 
+  const count0 = all.filter((x) => x.stars === 0).length;
   const highest = all.slice().sort((a, b) => b.stars - a.stars)[0];
+
   if (highest.stars >= 3) {
-    return { label: '★★★ MÁX', willEvolve: false, hasCopy: true, maxed: true };
+    return { label: '★★★ MÁX', willEvolve: false, hasCopy: true, maxed: true, targetStar: null };
   }
   if (highest.stars === 1 || highest.stars === 2) {
-    const prog = highest.progress ?? 0;
     const needed = NEXT_STAR_COPIES[highest.stars];
-    const nextStarsStr = '★'.repeat(highest.stars + 1);
-    const willEvolve = prog + 1 >= needed;
+    const targetStar = (highest.stars + 1) as 2 | 3;
+    const nextStarsStr = '★'.repeat(targetStar);
+    const willEvolve = count0 + 1 >= needed;
     return {
-      label: willEvolve ? `${nextStarsStr} EVOLUIR!` : `${prog}/${needed} → ${nextStarsStr}`,
+      label: willEvolve ? `Evolui agora para ${nextStarsStr}!` : `${count0}/${needed} cópias no banco para ${nextStarsStr}`,
       willEvolve,
       hasCopy: true,
       maxed: false,
+      targetStar,
     };
   }
 
-  // Só tem cópias 0★
-  const count0 = all.filter((x) => x.stars === 0).length;
   const willEvolve = count0 >= 2;
   return {
-    label: willEvolve ? '★ EVOLUIR!' : `${count0}/3 → ★`,
+    label: willEvolve ? 'Evolui agora para ★!' : `${count0}/3 cópias para ★`,
     willEvolve,
     hasCopy: true,
     maxed: false,
+    targetStar: 1,
   };
 }
 
-/** Verifica se comprar 1 cópia dessa carta será absorvida ou fundirá imediatamente (dispensando vaga livre no banco!). */
+/** Retorna true quando comprar 1 cópia 0★ fecha uma fusão na hora (permite comprar mesmo com os 12 slots cheios!). */
 export function wouldMergeOnBuy(board: readonly PlacedPiece[], bench: readonly BenchPiece[], charId: string): boolean {
   const all = [...board, ...bench].filter((x) => x.char.id === charId);
-  if (all.some((x) => x.stars === 1 || x.stars === 2)) return true;
-  return all.filter((x) => x.stars === 0).length >= 2;
+  const count0 = all.filter((x) => x.stars === 0).length;
+  const highest = all.slice().sort((a, b) => b.stars - a.stars)[0];
+  if (!highest || highest.stars >= 3) return false;
+  if (highest.stars === 1) return count0 + 1 >= NEXT_STAR_COPIES[1];
+  if (highest.stars === 2) return count0 + 1 >= NEXT_STAR_COPIES[2];
+  return count0 >= 2;
 }
 
 /** Encontra um hexágono livre no lado do jogador (linhas 3..5). */
