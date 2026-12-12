@@ -35,6 +35,7 @@ const FASE_NOME: Record<Fase, string> = {
   leilao: 'no leilão',
   cartas: 'nas cartas',
   campeonato: 'em combate',
+  tft: 'na Arena TFT 3D',
   fim: 'encerrada',
 };
 

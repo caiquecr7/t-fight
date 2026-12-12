@@ -169,7 +169,7 @@ export function WaitingRoom({ view, send, onSair }: Props) {
                 type="button"
                 className="tft-hex-btn tft-hex-btn--primary tft-hex-btn--lg"
                 disabled={faltam > 0}
-                onClick={() => void run({ t: 'iniciar' })}
+                onClick={() => void run({ t: 'iniciarTft' })}
               >
                 ⚔️ Começar Partida
               </button>

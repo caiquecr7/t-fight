@@ -7,8 +7,9 @@ import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
 import type { Fixture } from '../engine/championship';
 import type { TeamSize } from '../engine/formations';
 import type { Champ } from '../game';
+import type { TftOnlineCommand, TftOnlineView } from '../tft/onlineRoom';
 
-export type Fase = 'espera' | 'formacao' | 'leilao' | 'cartas' | 'campeonato' | 'fim';
+export type Fase = 'espera' | 'formacao' | 'leilao' | 'cartas' | 'campeonato' | 'tft' | 'fim';
 
 /** Quem joga ocupa uma vaga no leilão e no campeonato; quem assiste só vê. */
 export type Papel = 'jogador' | 'espectador';
@@ -103,7 +104,10 @@ export type Command =
   | { t: 'guardarCarta' }
   | { t: 'jogarCarta'; jogada: Opcao }
   | { t: 'segurarCarta' }
-  | { t: 'passarVez' };
+  | { t: 'passarVez' }
+  /** T-Fight TFT 3D Multiplayer */
+  | { t: 'iniciarTft' }
+  | TftOnlineCommand;
 
 export type CommandResult = { ok: true } | { ok: false; erro: string };
 
@@ -172,6 +176,8 @@ export interface RoomView {
   cartas: CartasView | null;
   campeonato: ChampView | null;
   aoVivo: LiveView | null;
+  /** Estado da partida T-Fight TFT 3D online (quando fase === 'tft'). */
+  tft?: TftOnlineView | null;
 }
 
 // ---------- Mensagens no fio (WebSocket) ----------

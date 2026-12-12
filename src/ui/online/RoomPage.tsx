@@ -7,6 +7,7 @@ import { navigate } from '../../online/route';
 import { forgetRoom, loadCred, loadPerfil, saveCred, savePerfil } from '../../online/storage';
 import { useRoom } from '../../online/useRoom';
 import type { Credenciais, Fase, RoomView } from '../../shared/protocol';
+import { TftOnlineMatch } from '../../tft/TftOnlineMatch';
 import { AvatarContext, botAvatars, type AvatarMap } from '../avatar';
 import { setMuted, useMuted } from '../sound';
 import { perfilError, ProfileFields, usePerfil } from './Profile';
@@ -192,6 +193,14 @@ function Connected({ code, cred, onCredInvalid }: { code: string; cred: Credenci
     forgetRoom(code);
     goHome();
     return r;
+  }
+
+  if (view && !motivo && view.fase === 'tft' && view.tft) {
+    return (
+      <AvatarContext.Provider value={avatars}>
+        <TftOnlineMatch view={view} tft={view.tft} send={room.send} onGoHome={goHome} />
+      </AvatarContext.Provider>
+    );
   }
 
   let body: ReactNode;

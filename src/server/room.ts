@@ -39,6 +39,14 @@ import {
   type RoomConfig,
   type RoomView,
 } from '../shared/protocol';
+import {
+  createTftOnlineState,
+  runTftOnlineCommand,
+  stepTftOnline,
+  tftNextWakeAt,
+  tftViewFor,
+  type TftOnlineState,
+} from '../tft/onlineRoom';
 
 /** Tempos da sala; os testes encurtam. */
 export interface Tempos {
@@ -127,6 +135,7 @@ export interface RoomState {
   cartas: CartasState | null;
   champ: Champ | null;
   live: LiveState | null;
+  tft?: TftOnlineState | null;
 }
 
 export interface JoinResult {
@@ -332,6 +341,10 @@ export class Room {
     const s = this.s;
     const times: number[] = [];
     if (s.fase === 'leilao' || s.fase === 'cartas') times.push(s.relogio + this.tempos.tickMs);
+    if (s.fase === 'tft' && s.tft) {
+      const tw = tftNextWakeAt(s.tft);
+      if (tw !== null) times.push(tw);
+    }
     if (s.live) times.push(s.live.proximoPasso);
     if (s.prazo !== null) times.push(s.prazo);
     const host = this.member(s.hostId);
@@ -365,6 +378,9 @@ export class Room {
         break;
       case 'campeonato':
         this.stepChampionship(t);
+        break;
+      case 'tft':
+        if (this.s.tft && stepTftOnline(this.s.tft, t, this.pool())) this.bump();
         break;
     }
   }
@@ -447,6 +463,25 @@ export class Room {
         if (!isHost) return fail('Só o host começa a partida.');
         if (s.fase !== 'espera') return fail('A partida já começou.');
         return this.startFormation(now);
+      case 'iniciarTft':
+        if (!isHost) return fail('Só o host começa a partida.');
+        if (s.fase !== 'espera') return fail('A partida já começou.');
+        return this.startTftMatch(now);
+      case 'tftLance':
+      case 'tftPassar':
+      case 'tftPularLeilao':
+      case 'tftComprar':
+      case 'tftReroll':
+      case 'tftComprarXp':
+      case 'tftTravarLoja':
+      case 'tftMoverPeca':
+      case 'tftColocarBanco':
+      case 'tftRecolherPeca':
+      case 'tftVender':
+      case 'tftEscolherPoder':
+      case 'tftPronto':
+        if (s.fase !== 'tft' || !s.tft) return fail('A partida TFT não está ativa.');
+        return runTftOnlineCommand(s.tft, m.id, isHost, cmd, now, this.pool());
       case 'vaga':
         if (s.fase !== 'espera') return fail('A partida já começou: dá para assistir.');
         if (jogador) return fail('Você já está jogando.');
@@ -571,6 +606,46 @@ export class Room {
   }
 
   // ---------- Fases ----------
+
+  private startTftMatch(now: number): CommandResult {
+    const s = this.s;
+    const humans = this.humanPlayers().sort((a, b) => a.ordem - b.ordem);
+    const total = humans.length + s.config.bots;
+    if (total < LIMITES.minParticipantes) {
+      return fail(`A sala precisa de pelo menos ${LIMITES.minParticipantes} participantes (pessoas e bots).`);
+    }
+    s.members = s.members.filter((m) => !m.bot);
+    for (let i = 0; i < s.config.bots; i++) {
+      s.members.push({
+        id: `bot${i}`,
+        token: '',
+        nome: BOT_NAMES[i % BOT_NAMES.length],
+        avatar: '',
+        papel: 'jogador',
+        bot: true,
+        online: true,
+        desde: now,
+        ordem: s.proximaOrdem++,
+        pronto: true,
+        formacao: null,
+        postura: 'equilibrada',
+      });
+    }
+    const entrants = this.players().map((p) => ({ id: p.id, nome: p.nome, bot: p.bot }));
+    s.tft = createTftOnlineState({
+      entrants,
+      pool: this.pool(),
+      seed: s.seed ^ (now & 0xfffffff),
+      now,
+      lotMs: s.config.lotMs,
+      prepSec: s.config.tftPrepSec ?? 50,
+      startHp: s.config.tftStartHp ?? 100,
+      skipAuction: Boolean(s.config.tftSkipAuction),
+    });
+    s.fase = 'tft';
+    s.prazo = null;
+    return OK;
+  }
 
   private startFormation(now: number): CommandResult {
     const s = this.s;
@@ -924,6 +999,7 @@ export class Room {
             })),
           }
         : null,
+      tft: s.tft ? tftViewFor(s.tft, viewerId) : null,
     };
   }
 }
