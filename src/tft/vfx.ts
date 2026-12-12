@@ -359,6 +359,122 @@ export function createHexShieldMesh(): HexShieldVisual {
 }
 
 // ============================================================================
+// 3B. Aura de Ki estilo Dragon Ball Z por Estrela (Shader GLSL ultra-leve!)
+//     ★ = Branco-prateado suave | ★★ = Azul SSJ Blue | ★★★ = Arco-íris Prismático
+// ============================================================================
+
+export interface KiAuraVisual {
+  mesh: THREE.Mesh;
+  mat: THREE.ShaderMaterial;
+  uniforms: {
+    uTime: { value: number };
+    uMode: { value: number }; // 1 = prata, 2 = azul, 3 = arco-íris prismático
+    uOpacity: { value: number };
+  };
+}
+
+const SHARED_KI_AURA_GEO = new THREE.CylinderGeometry(0.62, 0.86, 2.35, 24, 14, true);
+
+const KI_AURA_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform float uMode;
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+
+  void main() {
+    vUv = uv;
+    float ang = atan(position.z, position.x);
+    float speed = uMode >= 2.5 ? 6.5 : uMode >= 1.5 ? 4.8 : 3.2;
+    float amp = uMode >= 2.5 ? 0.11 : uMode >= 1.5 ? 0.075 : 0.045;
+    // Ondulação orgânica das chamas de Ki subindo
+    float wave = sin(ang * 5.0 + uTime * speed) * 0.5 + sin(ang * 9.0 - uTime * (speed * 1.35) + uv.y * 6.0) * 0.5;
+    vec3 displaced = position;
+    displaced.xz += normalize(position.xz + vec2(0.0001)) * wave * amp * (0.25 + uv.y * 0.9);
+    vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
+    vNormal = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const KI_AURA_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uMode;
+  uniform float uOpacity;
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+
+  // Paleta arco-íris vibrante para o Ki ★★★ Prismático
+  vec3 rainbow(float t) {
+    return 0.55 + 0.45 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
+  }
+
+  void main() {
+    float ndv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+    // Fresnel: destaca a silhueta em volta do boneco sem tampar a foto do meme no centro!
+    float rim = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.45);
+
+    float speed = uMode >= 2.5 ? 3.4 : uMode >= 1.5 ? 2.5 : 1.7;
+    float a = vUv.x * 6.28318;
+
+    // Línguas de fogo de Ki subindo em 3 camadas
+    float f1 = sin(a * 6.0 + uTime * 1.6 + sin(vUv.y * 5.0 - uTime * speed * 2.2) * 1.4) * 0.5 + 0.5;
+    float f2 = sin(a * 11.0 - uTime * 2.4 + vUv.y * 9.0 - uTime * speed * 3.1) * 0.5 + 0.5;
+    float f3 = sin(a * 17.0 + uTime * 3.2 - vUv.y * 12.0 + uTime * speed * 2.0) * 0.5 + 0.5;
+    float flame = f1 * 0.5 + f2 * 0.32 + f3 * 0.18;
+
+    // Recorte irregular das pontas das chamas no topo e fade suave na base
+    float topCut = smoothstep(1.0, 0.18 + flame * 0.48, vUv.y);
+    float botFade = smoothstep(0.0, 0.14, vUv.y);
+    float mask = topCut * botFade * (0.28 + rim * 0.95) * (0.45 + flame * 0.85);
+
+    vec3 col;
+    if (uMode >= 2.5) {
+      // ★★★ Arco-íris prismático mudando de cor em ondas!
+      col = rainbow(uTime * 0.48 + vUv.y * 0.65 + vUv.x * 0.85);
+      col = mix(col, vec3(1.0), pow(flame * rim, 2.2) * 0.55);
+    } else if (uMode >= 1.5) {
+      // ★★ Azul Super Saiyajin Blue elétrico
+      col = mix(vec3(0.06, 0.48, 1.0), vec3(0.45, 0.94, 1.0), flame * 0.75 + rim * 0.35);
+    } else {
+      // ★ Branco-prateado suave
+      col = mix(vec3(0.72, 0.78, 0.88), vec3(0.96, 0.98, 1.0), flame * 0.7 + rim * 0.3);
+    }
+
+    float alpha = clamp(mask * uOpacity, 0.0, 0.96);
+    if (alpha < 0.01) discard;
+    gl_FragColor = vec4(col * (1.05 + rim * 0.55), alpha);
+  }
+`;
+
+export function createKiAuraMesh(stars: 1 | 2 | 3): KiAuraVisual {
+  const uniforms = {
+    uTime: { value: Math.random() * 10 },
+    uMode: { value: stars },
+    uOpacity: { value: stars === 3 ? 0.92 : stars === 2 ? 0.68 : 0.38 },
+  };
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: KI_AURA_VERT,
+    fragmentShader: KI_AURA_FRAG,
+  });
+
+  const mesh = new THREE.Mesh(SHARED_KI_AURA_GEO, mat);
+  const scaleXZ = stars === 3 ? 1.18 : stars === 2 ? 1.04 : 0.94;
+  const scaleY = stars === 3 ? 1.18 : stars === 2 ? 1.02 : 0.88;
+  mesh.scale.set(scaleXZ, scaleY, scaleXZ);
+  mesh.position.y = 1.12 * scaleY;
+  return { mesh, mat, uniforms };
+}
+
+// ============================================================================
 // 4. Gerenciador de Efeitos 3D com Pooling (Zero-Lag!)
 // ============================================================================
 

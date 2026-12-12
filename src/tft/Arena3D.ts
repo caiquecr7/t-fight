@@ -5,10 +5,9 @@
 import * as THREE from 'three';
 import florestaUrl from '../assets/tft-arenas/floresta.jpg';
 import type { Character } from '../engine/characters';
-import { CLASSES, tierOf, type ClassId, type Tier } from '../engine/classes';
-import { initials } from '../ui/field';
-import { imageFor } from '../ui/images';
+import { CLASSES, type ClassId } from '../engine/classes';
 import { play as playSound } from '../ui/sound';
+import { animateChibiRig, createChibiRig, type ChibiRig } from './chibi';
 import {
   stepBattle,
   type PlacedPiece,
@@ -28,22 +27,7 @@ import {
   worldToHex,
   type HexCoord,
 } from './hex';
-import { createHexShieldMesh, VfxManager, type HexShieldVisual } from './vfx';
-
-const CLASS_HEX_COLOR: Record<ClassId, string> = {
-  tanque: '#38bdf8',
-  guerreiro: '#ff6b4a',
-  assassino: '#c084fc',
-  mago: '#38f2ff',
-  curandeiro: '#4ade80',
-};
-
-const TIER_FRAME_CSS: Record<Tier, string> = {
-  tirica: '#94a3b8',
-  comum: '#f59e0b',
-  raro: '#fb923c',
-  lendario: '#ffd43b',
-};
+import { createHexShieldMesh, createKiAuraMesh, VfxManager, type HexShieldVisual, type KiAuraVisual } from './vfx';
 
 interface TotemVisual {
   uid: string;
@@ -51,13 +35,15 @@ interface TotemVisual {
   char: Character;
   stars: StarLevel;
   homePos: THREE.Vector3;
+  homeHex: HexCoord | null;
+  currentFacing: number;
   group: THREE.Group;
   cardPivot: THREE.Group;
-  cardMat: THREE.MeshStandardMaterial;
-  frameMat: THREE.MeshStandardMaterial;
+  hitbox: THREE.Mesh;
+  rig: ChibiRig;
   baseRingMat: THREE.MeshBasicMaterial;
   shield: HexShieldVisual;
-  haloMesh?: THREE.Mesh;
+  kiAura: KiAuraVisual | null;
   /** Elemento DOM projetado (HP + Mana + Estrelas) */
   barEl: HTMLDivElement;
   hpFillEl: HTMLDivElement;
@@ -89,20 +75,14 @@ const TOTEM_RING_GEO = (() => {
   g.rotateX(Math.PI / 2);
   return g;
 })();
-const TOTEM_HALO_GEO = (() => {
-  const g = new THREE.RingGeometry(0.76, 0.92, 6);
-  g.rotateX(-Math.PI / 2);
-  return g;
-})();
-const TOTEM_HALO_MAT = new THREE.MeshBasicMaterial({
-  color: 0xffd43b,
+// Cilindro invisível que envolve o boneco inteiro (pedestal, corpo, braços, cabeça e chapéu) para clique/arraste/hover 100% precisos
+const TOTEM_HITBOX_GEO = new THREE.CylinderGeometry(0.76, 0.82, 2.55, 10);
+const TOTEM_HITBOX_MAT = new THREE.MeshBasicMaterial({
   transparent: true,
-  opacity: 0.65,
-  side: THREE.DoubleSide,
-  blending: THREE.AdditiveBlending,
+  opacity: 0,
   depthWrite: false,
+  colorWrite: false,
 });
-const TOTEM_CARD_GEO = new THREE.BoxGeometry(1.42, 1.74, 0.13);
 let sharedContactShadowMat: THREE.MeshBasicMaterial | null = null;
 
 const ARENA_PALETTE = {
@@ -185,94 +165,6 @@ const CLASS_SVG: Record<ClassId, string> = {
   mago: '<svg viewBox="0 0 16 16" width="11" height="11"><path d="M8 1l1.8 4.6L14.5 7l-4.7 1.4L8 13l-1.8-4.6L1.5 7l4.7-1.4L8 1z" fill="currentColor"/></svg>',
   curandeiro: '<svg viewBox="0 0 16 16" width="11" height="11"><path d="M6.2 2h3.6v4.2H14v3.6H9.8V14H6.2V9.8H2V6.2h4.2V2z" fill="currentColor"/></svg>',
 };
-
-/** Cache de texturas de carta (foto full-bleed + moldura por TIME: azul = aliado, vermelho = inimigo). */
-const textureCache = new Map<string, THREE.CanvasTexture>();
-
-function getCardTexture(char: Character, team: TeamSide): THREE.CanvasTexture {
-  const cacheKey = `${char.id}:${team}`;
-  const existing = textureCache.get(cacheKey);
-  if (existing) return existing;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 312;
-  const ctx = canvas.getContext('2d')!;
-  const tier = tierOf(char.ovr);
-  const tierColor = TIER_FRAME_CSS[tier];
-  const teamBorderColor = team === 0 ? '#38bdf8' : '#ff3b5c';
-  const clsColor = CLASS_HEX_COLOR[char.classe];
-
-  const drawCard = (img?: HTMLImageElement) => {
-    ctx.fillStyle = '#0f0a1b';
-    ctx.fillRect(0, 0, 256, 312);
-
-    // Foto ocupando quase 100% da carta 3D
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(12, 12, 232, 278, 12);
-    ctx.clip();
-    if (img && img.naturalWidth > 0) {
-      const scale = Math.max(232 / img.naturalWidth, 278 / img.naturalHeight);
-      const w = img.naturalWidth * scale;
-      const h = img.naturalHeight * scale;
-      ctx.drawImage(img, 12 + (232 - w) / 2, 12 + (278 - h) / 2, w, h);
-    } else {
-      ctx.fillStyle = '#251a38';
-      ctx.fillRect(12, 12, 232, 278);
-      ctx.fillStyle = clsColor;
-      ctx.font = '900 84px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(initials(char.nome), 128, 150);
-    }
-    ctx.restore();
-
-    // Faixa colorida da classe na base
-    ctx.fillStyle = clsColor;
-    ctx.fillRect(12, 290, 232, 10);
-
-    // Moldura externa grossa na cor do TIME (Azul = seu time, Vermelho = inimigo)
-    ctx.strokeStyle = teamBorderColor;
-    ctx.lineWidth = 13;
-    ctx.beginPath();
-    ctx.roundRect(6, 6, 244, 300, 15);
-    ctx.stroke();
-
-    // Badge OVR no canto superior direito mantém a cor da raridade (Lendário dourado, Raro laranja...)
-    ctx.fillStyle = 'rgba(10, 6, 18, 0.9)';
-    ctx.beginPath();
-    ctx.roundRect(184, 18, 52, 34, 8);
-    ctx.fill();
-    ctx.strokeStyle = tierColor;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = tier === 'lendario' ? '#ffe45e' : '#ffffff';
-    ctx.font = '900 21px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(char.ovr), 210, 36);
-  };
-
-  drawCard();
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  textureCache.set(cacheKey, tex);
-
-  const src = imageFor(char.id);
-  if (src) {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      drawCard(img);
-      tex.needsUpdate = true;
-    };
-    img.src = src;
-  }
-
-  return tex;
-}
 
 export class Arena3D {
   private container: HTMLDivElement;
@@ -452,14 +344,6 @@ export class Arena3D {
       this.goldOrbs.push(orb);
     }
 
-    // Linha divisória sutil entre campo aliado e inimigo
-    const divGeo = new THREE.PlaneGeometry(13.2, 0.055);
-    divGeo.rotateX(-Math.PI / 2);
-    const divMat = new THREE.MeshBasicMaterial({ color: pal.divider, transparent: true, opacity: 0.42 });
-    const div = new THREE.Mesh(divGeo, divMat);
-    div.position.set(0, 0.025, 0);
-    this.scene.add(div);
-
     // 42 Hexágonos translúcidos estilo TFT Mobile (o cenário ilustrado aparece lindo por baixo!)
     const hexFillGeo = new THREE.CircleGeometry(HEX_RADIUS * 0.9, 6);
     hexFillGeo.rotateX(-Math.PI / 2);
@@ -553,9 +437,7 @@ export class Arena3D {
     const scale = stars === 3 ? 1.28 : stars === 2 ? 1.18 : stars === 1 ? 1.08 : 0.98;
     group.scale.setScalar(scale);
 
-    const tier = tierOf(char.ovr);
     const teamColor = team === 0 ? 0x38bdf8 : 0xff3b5c;
-    const frameColor = teamColor;
 
     // Sombra suave de contato no chão (geometria e material compartilhados!)
     if (!sharedContactShadowMat) {
@@ -580,47 +462,24 @@ export class Arena3D {
     baseRing.position.y = 0.2;
     group.add(baseRing);
 
-    // Aura dourada girando para Lendários
-    let haloMesh: THREE.Mesh | undefined;
-    if (tier === 'lendario') {
-      haloMesh = new THREE.Mesh(TOTEM_HALO_GEO, TOTEM_HALO_MAT);
-      haloMesh.position.y = 0.06;
-      group.add(haloMesh);
-    }
-
-    // Pivô da carta em pé (para inclinar no ataque e tombar no K.O.)
-    const cardPivot = new THREE.Group();
-    cardPivot.position.y = 0.2;
+    // Bonequinho 3D Chibi articulado da Classe com a foto do meme na cabeça + arma animada!
+    const rig = createChibiRig(uid, char, team);
+    const cardPivot = rig.root;
     group.add(cardPivot);
 
-    const frameMat = new THREE.MeshStandardMaterial({
-      color: frameColor,
-      emissive: tier === 'lendario' ? 0x92400e : 0x000000,
-      emissiveIntensity: tier === 'lendario' ? 0.35 : 0,
-      roughness: 0.3,
-      metalness: 0.72,
-    });
-
-    const cardTex = getCardTexture(char, team);
-    const cardMat = new THREE.MeshStandardMaterial({
-      map: cardTex,
-      emissiveMap: cardTex,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.48,
-      roughness: 0.35,
-      metalness: 0.08,
-    });
-
-    // Caixa 3D da carta compartilhada
-    const cardMesh = new THREE.Mesh(TOTEM_CARD_GEO, [frameMat, frameMat, frameMat, frameMat, cardMat, frameMat]);
-    cardMesh.position.y = 0.94;
-    cardMesh.rotation.x = -0.36;
-    cardMesh.userData = { unitUid: uid };
-    cardPivot.add(cardMesh);
+    // Hitbox cilíndrica invisível cobrindo do pedestal até o topo da cabeça/chapéu (pega clique em qualquer parte do boneco!)
+    const hitbox = new THREE.Mesh(TOTEM_HITBOX_GEO, TOTEM_HITBOX_MAT);
+    hitbox.position.y = 1.28;
+    hitbox.userData = { unitUid: uid };
+    group.add(hitbox);
 
     // Domo de Escudo Hextech com Shader GLSL (Fresnel + colmeia hexagonal + flash dourado ao tomar dano)
     const shield = createHexShieldMesh();
     group.add(shield.mesh);
+
+    // Aura de Ki estilo Super Saiyajin (★ branco-prateado | ★★ azul SSJ Blue | ★★★ arco-íris prismático!)
+    const kiAura = stars >= 1 ? createKiAuraMesh(stars as 1 | 2 | 3) : null;
+    if (kiAura) group.add(kiAura.mesh);
 
     this.scene.add(group);
 
@@ -650,13 +509,15 @@ export class Arena3D {
       char,
       stars,
       homePos: new THREE.Vector3(),
+      homeHex: null,
+      currentFacing: team === 0 ? Math.PI : 0,
       group,
       cardPivot,
-      cardMat,
-      frameMat,
+      hitbox,
+      rig,
       baseRingMat,
       shield,
-      haloMesh,
+      kiAura,
       barEl,
       hpFillEl: barEl.querySelector('.tft-unitbar__hp-fill') as HTMLDivElement,
       shieldFillEl: barEl.querySelector('.tft-unitbar__shield-fill') as HTMLDivElement,
@@ -668,9 +529,10 @@ export class Arena3D {
     for (const t of this.totems.values()) {
       this.scene.remove(t.group);
       t.baseRingMat.dispose();
-      t.frameMat.dispose();
-      t.cardMat.dispose();
+      t.rig.headFaceMat.dispose();
+      t.rig.headRimMat.dispose();
       t.shield.mat.dispose();
+      t.kiAura?.mat.dispose();
       t.barEl.remove();
     }
     this.totems.clear();
@@ -694,6 +556,9 @@ export class Arena3D {
       const t = this.createTotem(p.uid, p.char, p.stars, team);
       const w = hexToWorld(p.hex);
       t.homePos.set(w.x, 0, w.z);
+      t.homeHex = { ...p.hex };
+      // Já começam encarando o lado inimigo (aliados virados pra cima π, inimigos virados pra baixo 0)
+      t.currentFacing = team === 0 ? Math.PI : 0;
       t.group.position.copy(t.homePos);
       t.hpFillEl.style.width = '100%';
       t.shieldFillEl.style.width = '0%';
@@ -744,15 +609,67 @@ export class Arena3D {
     this.vfx.spawnEvolutionBurst(x, z, color, newStars === 3);
   }
 
+  /** Detecta qual boneco está sob o cursor (usando hitbox cilíndrica do corpo inteiro + fallback pelo hexágono em prep). */
+  private pickTotem(
+    ndc: THREE.Vector2,
+    opts?: { excludeUid?: string; alliesOnly?: boolean; allowHexFallback?: boolean },
+  ): TotemVisual | null {
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hitboxes: THREE.Object3D[] = [];
+    for (const t of this.totems.values()) {
+      if (!t.group.visible) continue;
+      if (opts?.excludeUid && t.uid === opts.excludeUid) continue;
+      if (opts?.alliesOnly && t.team !== 0) continue;
+      hitboxes.push(t.hitbox);
+    }
+    const hits = this.raycaster.intersectObjects(hitboxes, false);
+    if (hits.length > 0) {
+      const uid = hits[0].object.userData.unitUid as string | undefined;
+      if (uid) {
+        const found = this.totems.get(uid);
+        if (found) return found;
+      }
+    }
+    // Fallback em prep: se clicou na borda/base do hex onde o boneco está parado, seleciona ele também!
+    if (opts?.allowHexFallback && this.mode === 'prep') {
+      const hit = new THREE.Vector3();
+      if (this.raycaster.ray.intersectPlane(this.groundPlane, hit)) {
+        const hex = worldToHex(hit.x, hit.z);
+        if (hex) {
+          for (const t of this.totems.values()) {
+            if (!t.group.visible || !t.homeHex) continue;
+            if (opts?.excludeUid && t.uid === opts.excludeUid) continue;
+            if (opts?.alliesOnly && t.team !== 0) continue;
+            if (sameHex(t.homeHex, hex)) return t;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Resolve o hexágono de destino sob o cursor:
+   * Se o cursor estiver sobre o corpo/cabeça de outro boneco aliado em prep, devolve diretamente o hex desse boneco
+   * para permitir TROCA DE LUGAR instantânea (sem que a perspectiva 3D jogue o drop na fileira de trás!).
+   */
+  private resolveDropHex(ndc: THREE.Vector2, excludeUid?: string): HexCoord | null {
+    if (this.mode === 'prep') {
+      const targetAlly = this.pickTotem(ndc, { excludeUid, alliesOnly: true });
+      if (targetAlly?.homeHex) return { ...targetAlly.homeHex };
+    }
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null;
+    return worldToHex(hit.x, hit.z);
+  }
+
   /** Converte coordenadas de tela (ex.: drop vindo do banco React) para o hexágono 3D correspondente. */
   public clientPointToHex(clientX: number, clientY: number): HexCoord | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
     const ny = -((clientY - rect.top) / rect.height) * 2 + 1;
-    this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
-    const hit = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null;
-    return worldToHex(hit.x, hit.z);
+    return this.resolveDropHex(new THREE.Vector2(nx, ny));
   }
 
   public setHoveredClientPoint(clientX: number | null, clientY: number | null) {
@@ -774,76 +691,68 @@ export class Arena3D {
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       const ndc = getNdc(e);
-      this.raycaster.setFromCamera(ndc, this.camera);
 
-      // Checa clique em alguma carta-totem
-      const cardMeshes: THREE.Object3D[] = [];
-      for (const t of this.totems.values()) cardMeshes.push(t.cardPivot);
-      const hits = this.raycaster.intersectObjects(cardMeshes, true);
-      if (hits.length > 0) {
-        const uid = hits[0].object.userData.unitUid as string | undefined;
-        const totem = uid ? this.totems.get(uid) : undefined;
-        if (totem) {
-          this.callbacks.onSelectUnit({
-            char: totem.char,
-            stars: totem.stars,
-            team: totem.team,
-            uid: totem.uid,
-          });
-          if (this.mode === 'prep' && totem.team === 0) {
-            this.draggingUid = totem.uid;
-            this.dragStartClient = { x: e.clientX, y: e.clientY };
-            this.isDraggingMoved = false;
-            this.dragWorldPos.copy(totem.group.position);
-            dom.setPointerCapture(e.pointerId);
-            playSound('lance');
-          }
-          return;
+      // Pega clique em QUALQUER parte do boneco (base, pernas, cinto, tronco, arma, cabeça) ou no hex dele!
+      const totem = this.pickTotem(ndc, { allowHexFallback: true });
+      if (totem) {
+        this.callbacks.onSelectUnit({
+          char: totem.char,
+          stars: totem.stars,
+          team: totem.team,
+          uid: totem.uid,
+        });
+        if (this.mode === 'prep' && totem.team === 0) {
+          this.draggingUid = totem.uid;
+          this.dragStartClient = { x: e.clientX, y: e.clientY };
+          this.isDraggingMoved = false;
+          this.dragWorldPos.copy(totem.group.position);
+          dom.style.cursor = 'grabbing';
+          dom.setPointerCapture(e.pointerId);
+          playSound('lance');
         }
+        return;
       }
       this.callbacks.onSelectUnit(null);
     };
 
     const onMove = (e: PointerEvent) => {
       const ndc = getNdc(e);
-      this.raycaster.setFromCamera(ndc, this.camera);
 
-      // Hover preview na carta 3D acompanhando o mouse (quando não está arrastando)
-      if (!this.draggingUid && this.callbacks.onHoverUnit) {
-        const cardMeshes: THREE.Object3D[] = [];
-        for (const t of this.totems.values()) if (t.group.visible) cardMeshes.push(t.cardPivot);
-        const hits = this.raycaster.intersectObjects(cardMeshes, true);
-        const hitUid = hits.length > 0 ? (hits[0].object.userData.unitUid as string | undefined) ?? null : null;
-        if (hitUid) {
-          this.hoveredUnitUid = hitUid;
-          const t = this.totems.get(hitUid);
-          if (t) {
-            this.callbacks.onHoverUnit({ char: t.char, stars: t.stars, team: t.team, uid: t.uid, x: e.clientX, y: e.clientY });
+      // Hover preview no boneco 3D inteiro acompanhando o mouse (quando não está arrastando)
+      if (!this.draggingUid) {
+        const hoveredTotem = this.pickTotem(ndc, { allowHexFallback: false });
+        dom.style.cursor = hoveredTotem && this.mode === 'prep' && hoveredTotem.team === 0 ? 'grab' : 'default';
+        if (this.callbacks.onHoverUnit) {
+          if (hoveredTotem) {
+            this.hoveredUnitUid = hoveredTotem.uid;
+            this.callbacks.onHoverUnit({
+              char: hoveredTotem.char,
+              stars: hoveredTotem.stars,
+              team: hoveredTotem.team,
+              uid: hoveredTotem.uid,
+              x: e.clientX,
+              y: e.clientY,
+            });
+          } else if (this.hoveredUnitUid !== null) {
+            this.hoveredUnitUid = null;
+            this.callbacks.onHoverUnit(null);
           }
-        } else if (this.hoveredUnitUid !== null) {
-          this.hoveredUnitUid = null;
-          this.callbacks.onHoverUnit(null);
         }
       }
 
-      const hit = new THREE.Vector3();
-      if (this.raycaster.ray.intersectPlane(this.groundPlane, hit)) {
-        this.hoveredHex = worldToHex(hit.x, hit.z);
-        if (this.draggingUid) {
-          if (Math.hypot(e.clientX - this.dragStartClient.x, e.clientY - this.dragStartClient.y) > 6) {
-            this.isDraggingMoved = true;
-          }
-          this.dragWorldPos.set(hit.x, 0, hit.z);
-          if (this.isDraggingMoved && this.callbacks.onBoardDragState) {
-            const t = this.totems.get(this.draggingUid);
-            if (t) {
-              this.callbacks.onBoardDragState({ uid: t.uid, char: t.char, stars: t.stars, x: e.clientX, y: e.clientY });
-            }
-          }
+      // Atualiza hexágono sob o mouse (se estiver arrastando em cima de outro aliado, ilumina o hex dele para troca!)
+      this.hoveredHex = this.resolveDropHex(ndc, this.draggingUid ?? undefined);
+
+      if (this.draggingUid) {
+        if (Math.hypot(e.clientX - this.dragStartClient.x, e.clientY - this.dragStartClient.y) > 6) {
+          this.isDraggingMoved = true;
         }
-      } else {
-        this.hoveredHex = null;
-        if (this.draggingUid && this.isDraggingMoved && this.callbacks.onBoardDragState) {
+        this.raycaster.setFromCamera(ndc, this.camera);
+        const hit = new THREE.Vector3();
+        if (this.raycaster.ray.intersectPlane(this.groundPlane, hit)) {
+          this.dragWorldPos.set(hit.x, 0, hit.z);
+        }
+        if (this.isDraggingMoved && this.callbacks.onBoardDragState) {
           const t = this.totems.get(this.draggingUid);
           if (t) {
             this.callbacks.onBoardDragState({ uid: t.uid, char: t.char, stars: t.stars, x: e.clientX, y: e.clientY });
@@ -859,6 +768,7 @@ export class Arena3D {
       this.draggingUid = null;
       this.isDraggingMoved = false;
       this.dragBeam.visible = false;
+      dom.style.cursor = 'default';
       this.callbacks.onBoardDragState?.(null);
       if (dom.hasPointerCapture(e.pointerId)) dom.releasePointerCapture(e.pointerId);
 
@@ -867,7 +777,8 @@ export class Arena3D {
       // Deixa a UI verificar primeiro se soltou na zona de Venda (Loja) ou no Banco (12 slots)
       if (this.callbacks.onBoardDropClient?.(uid, e.clientX, e.clientY)) return;
 
-      const hex = this.clientPointToHex(e.clientX, e.clientY);
+      // Usa resolveDropHex(ndc, uid) para trocar de lugar instantaneamente se soltou em cima de outro boneco aliado!
+      const hex = this.resolveDropHex(getNdc(e), uid);
       if (hex && isPlayerHex(hex)) {
         this.callbacks.onMoveBoardPiece(uid, hex);
         playSound('carta');
@@ -958,6 +869,12 @@ export class Arena3D {
         playSound(ev.crit ? 'magia-critico-impacto' : 'magia');
         break;
       }
+      case 'lightning': {
+        this.vfx.spawnLightningStrike(ev.x, ev.z, ev.color);
+        this.shakeTime = Math.max(this.shakeTime, 0.2);
+        playSound('magia-critico-impacto');
+        break;
+      }
       case 'heal-beam': {
         this.vfx.spawnHeal(ev.fromX, ev.fromZ, ev.toX, ev.toZ);
         playSound('cura');
@@ -979,6 +896,26 @@ export class Arena3D {
       case 'dmg-number':
         this.spawnPopup(ev.x, ev.z, ev.value, ev.style);
         break;
+      case 'status-tag': {
+        if (ev.text.startsWith('★★★')) {
+          this.vfx.spawnRuneRing(ev.x, ev.z, 0xffd43b, 2.35, 0.72);
+          this.vfx.spawnSparks(ev.x, 1.0, ev.z, 0xffd43b, 16, 4.8);
+          this.vfx.spawnFlashLight(ev.x, 1.5, ev.z, 0xffd43b, 5.2, 8.5, 0.38);
+          this.shakeTime = Math.max(this.shakeTime, 0.18);
+        }
+        const el = document.createElement('div');
+        el.className = 'tft-dmg tft-dmg--status';
+        el.style.color = ev.color;
+        el.textContent = ev.text;
+        this.overlayLayer.appendChild(el);
+        this.popups.push({
+          el,
+          worldPos: new THREE.Vector3(ev.x, 2.75, ev.z),
+          elapsed: 0,
+          dur: 1.05,
+        });
+        break;
+      }
       case 'ko':
         this.vfx.spawnStarburst(ev.x, 1.0, ev.z, 0xf43f5e, 2.8, 0.36);
         this.vfx.spawnRuneRing(ev.x, ev.z, 0xf43f5e, 2.0, 0.52);
@@ -1076,7 +1013,6 @@ export class Arena3D {
     // 2. Atualiza visual das cartas-totem
     if (this.mode === 'prep') {
       for (const t of this.totems.values()) {
-        if (t.haloMesh) t.haloMesh.rotation.z = this.clockElapsed * 0.9;
         if (this.draggingUid === t.uid && this.isDraggingMoved) {
           this.lerpVec.set(this.dragWorldPos.x, 1.35, this.dragWorldPos.z);
           t.group.position.lerp(this.lerpVec, 0.32);
@@ -1094,15 +1030,22 @@ export class Arena3D {
             const p = 1 - nextSpin / 0.95;
             t.cardPivot.position.y = 0.2 + Math.sin(p * Math.PI) * 1.15;
             t.cardPivot.rotation.set(0, p * Math.PI * 2, 0);
-            t.cardMat.emissiveIntensity = 0.48 + Math.sin(p * Math.PI) * 1.4;
+            t.rig.headFaceMat.emissiveIntensity = 0.5 + Math.sin(p * Math.PI) * 1.4;
           } else {
-            // Leve respiração/flutuação idle
-            t.cardPivot.position.y = 0.2 + Math.sin(this.clockElapsed * 2.4 + t.homePos.x) * 0.04;
-            t.cardPivot.rotation.set(0, 0, 0);
-            t.cardMat.emissiveIntensity = 0.48;
+            // Animação idle viva do bonequinho Chibi (corpo encarando o lado inimigo + foto do meme pra câmera!)
+            t.cardPivot.position.y = 0.2;
+            t.cardPivot.rotation.set(0, t.currentFacing, 0);
+            animateChibiRig(t.rig, this.clockElapsed, t.homePos.x * 0.9 + t.homePos.z, {
+              walking: false,
+              attackProgress: 0,
+              castGlow: 0,
+              hitFlash: 0,
+              facingY: t.currentFacing,
+            });
           }
         }
-        this.projVec.set(t.group.position.x, t.group.position.y + 2.48, t.group.position.z);
+        if (t.kiAura) t.kiAura.uniforms.uTime.value = this.clockElapsed;
+        this.projVec.set(t.group.position.x, t.group.position.y + 2.38, t.group.position.z);
         const pos = this.projectToScreen(this.projVec);
         t.barEl.style.display = pos.visible ? 'flex' : 'none';
         t.barEl.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
@@ -1111,13 +1054,14 @@ export class Arena3D {
       for (const u of this.battleState.units) {
         const t = this.totems.get(u.uid);
         if (!t) continue;
-        if (t.haloMesh) t.haloMesh.rotation.z = this.clockElapsed * 1.4;
 
         if (!u.alive) {
-          const k = Math.min(1, u.deathTimer / 0.5);
-          t.cardPivot.rotation.x = -k * 1.45;
+          const k = Math.min(1, u.deathTimer / 0.56);
+          const popY = Math.sin(k * Math.PI) * 0.65;
+          t.group.position.set(u.x - u.lungeDirX * k * 0.45, popY, u.z - u.lungeDirZ * k * 0.45);
+          t.cardPivot.rotation.set(-k * 2.1, k * Math.PI * 2.5, k * 0.6);
           const baseScale = u.stars === 3 ? 1.28 : u.stars === 2 ? 1.18 : u.stars === 1 ? 1.08 : 0.98;
-          t.group.scale.setScalar(Math.max(0.01, (1 - k) * baseScale));
+          t.group.scale.setScalar(Math.max(0.01, (1 - k * k) * baseScale));
           t.group.visible = k < 0.98;
           t.barEl.style.display = 'none';
           continue;
@@ -1125,26 +1069,44 @@ export class Arena3D {
 
         // Salto / passo
         const hopY = u.moveTo ? Math.sin(u.moveProgress * Math.PI) * u.leapHeight : 0;
-        // Lunge físico
-        const lungeAmt = u.lungeTimer > 0 ? Math.sin((u.lungeTimer / 0.24) * Math.PI) * 0.65 : 0;
+        // Progresso normalizado do ataque básico (3 tempos) e da Ultimate / Super Poder ★★★
+        const atkDur = Math.max(0.01, u.attackDuration || 0.34);
+        const attackProgress = u.lungeTimer > 0 ? Math.min(1, 1 - u.lungeTimer / atkDur) : 0;
+        const castDur = Math.max(0.01, u.castDuration || 0.72);
+        const castProgress = u.castGlow > 0 ? Math.min(1, 1 - u.castGlow / castDur) : 0;
+
+        // Lunge físico para corpo-a-corpo (explosão no golpe) ou leve recuo para Mago/Curandeiro
+        let lungeAmt = 0;
+        if (attackProgress > 0 && u.castGlow <= 0.02) {
+          if (u.range === 1) {
+            const strikeCurve = attackProgress < 0.25 ? -attackProgress * 0.5 : Math.sin(((attackProgress - 0.25) / 0.75) * Math.PI);
+            lungeAmt = strikeCurve * 0.62;
+          } else {
+            const recoilCurve = attackProgress > 0.3 ? Math.sin(((attackProgress - 0.3) / 0.7) * Math.PI) : 0;
+            lungeAmt = -recoilCurve * 0.16;
+          }
+        }
         t.group.position.set(u.x + u.lungeDirX * lungeAmt, hopY, u.z + u.lungeDirZ * lungeAmt);
 
-        // Inclinação de ataque ou impacto
-        const tiltX = lungeAmt > 0 ? 0.26 : u.hitFlash > 0 ? -0.22 : 0;
-        const shakeZ = u.hitFlash > 0 ? Math.sin(this.clockElapsed * 60) * 0.14 : 0;
-        t.cardPivot.rotation.set(tiltX, 0, shakeZ);
+        // Gira suavemente o corpo inteiro para encarar o inimigo/alvo (pelo caminho angular mais curto!)
+        let angleDiff = ((u.facing - t.currentFacing + Math.PI) % (Math.PI * 2)) - Math.PI;
+        if (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+        t.currentFacing += angleDiff * Math.min(1, rawDt * 15);
+        t.cardPivot.rotation.set(0, t.currentFacing, 0);
 
-        // Flash branco ao tomar dano ou brilho dourado ao ultar (mantendo a foto sempre bem clara no normal!)
-        if (u.hitFlash > 0) {
-          t.cardMat.emissive.setHex(0xffffff);
-          t.cardMat.emissiveIntensity = 0.48 + u.hitFlash * 2.4;
-        } else if (u.castGlow > 0) {
-          t.cardMat.emissive.setHex(0xffd43b);
-          t.cardMat.emissiveIntensity = 0.55 + u.castGlow * 1.1;
-        } else {
-          t.cardMat.emissive.setHex(0xffffff);
-          t.cardMat.emissiveIntensity = 0.48;
-        }
+        // Anima pernas, tronco, braços, armas, ults exclusivas por classe e reações de impacto!
+        animateChibiRig(t.rig, this.clockElapsed, u.uid.charCodeAt(u.uid.length - 1), {
+          walking: Boolean(u.moveTo),
+          attackProgress,
+          attackCount: u.attackCount,
+          castGlow: u.castGlow,
+          castProgress,
+          isStar3Cast: Boolean(u.powerId && u.stars >= 3),
+          hitFlash: u.hitFlash,
+          stunned: u.stunTimer > 0,
+          hasted: u.hasteTimer > 0,
+          facingY: t.currentFacing,
+        });
 
         // Escudo Hextech 3D (Shader Fresnel + colmeia hexagonal + flash dourado ao absorver dano)
         t.shield.mesh.visible = u.shield > 0;
@@ -1163,7 +1125,8 @@ export class Arena3D {
         t.shieldFillEl.style.width = `${Math.max(0, (u.shield / totalPool) * 100).toFixed(1)}%`;
         t.manaFillEl.style.width = `${Math.min(100, (u.mana / u.maxMana) * 100).toFixed(1)}%`;
 
-        this.projVec.set(t.group.position.x, t.group.position.y + 2.52, t.group.position.z);
+        if (t.kiAura) t.kiAura.uniforms.uTime.value = this.clockElapsed;
+        this.projVec.set(t.group.position.x, t.group.position.y + 2.38, t.group.position.z);
         const pos = this.projectToScreen(this.projVec);
         t.barEl.style.display = pos.visible ? 'flex' : 'none';
         t.barEl.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;

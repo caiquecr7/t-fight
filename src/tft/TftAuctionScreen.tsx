@@ -25,7 +25,7 @@ import {
   type TftAuctionPlayer,
   type TftAuctionState,
 } from './auction';
-import { computeSynergies, SYNERGY_INFO, ULTIMATE_INFO } from './engine';
+import { computeSynergies, SYNERGY_INFO } from './engine';
 
 export const TFT_ME = 'me';
 
@@ -424,7 +424,6 @@ export function TftAuctionScreen({
                     <div className="tfta-myteam__cls" data-classe={c.classe}>
                       <ClassIcon classe={c.classe} />
                       <span>{CLASSES[c.classe].nome}</span>
-                      <small>· {ULTIMATE_INFO[c.classe].nome}</small>
                     </div>
                   </div>
                 </li>

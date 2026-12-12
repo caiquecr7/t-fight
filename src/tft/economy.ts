@@ -8,6 +8,7 @@ import { hashSeed, mulberry32 } from '../engine/rng';
 import { placeCharsForSide } from './bots';
 import type { BenchPiece, PlacedPiece, StarLevel } from './engine';
 import { HEX_COLS, HEX_ROWS, PLAYER_ROW_START, sameHex, type HexCoord } from './hex';
+import { rollAwakeningChoices, type MatchPowerMap } from './powers';
 
 export const TFT_MIN_LEVEL = 3;
 export const TFT_MAX_LEVEL = 8;
@@ -142,6 +143,8 @@ export interface BotMatchPlayer {
   eliminatedOrder: number;
   board: PlacedPiece[];
   bench: BenchPiece[];
+  /** Super Poderes ★★★ escolhidos pelo bot quando algum herói dele chega a 3 estrelas. */
+  powers?: MatchPowerMap;
 }
 
 export function costOf(char: Character): number {
@@ -495,6 +498,7 @@ export function runBotPrepTurn(
   let xp = xpRes.xp;
   let board = [...bot.board];
   let bench = [...bot.bench];
+  const powers: MatchPowerMap = { ...(bot.powers ?? {}) };
 
   // Compra XP quando tem ouro sobrando (mantém economia saudável)
   while (level < TFT_MAX_LEVEL && gold >= 14 && (level < Math.min(TFT_MAX_LEVEL, 3 + Math.floor(round / 2)) || gold >= 34)) {
@@ -552,6 +556,12 @@ export function runBotPrepTurn(
       const m = resolveAutoMerges(board, bench);
       board = m.board;
       bench = m.bench;
+      for (const ev of m.merged) {
+        if (ev.newStars === 3 && !powers[ev.char.id]) {
+          const picks = rollAwakeningChoices(ev.char.classe, Object.values(powers), rng, 3);
+          if (picks.length > 0) powers[ev.char.id] = picks[0];
+        }
+      }
     }
   }
 
@@ -586,5 +596,6 @@ export function runBotPrepTurn(
     xp,
     board,
     bench,
+    powers,
   };
 }

@@ -3,7 +3,7 @@
 // O ouro que sobrar do leilão vai direto para o bolso do jogador na fase TFT!
 
 import type { Character } from '../engine/characters';
-import { tierOf, type Tier } from '../engine/classes';
+import { CLASS_IDS, tierOf, type ClassId, type Tier } from '../engine/classes';
 import { hashSeed, mulberry32 } from '../engine/rng';
 
 export const TFT_AUCTION_BUDGET = 30;
@@ -36,7 +36,7 @@ export interface TftAuctionHistoryItem {
 
 export interface TftAuctionState {
   players: TftAuctionPlayer[];
-  /** Elenco fechado desta partida (28 personagens: 8 Tiriça, 8 Comum, 7 Raro, 5 Lendário). */
+  /** Elenco balanceado desta partida (30/35/40 heróis: 6/7/8 exatos por classe). */
   matchRoster: Character[];
   deck: Character[];
   lot: TftAuctionLot | null;
@@ -46,12 +46,22 @@ export interface TftAuctionState {
   seed: number;
 }
 
-export const MATCH_ROSTER_QUOTAS: Record<Tier, number> = {
-  tirica: 8,
-  comum: 8,
-  raro: 7,
-  lendario: 5,
-};
+export interface RosterProfile {
+  perClass: number;
+  total: number;
+  byTier: Record<Tier, number>;
+}
+
+/** Define o tamanho do elenco balanceado conforme a quantidade de jogadores (4..12). */
+export function rosterProfileForPlayers(playerCount: number): RosterProfile {
+  if (playerCount >= 10) {
+    return { perClass: 8, total: 40, byTier: { tirica: 12, comum: 12, raro: 9, lendario: 7 } };
+  }
+  if (playerCount >= 7) {
+    return { perClass: 7, total: 35, byTier: { tirica: 10, comum: 10, raro: 9, lendario: 6 } };
+  }
+  return { perClass: 6, total: 30, byTier: { tirica: 9, comum: 9, raro: 7, lendario: 5 } };
+}
 
 function shuffle<T>(arr: readonly T[], rng: () => number): T[] {
   const out = [...arr];
@@ -62,45 +72,95 @@ function shuffle<T>(arr: readonly T[], rng: () => number): T[] {
   return out;
 }
 
-/** Sorteia o elenco fechado da partida (36 personagens únicos: 12 Tiriça, 10 Comum, 8 Raro, 6 Lendário). */
-export function buildMatchRoster(pool: readonly Character[], seed = Date.now()): Character[] {
-  const rng = mulberry32(hashSeed(`tft-roster:${seed}`));
-  const byTier: Record<Tier, Character[]> = {
-    tirica: [],
-    comum: [],
-    raro: [],
-    lendario: [],
-  };
-  for (const c of pool) byTier[tierOf(c.ovr)].push(c);
+/**
+ * Sorteia o elenco balanceado da partida garantindo:
+ * 1) Exatamente `perClass` (6, 7 ou 8) heróis únicos de CADA uma das 5 classes (toda sinergia 6/6 é possível!)
+ * 2) Distribuição saudável de raridades (Tiriça / Comum / Raro / Lendário).
+ */
+export function buildMatchRoster(pool: readonly Character[], seed = Date.now(), playerCount = 6): Character[] {
+  const rng = mulberry32(hashSeed(`tft-roster:${seed}:${playerCount}`));
+  const prof = rosterProfileForPlayers(playerCount);
+
+  const buckets = new Map<string, Character[]>();
+  for (const cls of CLASS_IDS) {
+    for (const tier of ['tirica', 'comum', 'raro', 'lendario'] as Tier[]) {
+      buckets.set(`${cls}:${tier}`, []);
+    }
+  }
+  for (const c of pool) {
+    buckets.get(`${c.classe}:${tierOf(c.ovr)}`)?.push(c);
+  }
+  for (const [k, list] of buckets.entries()) {
+    buckets.set(k, shuffle(list, rng));
+  }
 
   const roster: Character[] = [];
-  const used = new Set<string>();
+  const classCount: Record<ClassId, number> = { tanque: 0, guerreiro: 0, assassino: 0, mago: 0, curandeiro: 0 };
+  const usedIds = new Set<string>();
 
+  // 1. Preenche as cotas de raridade distribuindo equilibradamente entre as classes que ainda precisam
   for (const tier of ['lendario', 'raro', 'comum', 'tirica'] as Tier[]) {
-    const picked = shuffle(byTier[tier], rng).slice(0, MATCH_ROSTER_QUOTAS[tier]);
-    for (const c of picked) {
-      roster.push(c);
-      used.add(c.id);
+    let remaining = prof.byTier[tier];
+    while (remaining > 0) {
+      const eligibleClasses = shuffle(CLASS_IDS, rng)
+        .filter((cls) => classCount[cls] < prof.perClass && (buckets.get(`${cls}:${tier}`)?.length ?? 0) > 0)
+        .sort((a, b) => classCount[a] - classCount[b]);
+      if (eligibleClasses.length === 0) break;
+      const cls = eligibleClasses[0];
+      const char = buckets.get(`${cls}:${tier}`)!.pop()!;
+      roster.push(char);
+      usedIds.add(char.id);
+      classCount[cls]++;
+      remaining--;
+    }
+  }
+
+  // 2. Garante exatamente `perClass` heróis em qualquer classe que ainda esteja abaixo da meta
+  for (const cls of CLASS_IDS) {
+    while (classCount[cls] < prof.perClass) {
+      let picked: Character | undefined;
+      for (const tier of ['comum', 'tirica', 'raro', 'lendario'] as Tier[]) {
+        const list = buckets.get(`${cls}:${tier}`);
+        if (list && list.length > 0) {
+          picked = list.pop();
+          break;
+        }
+      }
+      if (!picked) break;
+      roster.push(picked);
+      usedIds.add(picked.id);
+      classCount[cls]++;
     }
   }
 
   return shuffle(roster, rng);
 }
 
-/** Monta o baralho de 50 lotes do leilão a partir do elenco fechado de 36 personagens da partida. */
+/**
+ * Monta o baralho do Leilão Inicial a partir do elenco da partida:
+ * - Somente Tiriça e Comum + 3% de chance de aparecer um Raro (0% Lendário!).
+ * - Os Raros e Lendários completos entram depois na Loja TFT durante a fase de batalha!
+ */
 export function buildTftAuctionDeck(roster: readonly Character[], size = TFT_AUCTION_DECK_SIZE, seed = Date.now()): Character[] {
   const rng = mulberry32(hashSeed(`tft-deck:${seed}`));
-  const base = [...roster];
-  // Completa de 36 até 50 lotes com cópias extras de Tiriça/Comum/Raro do próprio elenco (permite até pares cedo!)
-  const extraPool = shuffle(
-    roster.filter((c) => tierOf(c.ovr) !== 'lendario'),
-    rng,
-  );
-  const deck = [...base];
-  for (let i = 0; deck.length < size && extraPool.length > 0; i++) {
-    deck.push(extraPool[i % extraPool.length]);
+  const tiricas = shuffle(roster.filter((c) => tierOf(c.ovr) === 'tirica'), rng);
+  const comuns = shuffle(roster.filter((c) => tierOf(c.ovr) === 'comum'), rng);
+  const raros = shuffle(roster.filter((c) => tierOf(c.ovr) === 'raro'), rng);
+  const basePool = shuffle([...tiricas, ...comuns], rng);
+  const fallback = basePool.length > 0 ? basePool : [...roster];
+
+  const deck: Character[] = [];
+  for (let i = 0; i < size; i++) {
+    // 3% de chance de pintar um Raro surpresa no leilão (0% Lendário!)
+    if (raros.length > 0 && rng() < 0.03) {
+      deck.push(raros[Math.floor(rng() * raros.length)]);
+    } else if (i < basePool.length) {
+      deck.push(basePool[i]);
+    } else {
+      deck.push(fallback[Math.floor(rng() * fallback.length)]);
+    }
   }
-  return shuffle(deck.slice(0, size), rng);
+  return shuffle(deck, rng);
 }
 
 /** Conta quantas cartas de cada raridade ainda restam no baralho do leilão (incluindo o lote atual). */
@@ -118,7 +178,7 @@ export function createTftAuction(
   pool: readonly Character[],
   seed = Date.now(),
 ): TftAuctionState {
-  const matchRoster = buildMatchRoster(pool, seed);
+  const matchRoster = buildMatchRoster(pool, seed, entrants.length);
   const deckSize = Math.max(TFT_AUCTION_DECK_SIZE, entrants.length * 6);
   const deck = buildTftAuctionDeck(matchRoster, deckSize, seed);
   const players: TftAuctionPlayer[] = entrants.map((e) => ({

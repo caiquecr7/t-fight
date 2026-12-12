@@ -48,7 +48,6 @@ import {
 import {
   computeSynergies,
   createBattleState,
-  ULTIMATE_INFO,
   unitRangeOf,
   type BenchPiece,
   type PlacedPiece,
@@ -57,6 +56,14 @@ import {
 } from './engine';
 import { isPlayerHex, sameHex, type HexCoord } from './hex';
 import { findMatchupFor, pairRoundMatchups, type RoundPairing } from './matchmaking';
+import {
+  CLASS_BASE_ULT,
+  getHeroPower,
+  rollAwakeningChoices,
+  SUPER_POWERS,
+  type MatchPowerMap,
+  type PowerId,
+} from './powers';
 import { buildTftEntrants, TFT_ME, TftAuctionScreen } from './TftAuctionScreen';
 import { DEFAULT_TFT_MATCH_CONFIG, type TftMatchConfig } from './TftLobby';
 import '../styles/tft.css';
@@ -70,7 +77,10 @@ export function TftScreen({
 } = {}) {
   const pool = usePool();
   const [auctionSeed, setAuctionSeed] = useState(() => Date.now());
-  const [draftResult, setDraftResult] = useState<{ players: TftAuctionPlayer[]; matchRoster: Character[] } | null>(() => {
+  const [draftResult, setDraftResult] = useState<{
+    players: TftAuctionPlayer[];
+    matchRoster: Character[];
+  } | null>(() => {
     if (!config.skipAuction) return null;
     const auto = autoCompleteTftAuction(
       createTftAuction(buildTftEntrants(config.playerName, config.botCount), pool, Date.now()),
@@ -79,9 +89,12 @@ export function TftScreen({
     return { players: auto.players, matchRoster: auto.matchRoster };
   });
 
-  const handleAuctionComplete = useCallback((res: { players: TftAuctionPlayer[]; matchRoster: Character[] }) => {
-    setDraftResult(res);
-  }, []);
+  const handleAuctionComplete = useCallback(
+    (res: { players: TftAuctionPlayer[]; matchRoster: Character[] }) => {
+      setDraftResult(res);
+    },
+    [],
+  );
 
   const handleNewAuction = useCallback(() => {
     const nextSeed = Date.now();
@@ -153,6 +166,13 @@ function TftArenaView({
   const [streak, setStreak] = useState(0);
   const [board, setBoard] = useState<PlacedPiece[]>(() => placeCharsForSide(meDraft.team, 0, 'p', 3, 1));
   const [bench, setBench] = useState<BenchPiece[]>([]);
+  /** Super Poderes ★★★ escolhidos pelo jogador (chave = char.id). */
+  const [chosenPowers, setChosenPowers] = useState<MatchPowerMap>({});
+  const chosenPowersRef = useRef<MatchPowerMap>({});
+  chosenPowersRef.current = chosenPowers;
+  /** Fila de escolhas de Super Poder ★★★ pendentes (abre modal com 3 opções estilo Augment!). */
+  const [pendingAwakenings, setPendingAwakenings] = useState<Array<{ char: Character; options: PowerId[] }>>([]);
+  const [forceAwakenOpen, setForceAwakenOpen] = useState(false);
 
   // Bots oponentes também recebem +5g de entrada no Estágio 1
   const [bots, setBots] = useState<BotMatchPlayer[]>(() =>
@@ -223,13 +243,15 @@ function TftArenaView({
     onBoard?: boolean;
   } | null>(null);
   const [battleHud, setBattleHud] = useState({ elapsed: 0, alive0: 3, alive1: 3 });
-  const [draggingBench, setDraggingBench] = useState<{ piece: BenchPiece; x: number; y: number } | null>(null);
+  const [draggingBench, setDraggingBench] = useState<{ piece: BenchPiece; startX: number; startY: number } | null>(null);
+  const [overSellFromBench, setOverSellFromBench] = useState(false);
   const [draggingBoard, setDraggingBoard] = useState<{ uid: string; char: Character; stars: StarLevel; x: number; y: number } | null>(null);
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const shopDockRef = useRef<HTMLDivElement | null>(null);
   const benchRowRef = useRef<HTMLDivElement | null>(null);
+  const dragGhostRef = useRef<HTMLDivElement | null>(null);
   const arenaRef = useRef<Arena3D | null>(null);
   const elimCounterRef = useRef(0);
 
@@ -362,6 +384,7 @@ function TftArenaView({
         return true;
       }
       if (pointInEl(benchRowRef.current, clientX, clientY)) {
+        if (benchRef.current.length >= TFT_BENCH_SLOTS) return true;
         sendToBench(uid);
         playSound('carta');
         return true;
@@ -520,21 +543,48 @@ function TftArenaView({
     }
   }, [phase, board, currentOpponent]);
 
-  // Arraste do banco para o tabuleiro 3D
+  // Arraste do banco para o tabuleiro 3D (ZERO re-renders do React durante o movimento → 120 FPS cravados!)
   useEffect(() => {
     if (!draggingBench) return;
+    const piece = draggingBench.piece;
     arenaRef.current?.setExternalDragHighlight(true);
 
+    // Cacheia o retângulo da loja uma única vez ao iniciar o arraste
+    const shopRect = shopDockRef.current?.getBoundingClientRect() ?? null;
+    let wasOverShop = false;
+    let rafPending = false;
+    let lastX = draggingBench.startX;
+    let lastY = draggingBench.startY;
+
+    const flushMove = () => {
+      rafPending = false;
+      if (dragGhostRef.current) {
+        dragGhostRef.current.style.transform = `translate3d(${lastX}px, ${lastY}px, 0) translate(-50%, -60%)`;
+      }
+      arenaRef.current?.setHoveredClientPoint(lastX, lastY);
+      const isOver = Boolean(
+        shopRect && lastX >= shopRect.left && lastX <= shopRect.right && lastY >= shopRect.top && lastY <= shopRect.bottom,
+      );
+      if (isOver !== wasOverShop) {
+        wasOverShop = isOver;
+        setOverSellFromBench(isOver);
+      }
+    };
+
     const onMove = (e: PointerEvent) => {
-      setDraggingBench((cur) => (cur ? { ...cur, x: e.clientX, y: e.clientY } : null));
-      arenaRef.current?.setHoveredClientPoint(e.clientX, e.clientY);
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (!rafPending) {
+        rafPending = true;
+        window.requestAnimationFrame(flushMove);
+      }
     };
 
     const onUp = (e: PointerEvent) => {
       const hex = arenaRef.current?.clientPointToHex(e.clientX, e.clientY);
       arenaRef.current?.setExternalDragHighlight(false);
       arenaRef.current?.setHoveredClientPoint(null, null);
-      const piece = draggingBench.piece;
+      setOverSellFromBench(false);
       setDraggingBench(null);
       if (pointInEl(shopDockRef.current, e.clientX, e.clientY)) {
         sellUnitRef.current(piece.uid, false);
@@ -543,7 +593,7 @@ function TftArenaView({
       if (hex && isPlayerHex(hex)) deployFromBench(piece.uid, hex);
     };
 
-    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerup', onUp);
     return () => {
       arenaRef.current?.setExternalDragHighlight(false);
@@ -582,6 +632,25 @@ function TftArenaView({
           arenaRef.current?.playMergeFx(ev.uid, ev.newStars);
         });
       }
+      // Ao atingir ★★★ pela primeira vez, sorteia 3 Super Poderes exclusivos da classe para o jogador escolher!
+      if (ev.newStars === 3 && !chosenPowersRef.current[ev.char.id]) {
+        const usedIds = Object.values(chosenPowersRef.current);
+        const options = rollAwakeningChoices(ev.char.classe, usedIds, Math.random, 3);
+        setPendingAwakenings((prev) =>
+          prev.some((q) => q.char.id === ev.char.id) ? prev : [...prev, { char: ev.char, options }],
+        );
+      }
+    },
+    [showMergeToast],
+  );
+
+  const handleSelectAwakeningPower = useCallback(
+    (char: Character, powerId: PowerId) => {
+      const def = SUPER_POWERS[powerId];
+      setChosenPowers((prev) => ({ ...prev, [char.id]: powerId }));
+      setPendingAwakenings((prev) => prev.filter((q) => q.char.id !== char.id));
+      setForceAwakenOpen(false);
+      showMergeToast(`⚡ DESPERTAR ★★★! ${char.nome} dominou ${def.icon} ${def.nome}!`, true);
     },
     [showMergeToast],
   );
@@ -648,9 +717,16 @@ function TftArenaView({
     playSound(res.leveledUp ? 'carta-rara' : 'lance');
   }
 
+  const activeAwakening = pendingAwakenings[0] ?? null;
+  const showAwakeningModal = Boolean(activeAwakening && (phase === 'prep' || forceAwakenOpen));
+
   // Atalhos clássicos de TFT: D = Reroll, F = Comprar XP
   const hotkeysRef = useRef({ reroll: handleReroll, buyXp: handleBuyXp, blocked: false });
-  hotkeysRef.current = { reroll: handleReroll, buyXp: handleBuyXp, blocked: Boolean(matchOver) || showPoolModal };
+  hotkeysRef.current = {
+    reroll: handleReroll,
+    buyXp: handleBuyXp,
+    blocked: Boolean(matchOver) || showPoolModal || showAwakeningModal,
+  };
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || hotkeysRef.current.blocked) return;
@@ -671,7 +747,7 @@ function TftArenaView({
 
   function startFight() {
     if (phase !== 'prep' || board.length === 0 || !currentOpponent) return;
-    const state = createBattleState(board, currentOpponent.board, Date.now());
+    const state = createBattleState(board, currentOpponent.board, Date.now(), chosenPowers, currentOpponent.powers);
     battleAliveRef.current = { alive0: board.length, alive1: currentOpponent.board.length };
     setBattleHud({ elapsed: 0, alive0: board.length, alive1: currentOpponent.board.length });
     setRoundResult(null);
@@ -769,8 +845,6 @@ function TftArenaView({
 
   const activeDrag = draggingBoard
     ? {
-        x: draggingBoard.x,
-        y: draggingBoard.y,
         sellVal: sellValueOf(
           draggingBoard.char,
           draggingBoard.stars,
@@ -780,15 +854,19 @@ function TftArenaView({
       }
     : draggingBench
       ? {
-          x: draggingBench.x,
-          y: draggingBench.y,
           sellVal: sellValueOf(draggingBench.piece.char, draggingBench.piece.stars, draggingBench.piece.progress ?? 0),
           fromBoard: false,
         }
       : null;
 
-  const overShopSell = Boolean(activeDrag && pointInEl(shopDockRef.current, activeDrag.x, activeDrag.y));
-  const overBenchDrop = Boolean(activeDrag?.fromBoard && pointInEl(benchRowRef.current, activeDrag.x, activeDrag.y));
+  const overShopSell = Boolean(
+    draggingBoard
+      ? pointInEl(shopDockRef.current, draggingBoard.x, draggingBoard.y)
+      : overSellFromBench,
+  );
+  const overBenchDrop = Boolean(
+    draggingBoard && pointInEl(benchRowRef.current, draggingBoard.x, draggingBoard.y),
+  );
 
   return (
     <div className="tft-root">
@@ -806,6 +884,17 @@ function TftArenaView({
         </div>
 
         <div className="tft-controls">
+          {activeAwakening && !showAwakeningModal && (
+            <button
+              type="button"
+              className="tft-awaken-pill keep-motion"
+              onClick={() => setForceAwakenOpen(true)}
+              title={`Escolher Super Poder ★★★ de ${activeAwakening.char.nome}`}
+            >
+              ✨ Escolher Poder ★★★
+            </button>
+          )}
+
           <span
             className="tft-gold-pill"
             title={`Ouro atual · Estágio ${stageOfRound(round)}: +${baseIncomeForStage(stageOfRound(round))}g base · Incoming: +${nextInterest}g (+2g a cada 5g, máx +16g em 40g) · Vitória: +5g`}
@@ -983,6 +1072,9 @@ function TftArenaView({
         if (top < 12) top = Math.min(vh - cardH - 12, hoveredCard.y + 18);
         const hStats = displayStats(hoveredCard.char.classe, hoveredCard.char.ovr);
         const hProg = shopProgressFor(board, bench, hoveredCard.char.id);
+        const baseUlt = CLASS_BASE_ULT[hoveredCard.char.classe];
+        const powerMapForUnit = hoveredCard.team === 1 ? currentOpponent?.powers : chosenPowers;
+        const chosenPower = hoveredCard.stars >= 3 ? getHeroPower(hoveredCard.char.id, powerMapForUnit) : null;
         return (
           <aside
             className="tft-hover-card keep-motion"
@@ -1013,9 +1105,20 @@ function TftArenaView({
                 <span>VEL {hStats.velocidade}</span>
                 <span>Alc {unitRangeOf(hoveredCard.char.classe)}</span>
               </div>
-              <span className="tft-hover-card__ult">
-                ⚡ {ULTIMATE_INFO[hoveredCard.char.classe].nome}: {ULTIMATE_INFO[hoveredCard.char.classe].desc}
-              </span>
+              {chosenPower ? (
+                <span className="tft-hover-card__ult3">
+                  ★★★ {chosenPower.icon} <strong>{chosenPower.nome}:</strong> {chosenPower.desc}
+                </span>
+              ) : (
+                <>
+                  <span className="tft-hover-card__ult">
+                    {baseUlt.icon} <strong>{baseUlt.nome}:</strong> {baseUlt.desc}
+                  </span>
+                  <span className="tft-hover-card__ult3">
+                    ★★★ <strong>Despertar 3 Estrelas:</strong> Escolha 1 entre 3 Super Poderes exclusivos!
+                  </span>
+                </>
+              )}
             </div>
           </aside>
         );
@@ -1076,6 +1179,14 @@ function TftArenaView({
           data-drop-active={Boolean(draggingBoard) || undefined}
           data-drop-hover={overBenchDrop || undefined}
         >
+          {draggingBoard && (
+            <div
+              className={`tft-bench-overlay${bench.length >= TFT_BENCH_SLOTS ? ' tft-bench-overlay--full' : ''}`}
+              data-hover={overBenchDrop || undefined}
+            >
+              <span>{bench.length >= TFT_BENCH_SLOTS ? '🚫 BANCO LOTADO' : '📦 GUARDAR NO BANCO'}</span>
+            </div>
+          )}
           <div className="tft-bench" aria-label="Banco de reservas (12 espaços)">
             {Array.from({ length: TFT_BENCH_SLOTS }, (_, i) => {
               const b = bench[i];
@@ -1100,7 +1211,7 @@ function TftArenaView({
                   onPointerDown={(e) => {
                     if (phase !== 'prep' || e.button !== 0) return;
                     setHoveredCard(null);
-                    setDraggingBench({ piece: b, x: e.clientX, y: e.clientY });
+                    setDraggingBench({ piece: b, startX: e.clientX, startY: e.clientY });
                   }}
                   onClick={() => {
                     if (phase !== 'prep') return;
@@ -1284,16 +1395,18 @@ function TftArenaView({
                       {chars.map((c) => {
                         const inPlay = liveInPlayCounts.get(c.id) ?? 0;
                         const status = demandStatusFor(c, inPlay);
+                        const chosen = getHeroPower(c.id, chosenPowers);
                         return (
                           <div key={c.id} className="tft-pool-item" data-tier={t}>
                             <img src={imageFor(c.id)} alt={c.nome} />
                             <div className="tft-pool-item__info">
                               <strong>{c.nome}</strong>
                               <span>
-                                {CLASSES[c.classe].nome} · Em jogo: {inPlay}
+                                {CLASSES[c.classe].nome} · OVR {c.ovr}
+                                {chosen ? ` · ★★★ ${chosen.icon} ${chosen.nome}` : ''}
                               </span>
                             </div>
-                            <span className="tft-pool-demand" data-level={status.label} title={`Peso relativo atual: ${status.pct}%`}>
+                            <span className="tft-pool-demand" data-level={status.label} title={`Em jogo: ${inPlay} · Peso relativo: ${status.pct}%`}>
                               {status.label}
                             </span>
                           </div>
@@ -1308,8 +1421,54 @@ function TftArenaView({
         </div>
       )}
 
+      {/* Modal Hextech de Escolha de Super Poder ★★★ (3 opções exclusivas da classe!) */}
+      {showAwakeningModal && activeAwakening && (
+        <div className="tft-awaken-backdrop">
+          <div className="tft-awaken-modal keep-motion" role="dialog" aria-modal="true" aria-label="Escolha o Super Poder 3 Estrelas">
+            <div className="tft-awaken-modal__head">
+              <div className="tft-awaken-modal__hero">
+                <img src={imageFor(activeAwakening.char.id)} alt={activeAwakening.char.nome} />
+                <span className="tft-awaken-modal__stars">★★★</span>
+              </div>
+              <div className="tft-awaken-modal__titles">
+                <span className="tft-awaken-modal__kicker">⚡ DESPERTAR 3 ESTRELAS</span>
+                <h3>Escolha o Super Poder de {activeAwakening.char.nome}</h3>
+                <p>
+                  Classe: <strong>{CLASSES[activeAwakening.char.classe].nome}</strong> · Escolha 1 entre 3 poderes lendários para substituir a ult deste herói!
+                </p>
+              </div>
+            </div>
+
+            <div className="tft-awaken-grid">
+              {activeAwakening.options.map((pid) => {
+                const pw = SUPER_POWERS[pid];
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    className="tft-awaken-card keep-motion"
+                    data-classe={pw.classe}
+                    onClick={() => handleSelectAwakeningPower(activeAwakening.char, pid)}
+                  >
+                    <span className="tft-awaken-card__tag">{pw.tag}</span>
+                    <span className="tft-awaken-card__icon" aria-hidden="true">{pw.icon}</span>
+                    <strong className="tft-awaken-card__name">{pw.nome}</strong>
+                    <p className="tft-awaken-card__desc">{pw.desc}</p>
+                    <span className="tft-awaken-card__cta">Escolher Poder →</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {draggingBench && (
-        <div className="tft-drag-ghost" style={{ left: draggingBench.x, top: draggingBench.y }}>
+        <div
+          ref={dragGhostRef}
+          className="tft-drag-ghost"
+          style={{ transform: `translate3d(${draggingBench.startX}px, ${draggingBench.startY}px, 0) translate(-50%, -60%)` }}
+        >
           <img src={imageFor(draggingBench.piece.char.id)} alt={draggingBench.piece.char.nome} />
           <span>{draggingBench.piece.char.nome}</span>
         </div>
