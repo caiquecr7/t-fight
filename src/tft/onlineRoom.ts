@@ -417,7 +417,8 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
     const winnerSide: TeamSide = sim.winner ?? 0;
     const survivors = sim.units.filter((u) => u.alive && u.team === winnerSide).length;
     const dmg = computePlayerDamage(s.round, survivors);
-    const durationSec = Math.max(2, Math.min(32, sim.elapsed));
+    // Garante que até lutas longas terminem 100% antes da próxima rodada começar!
+    const durationSec = Math.max(2, Math.min(58, sim.elapsed));
     if (durationSec > maxDuration) maxDuration = durationSec;
 
     combats.push({
@@ -440,8 +441,8 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
   s.combats = combats;
   s.subfase = 'combat';
   s.phaseStartedAt = now;
-  // Tempo de combate = luta mais longa + 3s para mostrar o banner de resultado antes da próxima preparação
-  s.phaseDeadline = now + Math.ceil(maxDuration + 3) * 1000;
+  // Tempo de combate = luta mais longa + 4s para mostrar o banner de resultado com folga antes da próxima preparação
+  s.phaseDeadline = now + Math.ceil(maxDuration + 4) * 1000;
 }
 
 function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {

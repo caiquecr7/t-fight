@@ -56,6 +56,7 @@ import {
 } from './engine';
 import { isPlayerHex, sameHex, type HexCoord } from './hex';
 import { findMatchupFor, pairRoundMatchups, type RoundPairing } from './matchmaking';
+import { mirrorBoardPieces } from './onlineRoom';
 import {
   CLASS_BASE_ULT,
   getHeroPower,
@@ -65,6 +66,7 @@ import {
   type PowerId,
 } from './powers';
 import { buildTftEntrants, TFT_ME, TftAuctionScreen } from './TftAuctionScreen';
+import { StandingsPanel } from './StandingsPanel';
 import { DEFAULT_TFT_MATCH_CONFIG, type TftMatchConfig } from './TftLobby';
 import '../styles/tft.css';
 
@@ -155,6 +157,7 @@ function TftArenaView({
 
   const [round, setRound] = useState(1);
   const [phase, setPhase] = useState<'prep' | 'combat' | 'result'>('prep');
+  const [scoutId, setScoutId] = useState<string | null>(null);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [showPoolModal, setShowPoolModal] = useState(false);
 
@@ -538,10 +541,19 @@ function TftArenaView({
   }, [gold]);
 
   useEffect(() => {
-    if (phase === 'prep' && currentOpponent) {
-      arenaRef.current?.setPrepPieces(board, currentOpponent.board);
+    if (phase !== 'prep' || !currentOpponent) return;
+    if (scoutId) {
+      const botA = bots.find((b) => b.id === scoutId && !b.eliminated);
+      const pair = roundPairings.find((p) => p.a === scoutId || (!p.bIsGhost && p.b === scoutId));
+      const oppId = pair ? (pair.a === scoutId ? pair.b : pair.a) : null;
+      const botB = oppId ? bots.find((b) => b.id === oppId) : null;
+      if (botA) {
+        arenaRef.current?.setPrepPieces(mirrorBoardPieces(botA.board), botB ? botB.board : []);
+        return;
+      }
     }
-  }, [phase, board, currentOpponent]);
+    arenaRef.current?.setPrepPieces(board, currentOpponent.board);
+  }, [phase, board, currentOpponent, scoutId, bots, roundPairings]);
 
   // Arraste do banco para o tabuleiro 3D (ZERO re-renders do React durante o movimento → 120 FPS cravados!)
   useEffect(() => {
@@ -747,6 +759,7 @@ function TftArenaView({
 
   function startFight() {
     if (phase !== 'prep' || board.length === 0 || !currentOpponent) return;
+    setScoutId(null);
     const state = createBattleState(board, currentOpponent.board, Date.now(), chosenPowers, currentOpponent.powers);
     battleAliveRef.current = { alive0: board.length, alive1: currentOpponent.board.length };
     setBattleHud({ elapsed: 0, alive0: board.length, alive1: currentOpponent.board.length });
@@ -1007,13 +1020,15 @@ function TftArenaView({
                   <div className="tft-syn-body">
                     <div className="tft-syn-row">
                       <strong>{s.nome}</strong>
-                      <span className="tft-syn-count" title={`Patamares: ${s.thresholds.join(' / ')}`}>
-                        {s.count}/{s.thresholds[2]}
-                      </span>
                     </div>
-                    <div className="tft-syn-tiers" aria-hidden="true">
+                    <div className="tft-syn-tiers" aria-label={`Patamar ativo: ${s.count} unidades`}>
                       {s.thresholds.map((th, idx) => (
-                        <span key={th} className="tft-syn-pip" data-on={s.tier >= idx + 1 || undefined}>
+                        <span
+                          key={th}
+                          className="tft-syn-pip"
+                          data-active={s.tier === idx + 1 || undefined}
+                          data-tier={s.tier}
+                        >
                           {th}
                         </span>
                       ))}
@@ -1027,38 +1042,30 @@ function TftArenaView({
         </div>
       </aside>
 
-      {/* Painel direito superior: Placar de Vida dos jogadores */}
-      <aside className="tft-standings" aria-label="Placar de vida dos jogadores">
-        <div className="tft-panel-head">Jogadores ({startHp} HP)</div>
-        <ul className="tft-standings__list">
-          {standings.map((p) => (
-            <li
-              key={p.id}
-              className="tft-standings__row"
-              data-me={p.isMe || undefined}
-              data-opp={p.id === currentOpponent?.id || undefined}
-              data-dead={p.eliminated || undefined}
-            >
-              <div className="tft-standings__top">
-                <span className="tft-standings__name">
-                  {p.id === currentOpponent?.id && !p.eliminated && '⚔️ '}
-                  {p.eliminated && '💀 '}
-                  {p.nome}
-                </span>
-                <span className="tft-standings__meta">
-                  Nv.{p.level} · 🪙{p.gold}
-                  {p.streak >= 2 && ` 🔥${p.streak}`}
-                  {p.streak <= -2 && ` ❄️${Math.abs(p.streak)}`}
-                </span>
-              </div>
-              <div className="tft-standings__hpbar">
-                <div className="tft-standings__hpfill" style={{ width: `${Math.max(0, Math.min(100, (p.hp / startHp) * 100))}%` }} />
-                <span className="tft-standings__hpval">{p.hp}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </aside>
+      {/* Painel direito superior: Confrontos agrupados por duelo + cor única por jogador */}
+      <StandingsPanel
+        title={`Confrontos (${startHp} HP)`}
+        players={standings.map((p) => ({
+          id: p.id,
+          nome: p.nome,
+          hp: p.hp,
+          gold: p.gold,
+          level: p.level,
+          streak: p.streak,
+          eliminated: p.eliminated,
+          eliminatedOrder: p.eliminated ? 1 : 0,
+        }))}
+        pairings={roundPairings}
+        myId={TFT_ME}
+        startHp={startHp}
+        activeViewId={scoutId ?? TFT_ME}
+        isScouting={Boolean(scoutId)}
+        onReturnHome={() => setScoutId(null)}
+        onSelectDuel={(duelId) => {
+          if (phase !== 'prep') return;
+          setScoutId(duelId === TFT_ME ? null : duelId);
+        }}
+      />
 
       {/* Card Zoom Preview acompanhando o mouse (foto HD + stats compactos + Ultimate, sem janela lateral fixa!) */}
       {hoveredCard && !draggingBench && (() => {

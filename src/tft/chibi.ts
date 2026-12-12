@@ -9,7 +9,37 @@ import type { Character } from '../engine/characters';
 import { tierOf, type ClassId, type Tier } from '../engine/classes';
 import { initials } from '../ui/field';
 import { imageFor } from '../ui/images';
+import { hashSeed } from '../engine/rng';
 import type { TeamSide } from './engine';
+import {
+  buildHeadAccessory,
+  createFlowingCapeGeometry,
+  createSculptedPauldronGeometry,
+  getPatternBumpTexture,
+  getSkinPatternTexture,
+  HEAD_ACCESSORY_COUNT,
+  HEAD_ACCESSORY_LABELS,
+  SCULPTED_ARMS,
+  SCULPTED_BODIES,
+  SCULPTED_BOOTS,
+  SCULPTED_LEGS,
+  SKIN_PATTERN_COUNT,
+  SKIN_PATTERN_LABELS,
+} from './skinPresets';
+import {
+  buildAssassinWeapon,
+  buildHealerWeapon,
+  buildMageWeapon,
+  buildTankShield,
+  buildTankWeapon,
+  buildWarriorWeapon,
+  WEAPON_COUNT_PER_CLASS,
+  WEAPON_LABELS,
+} from './weaponPresets';
+
+export { HEAD_ACCESSORY_COUNT, HEAD_ACCESSORY_LABELS, SKIN_PATTERN_COUNT, SKIN_PATTERN_LABELS };
+
+type AssassinSkin = 'ninja-sombra' | 'cyber-phantom' | 'veneno' | 'ceifador' | 'samurai-neon' | 'carrasco';
 
 const CLASS_HEX_COLOR: Record<ClassId, string> = {
   tanque: '#38bdf8',
@@ -164,15 +194,19 @@ const GEO = {
 
   // Tronco + Cinto + Faixa peitoral + Ombreiras
   torso: new THREE.CylinderGeometry(0.25, 0.22, 0.56, 12),
+  torsoSlim: new THREE.CylinderGeometry(0.21, 0.18, 0.64, 8),
+  torsoWide: new THREE.CylinderGeometry(0.31, 0.28, 0.52, 10),
   torsoTank: new THREE.CylinderGeometry(0.32, 0.27, 0.58, 10),
   robeSkirt: new THREE.CylinderGeometry(0.22, 0.36, 0.42, 12),
   belt: new THREE.CylinderGeometry(0.255, 0.255, 0.1, 12),
   beltBuckle: new THREE.BoxGeometry(0.13, 0.12, 0.08),
   chestPlate: new THREE.BoxGeometry(0.36, 0.3, 0.28),
-  pauldron: new THREE.SphereGeometry(0.16, 10, 8),
+  pauldron: createSculptedPauldronGeometry(),
   arm: new THREE.CapsuleGeometry(0.075, 0.3, 4, 8),
-  hand: new THREE.SphereGeometry(0.1, 10, 8),
-  cape: new THREE.BoxGeometry(0.56, 0.72, 0.06),
+  joint: new THREE.SphereGeometry(0.075, 10, 8),
+  hand: new THREE.SphereGeometry(0.095, 12, 10),
+  cape: createFlowingCapeGeometry(),
+  swordPommel: new THREE.SphereGeometry(0.055, 10, 8),
 
   // Armas GRANDES e bem visíveis ao lado do corpo!
   // Tanque: Escudão torre + Martelo de guerra
@@ -190,7 +224,20 @@ const GEO = {
 
   // Assassino: Adagas duplas neon alongadas
   daggerBlade: new THREE.ConeGeometry(0.075, 0.62, 4),
+  daggerGlow: new THREE.ConeGeometry(0.12, 0.72, 4),
   daggerGuard: new THREE.BoxGeometry(0.18, 0.05, 0.07),
+  assassinHood: new THREE.ConeGeometry(0.38, 0.5, 8),
+  assassinCowl: new THREE.SphereGeometry(0.36, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
+  assassinSpine: new THREE.ConeGeometry(0.07, 0.28, 5),
+  assassinShoulder: new THREE.BoxGeometry(0.16, 0.08, 0.28),
+  assassinOrb: new THREE.OctahedronGeometry(0.13, 0),
+  assassinRing: (() => {
+    const g = new THREE.TorusGeometry(0.25, 0.035, 6, 16);
+    g.rotateX(Math.PI / 2);
+    return g;
+  })(),
+  assassinScytheBlade: new THREE.TorusGeometry(0.23, 0.055, 6, 12, Math.PI * 1.35),
+  assassinKatana: new THREE.BoxGeometry(0.06, 1.08, 0.035),
 
   // Mago: Chapéu com faixa dourada + Cajado longo com cristal brilhante
   wizardBrim: new THREE.CylinderGeometry(0.42, 0.45, 0.05, 16),
@@ -209,6 +256,12 @@ const GEO = {
   crossVert: new THREE.BoxGeometry(0.085, 0.36, 0.085),
 };
 
+// Catálogos de peças 3D esculpidas (LatheGeometry / ExtrudeGeometry chanfrada)
+const LEG_VARIANTS: THREE.BufferGeometry[] = SCULPTED_LEGS;
+const ARM_VARIANTS: THREE.BufferGeometry[] = SCULPTED_ARMS;
+const BOOT_VARIANTS: THREE.BufferGeometry[] = SCULPTED_BOOTS;
+const BODY_VARIANTS: THREE.BufferGeometry[] = SCULPTED_BODIES;
+
 const MAT = {
   steel: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0x475569, emissiveIntensity: 0.22, roughness: 0.22, metalness: 0.8 }),
   gold: new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xb45309, emissiveIntensity: 0.35, roughness: 0.24, metalness: 0.85 }),
@@ -226,6 +279,12 @@ const MAT = {
 
   assassinCloak: new THREE.MeshStandardMaterial({ color: 0x6d28d9, emissive: 0x4c1d95, emissiveIntensity: 0.42, roughness: 0.45, metalness: 0.25 }),
   assassinNeon: new THREE.MeshStandardMaterial({ color: 0xf0abfc, emissive: 0xd946ef, emissiveIntensity: 1.0, roughness: 0.15, metalness: 0.3 }),
+  assassinShadow: new THREE.MeshStandardMaterial({ color: 0x17122f, emissive: 0x312e81, emissiveIntensity: 0.55, roughness: 0.58, metalness: 0.28 }),
+  assassinCyan: new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x0891b2, emissiveIntensity: 1.25, roughness: 0.16, metalness: 0.45 }),
+  assassinVenom: new THREE.MeshStandardMaterial({ color: 0x84cc16, emissive: 0x3f6212, emissiveIntensity: 0.75, roughness: 0.25, metalness: 0.34 }),
+  assassinBlood: new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x7f1d1d, emissiveIntensity: 0.68, roughness: 0.32, metalness: 0.48 }),
+  assassinGold: new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xb45309, emissiveIntensity: 0.7, roughness: 0.2, metalness: 0.82 }),
+  assassinGlow: new THREE.MeshBasicMaterial({ color: 0xf5d0fe, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }),
 
   mageRobe: new THREE.MeshStandardMaterial({ color: 0x0891b2, emissive: 0x0e7490, emissiveIntensity: 0.42, roughness: 0.4, metalness: 0.2 }),
   mageHat: new THREE.MeshStandardMaterial({ color: 0x312e81, emissive: 0x1e1b4b, emissiveIntensity: 0.35, roughness: 0.45, metalness: 0.2 }),
@@ -247,228 +306,527 @@ export interface ChibiRig {
   headGroup: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  leftElbow: THREE.Group;
+  rightElbow: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  leftKnee: THREE.Group;
+  rightKnee: THREE.Group;
   /** Cristal do cajado do Mago ou auréola do Curandeiro (gira e pulsa nas magias!). */
   accentMesh?: THREE.Object3D;
+  /** Capa esvoaçante curva (balança suavemente ao vento e nas ações!). */
+  capeMesh?: THREE.Object3D;
   headFaceMat: THREE.MeshStandardMaterial;
   headRimMat: THREE.MeshStandardMaterial;
+  /** Materiais exclusivos de skins customizadas que devem ser descartados no disposeTotem(). */
+  disposableMaterials: THREE.Material[];
   classe: ClassId;
+  /** Identidade visual estável da carta, escolhida pelo id e não pela partida. */
+  skinId: string;
 }
 
-export function createChibiRig(uid: string, char: Character, team: TeamSide): ChibiRig {
+export interface SkinCustomization {
+  body: number;
+  legs: number;
+  arms: number;
+  boots: number;
+  weapon: number;
+  pattern: number;
+  head: number;
+  primary: string;
+  secondary: string;
+}
+
+export const CLASS_DEFAULT_COLORS: Record<ClassId, { primary: string; secondary: string; pattern: number; head: number }> = {
+  tanque: { primary: '#2563eb', secondary: '#38bdf8', pattern: 1, head: 0 },
+  guerreiro: { primary: '#dc2626', secondary: '#fbbf24', pattern: 1, head: 0 },
+  assassino: { primary: '#6d28d9', secondary: '#f0abfc', pattern: 2, head: 0 },
+  mago: { primary: '#0891b2', secondary: '#38f2ff', pattern: 2, head: 6 },
+  curandeiro: { primary: '#e2f7eb', secondary: '#10b981', pattern: 0, head: 7 },
+};
+
+/** 12 paletas harmônicas curadas — garante skins lindas E máximo reaproveitamento de materiais na GPU! */
+export const HARMONIC_PALETTES: ReadonlyArray<{ primary: string; secondary: string }> = [
+  { primary: '#2563eb', secondary: '#38bdf8' }, // Cobalto & Ciano
+  { primary: '#dc2626', secondary: '#fbbf24' }, // Rubro & Ouro
+  { primary: '#6d28d9', secondary: '#f0abfc' }, // Roxo & Neon
+  { primary: '#0891b2', secondary: '#67e8f9' }, // Oceano & Cristal
+  { primary: '#059669', secondary: '#a3e635' }, // Esmeralda & Limão
+  { primary: '#1e293b', secondary: '#f97316' }, // Obsidiana & Fogo
+  { primary: '#be185d', secondary: '#fde047' }, // Carmesim & Solar
+  { primary: '#4338ca', secondary: '#2dd4bf' }, // Índigo & Hextech
+  { primary: '#b45309', secondary: '#fef08a' }, // Bronze & Dourado
+  { primary: '#0f766e', secondary: '#fb7185' }, // Jade & Coral
+  { primary: '#334155', secondary: '#38bdf8' }, // Aço & Gelo
+  { primary: '#7c2d12', secondary: '#fb923c' }, // Magma & Brasa
+];
+
+export const DEFAULT_SKIN_CUSTOMIZATION: SkinCustomization = {
+  body: 0,
+  legs: 0,
+  arms: 0,
+  boots: 0,
+  weapon: 0,
+  pattern: 0,
+  head: 0,
+  primary: '#6d28d9',
+  secondary: '#f0abfc',
+};
+
+/**
+ * Gera uma skin aleatória DETERMINÍSTICA baseada apenas em `charId` + `classe`!
+ * - Toda carta existente e qualquer carta nova ganha automaticamente sua própria skin fixa.
+ * - 100% sincronizada entre todos os jogadores no online sem precisar salvar nada no servidor.
+ */
+export function defaultSkinForCharacter(charId: string, classe: ClassId): SkinCustomization {
+  const h1 = hashSeed(`t-fight-skin-v3:a:${charId}`);
+  const h2 = hashSeed(`t-fight-skin-v3:b:${charId}`);
+  const h3 = hashSeed(`t-fight-skin-v3:c:${charId}`);
+  const pal = HARMONIC_PALETTES[h1 % HARMONIC_PALETTES.length];
+
+  // ~68% das cartas ganham acessório de cabeça estiloso; Magos/Curandeiros priorizam chapéu/auréola!
+  let head = 0;
+  const headRoll = h3 % 100;
+  if (classe === 'mago' && headRoll < 45) head = 6;
+  else if (classe === 'curandeiro' && headRoll < 45) head = 7;
+  else if (headRoll < 68) head = 1 + ((h3 >>> 4) % (HEAD_ACCESSORY_COUNT - 1));
+
+  return {
+    body: (h1 >>> 4) % BODY_VARIANTS.length,
+    legs: (h1 >>> 9) % LEG_VARIANTS.length,
+    arms: (h2 >>> 2) % ARM_VARIANTS.length,
+    boots: (h2 >>> 7) % BOOT_VARIANTS.length,
+    weapon: (h2 >>> 12) % WEAPON_COUNT_PER_CLASS,
+    pattern: (h3 >>> 8) % SKIN_PATTERN_COUNT,
+    head,
+    primary: pal.primary,
+    secondary: pal.secondary,
+  };
+}
+
+export function defaultSkinForClass(classe: ClassId): SkinCustomization {
+  const c = CLASS_DEFAULT_COLORS[classe];
+  return {
+    body: 0,
+    legs: 0,
+    arms: 0,
+    boots: 0,
+    weapon: 0,
+    pattern: c.pattern,
+    head: c.head,
+    primary: c.primary,
+    secondary: c.secondary,
+  };
+}
+
+export const SKIN_SLOT_COUNTS = {
+  body: BODY_VARIANTS.length,
+  legs: LEG_VARIANTS.length,
+  arms: ARM_VARIANTS.length,
+  boots: BOOT_VARIANTS.length,
+  weapon: WEAPON_COUNT_PER_CLASS,
+  pattern: SKIN_PATTERN_COUNT,
+  head: HEAD_ACCESSORY_COUNT,
+} as const;
+
+export const SKIN_VARIANT_LABELS = {
+  body: ['Clássico', 'Esguio', 'Armadura V', 'Colosso', 'Manto Real', 'Samurai', 'Cyber', 'Arcano', 'Gladiador', 'Bastião'],
+  legs: ['Clássico', 'Blindado', 'Robusto', 'Ágil', 'Reforçado', 'Atlético', 'Pesado', 'Cyber', 'Tático', 'Mecha'],
+  arms: ['Clássico', 'Blindado', 'Manopla', 'Ágil', 'Manga Mago', 'Colosso', 'Guerreiro', 'Cyber', 'Pesado', 'Mecha'],
+  boots: ['Clássico', 'Bota Alta', 'Cano Curto', 'Armadura', 'Ponta Fina', 'Pesada', 'Tratorada', 'Cyber', 'Cano Longo', 'Mecha'],
+  weapon: WEAPON_LABELS,
+} as const;
+
+/** Cache compartilhado de materiais pintados (pattern + primary + secondary) — 0 alocação por luta na GPU! */
+const MAX_MAT_CACHE = 96;
+const paintedMatCache = new Map<string, {
+  body: THREE.MeshStandardMaterial;
+  cape: THREE.MeshStandardMaterial;
+  accent: THREE.MeshStandardMaterial;
+}>();
+
+function getSharedPaintedMats(pattern: number, primary: string, secondary: string) {
+  const pIdx = ((pattern % SKIN_PATTERN_COUNT) + SKIN_PATTERN_COUNT) % SKIN_PATTERN_COUNT;
+  const key = `${pIdx}:${primary.toLowerCase()}:${secondary.toLowerCase()}`;
+  const existing = paintedMatCache.get(key);
+  if (existing) return existing;
+
+  if (paintedMatCache.size >= MAX_MAT_CACHE) {
+    const oldest = paintedMatCache.keys().next().value;
+    if (oldest) {
+      const m = paintedMatCache.get(oldest);
+      m?.body.dispose();
+      m?.cape.dispose();
+      m?.accent.dispose();
+      paintedMatCache.delete(oldest);
+    }
+  }
+
+  const map = getSkinPatternTexture(pIdx, primary, secondary);
+  const bumpMap = getPatternBumpTexture(pIdx);
+  const body = new THREE.MeshStandardMaterial({
+    map,
+    bumpMap,
+    bumpScale: 0.028,
+    emissive: new THREE.Color(primary),
+    emissiveIntensity: 0.14,
+    roughness: 0.34,
+    metalness: 0.32,
+  });
+  const cape = new THREE.MeshStandardMaterial({
+    map,
+    bumpMap,
+    bumpScale: 0.02,
+    emissive: new THREE.Color(primary),
+    emissiveIntensity: 0.12,
+    roughness: 0.46,
+    metalness: 0.16,
+    side: THREE.DoubleSide,
+  });
+  const accent = new THREE.MeshStandardMaterial({
+    color: secondary,
+    emissive: secondary,
+    emissiveIntensity: 0.34,
+    roughness: 0.22,
+    metalness: 0.48,
+  });
+  const pack = { body, cape, accent };
+  paintedMatCache.set(key, pack);
+  return pack;
+}
+
+const SKIN_STORAGE_KEY = 't-fight:skin-customizations:v1';
+let skinStorageCache: Record<string, SkinCustomization> | null = null;
+
+function readSkinCustomizations(): Record<string, SkinCustomization> {
+  if (skinStorageCache) return skinStorageCache;
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    skinStorageCache = JSON.parse(localStorage.getItem(SKIN_STORAGE_KEY) ?? '{}') as Record<string, SkinCustomization>;
+    return skinStorageCache;
+  } catch {
+    skinStorageCache = {};
+    return skinStorageCache;
+  }
+}
+
+export function hasCustomSkin(charId: string): boolean {
+  return Boolean(readSkinCustomizations()[charId]);
+}
+
+export function getSavedSkinIds(): Set<string> {
+  return new Set(Object.keys(readSkinCustomizations()));
+}
+
+export function getSkinCustomization(charId: string, classe?: ClassId): SkinCustomization {
+  const saved = readSkinCustomizations()[charId];
+  const base = classe ? defaultSkinForCharacter(charId, classe) : DEFAULT_SKIN_CUSTOMIZATION;
+  return { ...base, ...(saved ?? {}) };
+}
+
+export function saveSkinCustomization(charId: string, value: SkinCustomization) {
+  const all = { ...readSkinCustomizations(), [charId]: { ...value } };
+  skinStorageCache = all;
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(SKIN_STORAGE_KEY, JSON.stringify(all));
+  }
+}
+
+export function resetSkinCustomization(charId: string) {
+  const all = { ...readSkinCustomizations() };
+  delete all[charId];
+  skinStorageCache = all;
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(SKIN_STORAGE_KEY, JSON.stringify(all));
+  }
+}
+
+const ASSASSIN_SKINS: readonly AssassinSkin[] = [
+  'ninja-sombra',
+  'cyber-phantom',
+  'veneno',
+  'ceifador',
+  'samurai-neon',
+  'carrasco',
+];
+
+const CLASS_SKINS: Record<ClassId, readonly string[]> = {
+  tanque: ['tanque-guardiao', 'tanque-colosso'],
+  guerreiro: ['guerreiro-paladino', 'guerreiro-viking'],
+  assassino: ASSASSIN_SKINS,
+  mago: ['mago-arcano', 'mago-tecno'],
+  curandeiro: ['curandeiro-lumina', 'curandeiro-natureza'],
+};
+
+/** A mesma carta sempre recebe a mesma skin, inclusive quando aparece em outra partida. */
+export function skinForCharacter(char: Character): string {
+  const variants = CLASS_SKINS[char.classe];
+  return variants[hashSeed(`t-fight-skin-v2:${char.id}`) % variants.length];
+}
+
+export function createChibiRig(uid: string, char: Character, team: TeamSide, customization?: SkinCustomization): ChibiRig {
   const root = new THREE.Group();
   root.position.y = 0.2;
+  if (char.classe === 'assassino') root.scale.setScalar(1.04);
 
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
   const cls = char.classe;
+  const skinId = skinForCharacter(char);
+  const savedCustom = readSkinCustomizations()[char.id];
+  const baseSkin = defaultSkinForCharacter(char.id, cls);
+  const custom = customization ?? (savedCustom ? { ...baseSkin, ...savedCustom } : baseSkin);
   const teamHex = team === 0 ? 0x38bdf8 : 0xff3b5c;
 
-  // Pernas articuladas com botas (pivô no quadril y = 0.56!)
-  const legMat =
-    cls === 'tanque'
-      ? MAT.steel
-      : cls === 'guerreiro'
-        ? MAT.warriorTrim
-        : cls === 'assassino'
-          ? MAT.assassinCloak
-          : MAT.pants;
+  // Materiais pintados 100% compartilhados em cache (zero alocação e zero dispose redundante!)
+  const disposableMaterials: THREE.Material[] = [];
+  const shared = getSharedPaintedMats(custom.pattern ?? 0, custom.primary, custom.secondary);
+  const customPrimary = shared.body;
+  const customCapeMat = shared.cape;
+  const customSecondary = shared.accent;
+
+  // Pernas articuladas em 2 segmentos (Quadril → Coxa → Joelho → Canela + Bota!)
+  const legMat = customPrimary;
+  const bootMat = customSecondary;
 
   const makeLeg = (x: number) => {
     const legGroup = new THREE.Group();
     legGroup.position.set(x, 0.56, 0);
-    const shin = new THREE.Mesh(GEO.leg, legMat);
-    shin.position.y = -0.22;
-    const boot = new THREE.Mesh(GEO.boot, MAT.boots);
-    boot.position.set(0, -0.46, 0.05);
-    legGroup.add(shin, boot);
-    return legGroup;
+    const legGeo = LEG_VARIANTS[custom.legs % LEG_VARIANTS.length];
+
+    // Coxa (metade superior)
+    const thigh = new THREE.Mesh(legGeo, legMat);
+    thigh.position.y = -0.11;
+    thigh.scale.set(0.95, 0.54, 0.95);
+
+    // Junta do joelho + pivô articulado da canela/bota
+    const kneeJoint = new THREE.Mesh(GEO.joint, legMat);
+    kneeJoint.position.y = -0.22;
+
+    const kneeGroup = new THREE.Group();
+    kneeGroup.position.set(0, -0.22, 0);
+
+    const shin = new THREE.Mesh(legGeo, legMat);
+    shin.position.y = -0.11;
+    shin.scale.set(0.86, 0.54, 0.86);
+
+    const boot = new THREE.Mesh(BOOT_VARIANTS[custom.boots % BOOT_VARIANTS.length], bootMat);
+    boot.position.set(0, -0.24, 0.04);
+    kneeGroup.add(shin, boot);
+
+    legGroup.add(thigh, kneeJoint, kneeGroup);
+    return { legGroup, kneeGroup };
   };
-  const leftLeg = makeLeg(-0.17);
-  const rightLeg = makeLeg(0.17);
+  const leftLegParts = makeLeg(-0.18);
+  const rightLegParts = makeLeg(0.18);
+  const leftLeg = leftLegParts.legGroup;
+  const rightLeg = rightLegParts.legGroup;
+  const leftKnee = leftLegParts.kneeGroup;
+  const rightKnee = rightLegParts.kneeGroup;
   bodyGroup.add(leftLeg, rightLeg);
 
-  // Tronco + Armadura/Túnica bem colorida e legível!
-  const torsoMat =
-    cls === 'tanque'
-      ? MAT.tankArmor
-      : cls === 'guerreiro'
-        ? MAT.warriorArmor
-        : cls === 'assassino'
-          ? MAT.assassinCloak
-          : cls === 'mago'
-            ? MAT.mageRobe
-            : MAT.healerRobe;
+  // Tronco esculpido + Textura pintada com gradiente e estampa!
+  const torsoMat = customPrimary;
+  const trimMat = customSecondary;
 
-  const torso = new THREE.Mesh(cls === 'tanque' ? GEO.torsoTank : GEO.torso, torsoMat);
+  const bodyGeometry = custom.body === 0 && cls === 'tanque'
+    ? BODY_VARIANTS[3] // Colosso para Tanque padrão
+    : BODY_VARIANTS[custom.body % BODY_VARIANTS.length];
+  if (!bodyGeometry.boundingBox) bodyGeometry.computeBoundingBox();
+  const torso = new THREE.Mesh(bodyGeometry, torsoMat);
   torso.position.y = 0.88;
+  const torsoScaleZ = cls === 'assassino' ? 0.90 : 1;
+  if (cls === 'assassino') torso.scale.set(0.88, 1.02, torsoScaleZ);
   torso.userData = { unitUid: uid };
   bodyGroup.add(torso);
 
-  // Saia do manto para Mago e Curandeiro
-  if (cls === 'mago' || cls === 'curandeiro') {
-    const skirt = new THREE.Mesh(GEO.robeSkirt, cls === 'curandeiro' ? MAT.healerTrim : MAT.mageRobe);
+  // Saia do manto para Mago e Curandeiro (apenas no corpo padrão)
+  if ((cls === 'mago' || cls === 'curandeiro') && custom.body === 0) {
+    const skirt = new THREE.Mesh(GEO.robeSkirt, torsoMat);
     skirt.position.y = 0.48;
     bodyGroup.add(skirt);
   }
 
-  // Peitoral metálico para Tanque e Guerreiro
-  if (cls === 'tanque' || cls === 'guerreiro') {
-    const plate = new THREE.Mesh(GEO.chestPlate, cls === 'tanque' ? MAT.tankTrim : MAT.warriorTrim);
-    plate.position.set(0, 0.94, 0.08);
-    bodyGroup.add(plate);
-  }
-
   // Cinto dourado + fivela (marca bem a cintura do bonequinho!)
+  const bodyHalfZ = Math.max(0.22, (bodyGeometry.boundingBox?.max.z ?? 0.25) * torsoScaleZ);
   const belt = new THREE.Mesh(GEO.belt, MAT.gold);
   belt.position.y = 0.62;
   const buckle = new THREE.Mesh(GEO.beltBuckle, MAT.steel);
-  buckle.position.set(0, 0.62, 0.24);
+  buckle.position.set(0, 0.62, Math.max(0.24, bodyHalfZ * 0.86));
   bodyGroup.add(belt, buckle);
 
-  // Número OVR estilo camisa/brasão na FRENTE e nas COSTAS do corpo!
-  const ovrMat = getOvrBadgeMat(char.ovr);
-  const frontZ = cls === 'tanque' ? 0.30 : cls === 'guerreiro' ? 0.26 : 0.25;
-  const backZ = cls === 'tanque' ? -0.28 : -0.24;
-  const frontOvr = new THREE.Mesh(GEO.ovrPlate, ovrMat);
-  frontOvr.position.set(0, 0.92, frontZ);
-  const backOvr = new THREE.Mesh(GEO.ovrPlate, ovrMat);
-  backOvr.position.set(0, 0.92, backZ);
-  backOvr.rotation.y = Math.PI;
-  bodyGroup.add(frontOvr, backOvr);
+  // Capa esvoaçante curva para Assassino e Guerreiro (com pivô nos ombros e balanço suave!)
+  const hasCape = cls === 'assassino' || cls === 'guerreiro';
+  let capeMesh: THREE.Object3D | undefined;
+  if (hasCape) {
+    const cape = new THREE.Mesh(GEO.cape, customCapeMat);
+    cape.position.set(0, 1.10, -Math.max(0.22, bodyHalfZ + 0.01));
+    cape.rotation.x = 0.18;
+    bodyGroup.add(cape);
+    capeMesh = cape;
+  }
 
-  // Ombreiras
+  // Número OVR estilo brasão na FRENTE e nas COSTAS (quando há capa, vai bordado fora da capa sem nunca atravessar!)
+  const ovrMat = getOvrBadgeMat(char.ovr);
+  const frontZ = Math.max(0.25, bodyHalfZ + 0.025);
+  const frontOvr = new THREE.Mesh(GEO.ovrPlate, ovrMat);
+  frontOvr.position.set(0, 0.90, frontZ);
+  bodyGroup.add(frontOvr);
+
+  const backOvr = new THREE.Mesh(GEO.ovrPlate, ovrMat);
+  backOvr.rotation.y = Math.PI;
+  if (capeMesh) {
+    // Acompanha o balanço da capa pelo lado externo (costas), nunca corta a malha!
+    backOvr.position.set(0, -0.32, -0.145);
+    backOvr.rotation.x = 0.16;
+    capeMesh.add(backOvr);
+  } else {
+    backOvr.position.set(0, 0.90, -Math.max(0.25, bodyHalfZ + 0.025));
+    bodyGroup.add(backOvr);
+  }
+
+  // Ombreiras curvas blindadas (mais compactas no Curandeiro!)
   if (cls === 'tanque' || cls === 'guerreiro' || cls === 'curandeiro') {
-    const pMat = cls === 'tanque' ? MAT.tankTrim : cls === 'guerreiro' ? MAT.gold : MAT.healerTrim;
+    const pMat = trimMat ?? (cls === 'tanque' ? MAT.tankTrim : cls === 'guerreiro' ? MAT.gold : MAT.healerTrim);
+    const pScale = cls === 'curandeiro' ? 0.72 : 1;
+    const pX = cls === 'curandeiro' ? 0.35 : 0.40;
     const lp = new THREE.Mesh(GEO.pauldron, pMat);
-    lp.position.set(-0.36, 1.12, 0);
+    lp.position.set(-pX, 1.14, 0);
+    lp.rotation.z = 0.36;
+    lp.scale.setScalar(pScale);
     const rp = new THREE.Mesh(GEO.pauldron, pMat);
-    rp.position.set(0.36, 1.12, 0);
+    rp.position.set(pX, 1.14, 0);
+    rp.rotation.z = -0.36;
+    rp.scale.setScalar(pScale);
     bodyGroup.add(lp, rp);
   }
 
-  // Capa nas costas para Assassino e Guerreiro
-  if (cls === 'assassino' || cls === 'guerreiro') {
-    const cape = new THREE.Mesh(GEO.cape, cls === 'assassino' ? MAT.assassinCloak : MAT.warriorArmor);
-    cape.position.set(0, 0.78, -0.24);
-    cape.rotation.x = 0.22;
-    bodyGroup.add(cape);
-  }
-
-  // Pescoço separando o tronco da cabeça
+  // Pescoço conectando certinho o tronco ao medalhão da cabeça (sem vão!)
   const neck = new THREE.Mesh(GEO.neck, MAT.glove);
   neck.position.y = 1.24;
   bodyGroup.add(neck);
 
-  // Braços articulados abertos para fora (super visíveis mesmo de cima!)
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.4, 1.1, 0.04);
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.4, 1.1, 0.04);
+  // Braços articulados em 2 segmentos (Ombro colado na lateral do tronco → Cotovelo → Mão + Arma!)
+  // Ombros mais compactos/elegantes em Curandeiro, Assassino e Mago!
+  const isSlimShoulders = cls === 'curandeiro' || cls === 'assassino' || cls === 'mago';
+  const armWidthScale = isSlimShoulders ? 0.78 : 0.92;
+  const forearmWidthScale = isSlimShoulders ? 0.72 : 0.84;
+  const makeArm = (side: -1 | 1) => {
+    const armGroup = new THREE.Group();
+    armGroup.position.set(side * (isSlimShoulders ? 0.31 : 0.34), 1.08, 0.02);
+    const armGeo = ARM_VARIANTS[custom.arms % ARM_VARIANTS.length];
 
-  const lArmMesh = new THREE.Mesh(GEO.arm, torsoMat);
-  lArmMesh.position.y = -0.18;
-  const lHand = new THREE.Mesh(GEO.hand, MAT.glove);
-  lHand.position.y = -0.38;
-  leftArm.add(lArmMesh, lHand);
+    const shoulderJoint = new THREE.Mesh(GEO.joint, torsoMat);
+    shoulderJoint.scale.setScalar(isSlimShoulders ? 0.74 : 1.02);
 
-  const rArmMesh = new THREE.Mesh(GEO.arm, torsoMat);
-  rArmMesh.position.y = -0.18;
-  const rHand = new THREE.Mesh(GEO.hand, MAT.glove);
-  rHand.position.y = -0.38;
-  rightArm.add(rArmMesh, rHand);
+    const upperArm = new THREE.Mesh(armGeo, torsoMat);
+    upperArm.position.y = -0.10;
+    upperArm.scale.set(armWidthScale, 0.54, armWidthScale);
 
+    const elbowJoint = new THREE.Mesh(GEO.joint, torsoMat);
+    elbowJoint.position.y = -0.20;
+    elbowJoint.scale.setScalar(isSlimShoulders ? 0.72 : 0.88);
+
+    const elbowGroup = new THREE.Group();
+    elbowGroup.position.set(0, -0.20, 0);
+
+    const forearm = new THREE.Mesh(armGeo, torsoMat);
+    forearm.position.y = -0.10;
+    forearm.scale.set(forearmWidthScale, 0.52, forearmWidthScale);
+
+    const hand = new THREE.Mesh(GEO.hand, MAT.glove);
+    hand.position.y = -0.21;
+    if (isSlimShoulders) hand.scale.setScalar(0.88);
+    elbowGroup.add(forearm, hand);
+
+    armGroup.add(shoulderJoint, upperArm, elbowJoint, elbowGroup);
+    return { armGroup, elbowGroup };
+  };
+  const leftArmParts = makeArm(-1);
+  const rightArmParts = makeArm(1);
+  const leftArm = leftArmParts.armGroup;
+  const rightArm = rightArmParts.armGroup;
+  const leftElbow = leftArmParts.elbowGroup;
+  const rightElbow = rightArmParts.elbowGroup;
   bodyGroup.add(leftArm, rightArm);
 
-  // Armas GRANDES seguradas bem abertas ao lado do corpo!
-  if (cls === 'tanque') {
-    // Escudão torre com cruz dourada na mão esquerda
-    const shieldGroup = new THREE.Group();
-    shieldGroup.position.set(-0.18, -0.32, 0.26);
-    shieldGroup.rotation.y = 0.25;
-    const shield = new THREE.Mesh(GEO.towerShield, MAT.tankTrim);
-    const cv = new THREE.Mesh(GEO.shieldCrossV, MAT.gold);
-    const ch = new THREE.Mesh(GEO.shieldCrossH, MAT.gold);
-    shieldGroup.add(shield, cv, ch);
-    leftArm.add(shieldGroup);
+  // Arsenal 3D Esculpido (40 armas multi-peça + 3 escudos estilizados) presas na MÃO!
+  const weaponMats = {
+    steel: MAT.steel,
+    gold: MAT.gold,
+    wood: MAT.wood,
+    primary: torsoMat,
+    accent: trimMat ?? (
+      cls === 'tanque'
+        ? MAT.tankTrim
+        : cls === 'guerreiro'
+          ? MAT.warriorTrim
+          : cls === 'assassino'
+            ? MAT.assassinNeon
+            : cls === 'mago'
+              ? MAT.mageCrystal
+              : MAT.healerLight
+    ),
+    glow: MAT.assassinGlow,
+  };
 
-    // Martelo de guerra grande na mão direita
-    const hammer = new THREE.Group();
-    hammer.position.set(0.12, -0.34, 0.14);
-    hammer.rotation.set(0.35, 0, -0.25);
-    const handle = new THREE.Mesh(GEO.hammerHandle, MAT.wood);
-    handle.position.y = 0.32;
-    const head = new THREE.Mesh(GEO.hammerHead, MAT.steel);
-    head.position.y = 0.72;
-    hammer.add(handle, head);
-    rightArm.add(hammer);
-  } else if (cls === 'guerreiro') {
-    // Espadão gigante erguido na mão direita
-    const sword = new THREE.Group();
-    sword.position.set(0.14, -0.36, 0.12);
-    sword.rotation.set(0.28, 0, -0.32);
-    const blade = new THREE.Mesh(GEO.swordBlade, MAT.steel);
-    blade.position.y = 0.62;
-    const tip = new THREE.Mesh(GEO.swordTip, MAT.steel);
-    tip.position.y = 1.24;
-    tip.rotation.y = Math.PI / 4;
-    const guard = new THREE.Mesh(GEO.swordGuard, MAT.gold);
-    guard.position.y = 0.08;
-    const grip = new THREE.Mesh(GEO.swordHandle, MAT.wood);
-    grip.position.y = -0.08;
-    sword.add(blade, tip, guard, grip);
-    rightArm.add(sword);
-  } else if (cls === 'assassino') {
-    // Duas adagas neon bem abertas dos dois lados!
-    const makeDagger = (side: number) => {
-      const dg = new THREE.Group();
-      dg.position.set(side * 0.1, -0.36, 0.2);
-      dg.rotation.set(Math.PI * 0.42, 0, -side * 0.35);
-      const blade = new THREE.Mesh(GEO.daggerBlade, MAT.assassinNeon);
-      blade.position.y = 0.3;
-      const guard = new THREE.Mesh(GEO.daggerGuard, MAT.gold);
-      dg.add(blade, guard);
-      return dg;
-    };
-    leftArm.add(makeDagger(-1));
-    rightArm.add(makeDagger(1));
-  }
   let accentMesh: THREE.Object3D | undefined;
-  if (cls === 'mago') {
-    // Cajado longo com cristal brilhante na mão direita
-    const staff = new THREE.Group();
-    staff.position.set(0.18, -0.34, 0.1);
-    staff.rotation.set(0.18, 0, -0.22);
-    const shaft = new THREE.Mesh(GEO.staffShaft, MAT.wood);
-    shaft.position.y = 0.42;
-    const orb = new THREE.Mesh(GEO.staffOrb, MAT.mageCrystal);
-    orb.position.y = 1.18;
-    accentMesh = orb;
-    staff.add(shaft, orb);
-    rightArm.add(staff);
+
+  if (cls === 'tanque') {
+    const shieldGroup = buildTankShield(custom.weapon, weaponMats);
+    // Compensa a dobra do antebraço (-1.43 rad) e abre o escudo bem voltado PRA FRENTE (+Z)!
+    shieldGroup.position.set(-0.08, -0.20, 0.12);
+    shieldGroup.rotation.order = 'XZY';
+    shieldGroup.rotation.set(1.42, -0.58, 0.06);
+    leftElbow.add(shieldGroup);
+
+    const built = buildTankWeapon(custom.weapon, weaponMats);
+    // Ordem XZY: Y = -Math.PI/2 gira o fio (+X) para +Z (PRA FRENTE, longe do rosto do boneco!)
+    built.group.position.set(0, -0.21, 0);
+    built.group.rotation.order = 'XZY';
+    built.group.rotation.set(1.78, -Math.PI / 2, -0.22);
+    rightElbow.add(built.group);
+  } else if (cls === 'guerreiro') {
+    const built = buildWarriorWeapon(custom.weapon, weaponMats);
+    // Ordem XZY: Y = -Math.PI/2 gira o fio (+X) da espada/machado/alabarda para +Z (PRA FRENTE!)
+    built.group.position.set(0, -0.21, 0);
+    built.group.rotation.order = 'XZY';
+    built.group.rotation.set(1.88, -Math.PI / 2, -0.26);
+    rightElbow.add(built.group);
+  } else if (cls === 'assassino') {
+    const leftW = buildAssassinWeapon(custom.weapon, -1, weaponMats);
+    leftW.group.position.set(0, -0.21, 0);
+    leftW.group.rotation.order = 'XZY';
+    leftW.group.rotation.set(1.48, 0, 0.58);
+    leftElbow.add(leftW.group);
+
+    const rightW = buildAssassinWeapon(custom.weapon, 1, weaponMats);
+    rightW.group.position.set(0, -0.21, 0);
+    rightW.group.rotation.order = 'XZY';
+    rightW.group.rotation.set(1.48, 0, -0.58);
+    rightElbow.add(rightW.group);
+  } else if (cls === 'mago') {
+    const built = buildMageWeapon(custom.weapon, weaponMats);
+    // Mão segurando na base do cajado, cristal apontando pra cima e pra frente!
+    built.group.position.set(0, -0.21, 0);
+    built.group.rotation.set(1.82, 0, -0.18);
+    accentMesh = built.accentMesh;
+    rightElbow.add(built.group);
   } else if (cls === 'curandeiro') {
-    // Báculo sagrado longo com cruz luminosa na mão direita
-    const staff = new THREE.Group();
-    staff.position.set(0.18, -0.34, 0.1);
-    staff.rotation.set(0.18, 0, -0.22);
-    const shaft = new THREE.Mesh(GEO.staffShaft, MAT.gold);
-    shaft.position.y = 0.42;
-    const hBar = new THREE.Mesh(GEO.crossBar, MAT.healerLight);
-    hBar.position.y = 1.18;
-    const vBar = new THREE.Mesh(GEO.crossVert, MAT.healerLight);
-    vBar.position.y = 1.18;
-    staff.add(shaft, hBar, vBar);
-    rightArm.add(staff);
+    const built = buildHealerWeapon(custom.weapon, weaponMats);
+    // Mão segurando na base do báculo, topo apontando pra cima e pra frente!
+    built.group.position.set(0, -0.21, 0);
+    built.group.rotation.set(1.82, 0, -0.18);
+    accentMesh = built.accentMesh;
+    rightElbow.add(built.group);
   }
 
-  // Cabeça em medalhão 3D posicionada ALTA (y = 1.66) com ordem YXZ:
-  // Primeiro alinha Y pra câmera (-facingY) e DEPOIS inclina pra cima (-0.28), assim o rosto e o chapéu nunca tampam a foto!
+  // Cabeça em medalhão 3D conectada ao pescoço (y = 1.66) com ordem YXZ:
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 1.66, -0.02);
   headGroup.rotation.order = 'YXZ';
-  headGroup.rotation.x = -0.28;
+  headGroup.rotation.x = -0.42;
   bodyGroup.add(headGroup);
 
   const headRimMat = new THREE.MeshStandardMaterial({
@@ -498,23 +856,18 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide): Ch
   backFace.userData = { unitUid: uid };
   headGroup.add(frontFace, backFace);
 
-  // Chapéu de Mago (levemente recuado pra trás para o rosto do meme ficar 100% visível!) e Auréola do Curandeiro
-  if (cls === 'mago') {
-    const hatGroup = new THREE.Group();
-    hatGroup.position.set(0, 0.49, -0.06);
-    hatGroup.rotation.set(-0.22, 0, -0.14);
-    const brim = new THREE.Mesh(GEO.wizardBrim, MAT.mageHat);
-    const band = new THREE.Mesh(GEO.wizardBand, MAT.gold);
-    band.position.set(0, 0.06, 0);
-    const cone = new THREE.Mesh(GEO.wizardCone, MAT.mageHat);
-    cone.position.set(0, 0.27, 0);
-    hatGroup.add(brim, band, cone);
-    headGroup.add(hatGroup);
-  } else if (cls === 'curandeiro') {
-    const halo = new THREE.Mesh(GEO.healerHalo, MAT.healerGold);
-    halo.position.set(0, 0.58, 0);
-    accentMesh = halo;
-    headGroup.add(halo);
+  // Acessório de Cabeça (14 opções universais posicionadas no topo do medalhão — nunca tampam o rosto!)
+  const headId = custom.head ?? baseSkin.head;
+  const headAccessory = buildHeadAccessory(headId, {
+    primary: customPrimary,
+    secondary: trimMat,
+    gold: MAT.gold,
+    steel: MAT.steel,
+    haloGold: trimMat,
+  });
+  if (headAccessory) {
+    headGroup.add(headAccessory.group);
+    if (headAccessory.accentMesh && !accentMesh) accentMesh = headAccessory.accentMesh;
   }
 
   return {
@@ -523,12 +876,19 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide): Ch
     headGroup,
     leftArm,
     rightArm,
+    leftElbow,
+    rightElbow,
     leftLeg,
     rightLeg,
+    leftKnee,
+    rightKnee,
     accentMesh,
+    capeMesh,
     headFaceMat,
     headRimMat,
+    disposableMaterials,
     classe: cls,
+    skinId,
   };
 }
 
@@ -572,7 +932,7 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
     facingY = 0,
   } = state;
 
-  // Reset base limpo antes de compor a pose do frame
+  // Reset base limpo de todas as 8 articulações antes de compor a pose do frame
   let bodyY = 0;
   let bodyRotX = 0;
   let bodyRotY = 0;
@@ -581,36 +941,173 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
   let scaleY = 1;
   let scaleZ = 1;
 
-  // 1. Base: Stun (tonto) / Caminhada (corrida saltitante) / Idle (respiração viva)
+  rig.leftLeg.rotation.set(0, 0, 0);
+  rig.rightLeg.rotation.set(0, 0, 0);
+  rig.leftKnee.rotation.set(0, 0, 0);
+  rig.rightKnee.rotation.set(0, 0, 0);
+  // Atenção ao sinal de Z: braço aponta em -Y, então leftArm.z < 0 abre pra FORA e rightArm.z > 0 abre pra FORA!
+  rig.leftArm.rotation.set(0, 0, -0.28);
+  rig.rightArm.rotation.set(0, 0, 0.28);
+  rig.leftElbow.rotation.set(0, 0, 0);
+  rig.rightElbow.rotation.set(0, 0, 0);
+
+  // 1. Base: Stun / Caminhada por classe / Idle com postura exclusiva por classe!
   if (stunned) {
     const dizzy = time * 11 + phaseOffset;
-    bodyY = 0.02;
+    bodyY = -0.02;
     bodyRotZ = Math.sin(dizzy) * 0.22;
     bodyRotX = Math.cos(dizzy) * 0.14;
-    rig.leftLeg.rotation.x = 0;
-    rig.rightLeg.rotation.x = 0;
-    rig.leftArm.rotation.set(0.3, 0, 0.55 + Math.sin(dizzy) * 0.25);
-    rig.rightArm.rotation.set(0.3, 0, -0.55 - Math.sin(dizzy) * 0.25);
+    rig.leftLeg.rotation.set(-0.2, 0, -0.08);
+    rig.rightLeg.rotation.set(-0.2, 0, 0.08);
+    rig.leftKnee.rotation.x = 0.35;
+    rig.rightKnee.rotation.x = 0.35;
+    rig.leftArm.rotation.set(-0.3, 0, -0.72 - Math.sin(dizzy) * 0.25);
+    rig.rightArm.rotation.set(-0.3, 0, 0.72 + Math.sin(dizzy) * 0.25);
+    rig.leftElbow.rotation.x = -0.7;
+    rig.rightElbow.rotation.x = -0.7;
   } else if (walking) {
-    const stride = Math.sin(time * 18 + phaseOffset);
-    bodyY = Math.abs(stride) * 0.18;
-    bodyRotX = 0.14;
-    bodyRotZ = stride * 0.13;
-    rig.leftLeg.rotation.x = stride * 0.85;
-    rig.rightLeg.rotation.x = -stride * 0.85;
-    rig.leftArm.rotation.set(-stride * 0.65, 0, 0.28);
-    rig.rightArm.rotation.set(stride * 0.65, 0, -0.28);
+    const stride = Math.sin(time * 16 + phaseOffset);
+    const liftL = Math.max(0, -stride);
+    const liftR = Math.max(0, stride);
+
+    if (rig.classe === 'assassino') {
+      // Corrida NARUTO: tronco bem inclinado pra frente + braços esticados pra TRÁS e ABERTOS pros lados!
+      bodyY = -0.09 + Math.abs(stride) * 0.13;
+      bodyRotX = 0.44;
+      bodyRotZ = stride * 0.08;
+      rig.leftLeg.rotation.set(stride * 0.85 - 0.35, 0, -0.10);
+      rig.rightLeg.rotation.set(-stride * 0.85 - 0.35, 0, 0.10);
+      rig.leftKnee.rotation.x = 0.55 + liftL * 0.95;
+      rig.rightKnee.rotation.x = 0.55 + liftR * 0.95;
+      rig.leftArm.rotation.set(1.18 + stride * 0.10, 0, -0.44);
+      rig.rightArm.rotation.set(1.18 - stride * 0.10, 0, 0.44);
+      rig.leftElbow.rotation.x = 0.06;
+      rig.rightElbow.rotation.x = 0.06;
+    } else if (rig.classe === 'mago') {
+      // Mago desliza misticamente flutuando acima do chão, cajado à frente!
+      const glide = Math.sin(time * 6 + phaseOffset);
+      bodyY = 0.16 + glide * 0.06;
+      bodyRotX = 0.18;
+      bodyRotZ = glide * 0.06;
+      rig.leftLeg.rotation.set(0.28 + glide * 0.1, 0, -0.06);
+      rig.rightLeg.rotation.set(0.42 - glide * 0.1, 0, 0.06);
+      rig.leftKnee.rotation.x = 0.45;
+      rig.rightKnee.rotation.x = 0.55;
+      rig.rightArm.rotation.set(-0.55, 0, 0.34);
+      rig.rightElbow.rotation.x = -0.72;
+      rig.leftArm.rotation.set(-0.25, 0, -0.48);
+      rig.leftElbow.rotation.x = -0.55;
+    } else if (rig.classe === 'tanque') {
+      // Marcha pesada com escudo firme à frente e martelo no ombro!
+      const stomp = Math.sin(time * 12 + phaseOffset);
+      bodyY = Math.abs(stomp) * 0.10;
+      bodyRotX = 0.12;
+      bodyRotZ = stomp * 0.09;
+      rig.leftLeg.rotation.set(stomp * 0.65, 0, -0.08);
+      rig.rightLeg.rotation.set(-stomp * 0.65, 0, 0.08);
+      rig.leftKnee.rotation.x = Math.max(0, -stomp) * 0.75 + 0.15;
+      rig.rightKnee.rotation.x = Math.max(0, stomp) * 0.75 + 0.15;
+      rig.leftArm.rotation.set(-0.48, 0.35, -0.22);
+      rig.leftElbow.rotation.x = -0.85;
+      rig.rightArm.rotation.set(-0.5 + stomp * 0.35, 0, 0.38);
+      rig.rightElbow.rotation.x = -0.75;
+    } else if (rig.classe === 'guerreiro') {
+      // Corrida decidida segurando o espadão pronto ao lado!
+      bodyY = Math.abs(stride) * 0.15;
+      bodyRotX = 0.20;
+      bodyRotZ = stride * 0.10;
+      rig.leftLeg.rotation.set(stride * 0.78, 0, -0.06);
+      rig.rightLeg.rotation.set(-stride * 0.78, 0, 0.06);
+      rig.leftKnee.rotation.x = 0.2 + liftL * 0.85;
+      rig.rightKnee.rotation.x = 0.2 + liftR * 0.85;
+      rig.leftArm.rotation.set(-stride * 0.55, 0, -0.38);
+      rig.leftElbow.rotation.x = -0.55;
+      rig.rightArm.rotation.set(-0.45 + stride * 0.25, 0, 0.45);
+      rig.rightElbow.rotation.x = -0.85;
+    } else {
+      // Curandeiro: corrida leve segurando o báculo alto!
+      bodyY = Math.abs(stride) * 0.14;
+      bodyRotX = 0.12;
+      bodyRotZ = stride * 0.08;
+      rig.leftLeg.rotation.set(stride * 0.7, 0, -0.05);
+      rig.rightLeg.rotation.set(-stride * 0.7, 0, 0.05);
+      rig.leftKnee.rotation.x = 0.15 + liftL * 0.75;
+      rig.rightKnee.rotation.x = 0.15 + liftR * 0.75;
+      rig.leftArm.rotation.set(-stride * 0.45, 0, -0.36);
+      rig.leftElbow.rotation.x = -0.5;
+      rig.rightArm.rotation.set(-0.65, 0, 0.34);
+      rig.rightElbow.rotation.x = -0.7;
+    }
   } else {
-    const speed = hasted ? 6.5 : 3.2;
+    // POSTURAS IDLE EXCLUSIVAS POR CLASSE!
+    const speed = hasted ? 6.2 : 3.0;
     const breath = Math.sin(time * speed + phaseOffset);
-    bodyY = breath * (hasted ? 0.05 : 0.032);
-    bodyRotX = hasted ? 0.1 : 0;
-    bodyRotZ = Math.sin(time * (hasted ? 4.2 : 1.9) + phaseOffset) * (hasted ? 0.06 : 0.03);
-    rig.leftLeg.rotation.x = 0;
-    rig.rightLeg.rotation.x = 0;
-    const sway = breath * (hasted ? 0.22 : 0.14);
-    rig.rightArm.rotation.set(sway, 0, -0.26);
-    rig.leftArm.rotation.set(-sway, 0, 0.26);
+
+    if (rig.classe === 'assassino') {
+      // ASSASSINO PARADO: tronco ereto equilibrado, leve flexão de joelhos e braços/lâminas bem abertos pra fora!
+      bodyY = -0.04 + breath * 0.022;
+      bodyRotX = 0.05 + breath * 0.015;
+      bodyRotY = -0.08;
+      rig.leftLeg.rotation.set(-0.30, 0, -0.12);
+      rig.rightLeg.rotation.set(-0.18, 0, 0.12);
+      rig.leftKnee.rotation.x = 0.54;
+      rig.rightKnee.rotation.x = 0.36;
+      rig.leftArm.rotation.set(0.24 + breath * 0.07, 0, -0.58);
+      rig.rightArm.rotation.set(0.24 - breath * 0.07, 0, 0.58);
+      rig.leftElbow.rotation.x = -0.28;
+      rig.rightElbow.rotation.x = -0.28;
+    } else if (rig.classe === 'guerreiro') {
+      // GUERREIRO: base firme semi-agachada de espadachim + espadão erguido ao lado!
+      bodyY = -0.03 + breath * 0.025;
+      bodyRotX = 0.08;
+      bodyRotY = -0.16;
+      rig.leftLeg.rotation.set(-0.22, 0, -0.12);
+      rig.rightLeg.rotation.set(0.10, 0, 0.12);
+      rig.leftKnee.rotation.x = 0.38;
+      rig.rightKnee.rotation.x = 0.20;
+      rig.leftArm.rotation.set(-0.24 + breath * 0.08, 0, -0.40);
+      rig.leftElbow.rotation.x = -0.62;
+      rig.rightArm.rotation.set(-0.58 - breath * 0.08, 0, 0.48);
+      rig.rightElbow.rotation.set(-0.88, 0, 0);
+    } else if (rig.classe === 'tanque') {
+      // TANQUE: postura pesada de muralha com escudão firme na frente e martelo pronto!
+      bodyY = -0.04 + breath * 0.02;
+      bodyRotX = 0.06;
+      bodyRotY = 0.12;
+      rig.leftLeg.rotation.set(-0.20, 0, -0.12);
+      rig.rightLeg.rotation.set(-0.14, 0, 0.12);
+      rig.leftKnee.rotation.x = 0.34;
+      rig.rightKnee.rotation.x = 0.26;
+      rig.leftArm.rotation.set(-0.55 + breath * 0.05, 0.45, -0.25);
+      rig.leftElbow.rotation.x = -0.88;
+      rig.rightArm.rotation.set(-0.48 - breath * 0.07, 0, 0.44);
+      rig.rightElbow.rotation.x = -0.82;
+    } else if (rig.classe === 'mago') {
+      // MAGO: postura mística levitando suave, cajado erguido à frente e mão esquerda canalizando!
+      bodyY = 0.10 + breath * 0.055;
+      bodyRotX = 0.04;
+      bodyRotZ = Math.sin(time * 1.8 + phaseOffset) * 0.035;
+      rig.leftLeg.rotation.set(0.14 + breath * 0.06, 0, -0.06);
+      rig.rightLeg.rotation.set(0.24 - breath * 0.06, 0, 0.06);
+      rig.leftKnee.rotation.x = 0.32;
+      rig.rightKnee.rotation.x = 0.42;
+      rig.leftArm.rotation.set(-0.48 + breath * 0.12, 0, -0.48);
+      rig.leftElbow.rotation.x = -0.85;
+      rig.rightArm.rotation.set(-0.62 - breath * 0.08, 0, 0.36);
+      rig.rightElbow.rotation.x = -0.78;
+    } else {
+      // CURANDEIRO: postura ereta e graciosa, báculo sagrado erguido ao lado!
+      bodyY = breath * 0.032;
+      bodyRotZ = Math.sin(time * 1.7 + phaseOffset) * 0.028;
+      rig.leftLeg.rotation.set(-0.06, 0, -0.05);
+      rig.rightLeg.rotation.set(0.06, 0, 0.05);
+      rig.leftKnee.rotation.x = 0.12;
+      rig.rightKnee.rotation.x = 0.08;
+      rig.leftArm.rotation.set(-0.38 + breath * 0.08, 0, -0.36);
+      rig.leftElbow.rotation.x = -0.82;
+      rig.rightArm.rotation.set(-0.70 - breath * 0.08, 0, 0.36);
+      rig.rightElbow.rotation.x = -0.72;
+    }
   }
 
   // 2. SUPER ATAQUE / ULTIMATE (Coreografia exclusiva por classe + modo épico ★★★!)
@@ -620,15 +1117,19 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
     const boost = isStar3Cast ? 1.38 : 1.0;
 
     if (rig.classe === 'guerreiro') {
-      // Salto alto + giro 360° (720° no ★★★!) cortando com o espadão aberto e aterrissando com squash!
-      bodyY += arc * 1.15 * boost;
+      // Salto alto + ciclone 360° (720° no ★★★!) com o espadão estendido cortando em volta!
+      bodyY = arc * 1.15 * boost;
       const spins = isStar3Cast ? Math.PI * 4 : Math.PI * 2;
       bodyRotY = easeOutCubic(p) * spins;
-      bodyRotX = p < 0.72 ? 0.18 : 0.36 * (1 - (p - 0.72) / 0.28);
-      rig.rightArm.rotation.set(-1.35 + p * 1.6, 0, -1.25);
-      rig.leftArm.rotation.set(-0.9, 0, 0.95);
-      rig.leftLeg.rotation.x = -0.55 * arc;
-      rig.rightLeg.rotation.x = 0.55 * arc;
+      bodyRotX = p < 0.72 ? 0.22 : 0.38 * (1 - (p - 0.72) / 0.28);
+      rig.rightArm.rotation.set(-1.35 + p * 0.9, -0.3, -1.35);
+      rig.rightElbow.rotation.set(-0.25, 0, 0);
+      rig.leftArm.rotation.set(-0.85, 0.2, 0.95);
+      rig.leftElbow.rotation.x = -0.6;
+      rig.leftLeg.rotation.set(-0.65 * arc, 0, 0.18);
+      rig.rightLeg.rotation.set(0.45 * arc, 0, -0.18);
+      rig.leftKnee.rotation.x = 1.1 * arc;
+      rig.rightKnee.rotation.x = 0.7 * arc;
       if (p > 0.78) {
         const land = Math.sin(((p - 0.78) / 0.22) * Math.PI);
         scaleX = 1 + land * 0.22;
@@ -636,143 +1137,207 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
         scaleZ = 1 + land * 0.22;
       }
     } else if (rig.classe === 'tanque') {
-      // Ground Slam! Pula erguendo martelo e escudo, depois desce esmagando o chão com squash gigante!
+      // Ground Slam! Pula erguendo martelo lá no alto com cotovelo aberto → desce esmagando o chão!
       if (p < 0.55) {
         const up = Math.sin((p / 0.55) * Math.PI * 0.5);
-        bodyY += up * 0.95 * boost;
-        bodyRotX = -0.22 * up;
-        rig.rightArm.rotation.set(-2.65 * up, 0, -0.35);
-        rig.leftArm.rotation.set(-1.65 * up, 0.45 * up, 0.35);
+        bodyY = up * 0.95 * boost;
+        bodyRotX = -0.24 * up;
+        rig.rightArm.rotation.set(-2.75 * up, 0, -0.35);
+        rig.rightElbow.rotation.x = -0.35 * up;
+        rig.leftArm.rotation.set(-1.45 * up, 0.55 * up, 0.35);
+        rig.leftElbow.rotation.x = -0.85;
+        rig.leftLeg.rotation.x = -0.55 * up;
+        rig.rightLeg.rotation.x = -0.35 * up;
+        rig.leftKnee.rotation.x = 1.0 * up;
+        rig.rightKnee.rotation.x = 0.85 * up;
         scaleY = 1 + up * 0.14;
         scaleX = 1 - up * 0.08;
         scaleZ = 1 - up * 0.08;
       } else {
         const slamT = (p - 0.55) / 0.45;
         const drop = Math.max(0, 1 - slamT * 4.0);
-        bodyY += drop * 0.95 * boost;
+        bodyY = -0.08 * (1 - drop) + drop * 0.95 * boost;
         const impact = slamT < 0.4 ? Math.sin((slamT / 0.4) * Math.PI) : 0;
-        bodyRotX = 0.35 * (1 - slamT);
-        rig.rightArm.rotation.set(0.85 * (1 - slamT * 0.6), 0, -0.25);
-        rig.leftArm.rotation.set(-0.6, 0.65, 0.2);
+        bodyRotX = 0.42 * (1 - slamT);
+        rig.rightArm.rotation.set(0.35 * (1 - slamT * 0.5), 0, -0.25);
+        rig.rightElbow.rotation.x = -0.25;
+        rig.leftArm.rotation.set(-0.6, 0.65, 0.25);
+        rig.leftElbow.rotation.x = -0.85;
+        rig.leftLeg.rotation.x = -0.45 * (1 - slamT * 0.5);
+        rig.rightLeg.rotation.x = -0.45 * (1 - slamT * 0.5);
+        rig.leftKnee.rotation.x = 0.85 * (1 - slamT * 0.5);
+        rig.rightKnee.rotation.x = 0.85 * (1 - slamT * 0.5);
         scaleX = 1 + impact * 0.28;
         scaleY = 1 - impact * 0.28;
         scaleZ = 1 + impact * 0.28;
       }
     } else if (rig.classe === 'assassino') {
-      // Mortal / Giro Ninja Relâmpago com adagas duplas abertas em X!
-      bodyY += arc * 0.95 * boost;
+      // Mortal / Furacão Ninja com adagas abertas pra FORA em X e joelhos recolhidos no ar!
+      bodyY = arc * 1.0 * boost;
       const spins = isStar3Cast ? Math.PI * 4 : Math.PI * 2;
       bodyRotY = p * spins;
-      bodyRotX = arc * 0.55;
-      rig.rightArm.rotation.set(-1.1, -0.5, -1.35);
-      rig.leftArm.rotation.set(-1.1, 0.5, 1.35);
-      rig.leftLeg.rotation.x = -0.6 * arc;
-      rig.rightLeg.rotation.x = 0.6 * arc;
+      bodyRotX = arc * 0.6;
+      rig.rightArm.rotation.set(-0.8, 0, 1.35);
+      rig.leftArm.rotation.set(-0.8, 0, -1.35);
+      rig.rightElbow.rotation.x = -0.25;
+      rig.leftElbow.rotation.x = -0.25;
+      rig.leftLeg.rotation.x = -0.85 * arc;
+      rig.rightLeg.rotation.x = -0.35 * arc;
+      rig.leftKnee.rotation.x = 1.45 * arc;
+      rig.rightKnee.rotation.x = 1.1 * arc;
       scaleY = 1 + arc * 0.14;
       scaleX = 1 - arc * 0.08;
     } else if (rig.classe === 'mago') {
-      // Levitação Arcana: sobe flutuando canalizando, depois dispara com empurrão e recuo!
-      bodyY += arc * 0.85 * boost;
+      // Levitação Arcana: sobe flutuando erguendo o cajado → dispara apontando a ponta do cristal!
+      bodyY = 0.12 + arc * 0.9 * boost;
       if (p < 0.58) {
         const ch = easeOutCubic(p / 0.58);
-        bodyRotX = -0.18 * ch;
-        rig.rightArm.rotation.set(-2.4 * ch, 0, -0.65 * ch);
-        rig.leftArm.rotation.set(-2.1 * ch, 0, 0.65 * ch);
-        rig.leftLeg.rotation.x = 0.28 * ch;
-        rig.rightLeg.rotation.x = -0.22 * ch;
+        bodyRotX = -0.2 * ch;
+        rig.rightArm.rotation.set(-2.3 * ch, 0, -0.55 * ch);
+        rig.rightElbow.rotation.x = -0.35;
+        rig.leftArm.rotation.set(-1.95 * ch, 0.2, 0.65 * ch);
+        rig.leftElbow.rotation.x = -0.55;
+        rig.leftLeg.rotation.x = 0.3 * ch;
+        rig.rightLeg.rotation.x = -0.15 * ch;
+        rig.leftKnee.rotation.x = 0.55 * ch;
+        rig.rightKnee.rotation.x = 0.4 * ch;
       } else {
         const rel = (p - 0.58) / 0.42;
         const thrust = Math.sin(rel * Math.PI);
-        bodyRotX = 0.26 * thrust;
-        rig.rightArm.rotation.set(-0.6 + thrust * 0.4, 0, -0.25);
-        rig.leftArm.rotation.set(-0.8 + thrust * 0.4, 0, 0.35);
+        bodyRotX = 0.28 * thrust;
+        rig.rightArm.rotation.set(-1.25, 0, -0.22);
+        rig.rightElbow.rotation.x = -0.15;
+        rig.leftArm.rotation.set(-1.15, 0.25, 0.35);
+        rig.leftElbow.rotation.x = -0.2;
         scaleX = 1 + thrust * 0.12;
         scaleY = 1 - thrust * 0.1;
       }
     } else {
       // Curandeiro: Ascensão Angelical erguendo o báculo sagrado lá no alto!
-      bodyY += arc * 0.9 * boost;
+      bodyY = arc * 0.92 * boost;
       bodyRotY = Math.sin(p * Math.PI * 2) * 0.22;
-      bodyRotX = -0.14 * arc;
-      rig.rightArm.rotation.set(-2.6 * arc, 0, -0.45 * arc);
-      rig.leftArm.rotation.set(-1.9 * arc, 0, 0.75 * arc);
-      rig.leftLeg.rotation.x = 0.2 * arc;
-      rig.rightLeg.rotation.x = 0.2 * arc;
+      bodyRotX = -0.16 * arc;
+      rig.rightArm.rotation.set(-2.5 * arc, 0, -0.45 * arc);
+      rig.rightElbow.rotation.x = -0.25;
+      rig.leftArm.rotation.set(-1.85 * arc, 0, 0.78 * arc);
+      rig.leftElbow.rotation.x = -0.35;
+      rig.leftLeg.rotation.x = 0.22 * arc;
+      rig.rightLeg.rotation.x = 0.15 * arc;
+      rig.leftKnee.rotation.x = 0.4 * arc;
+      rig.rightKnee.rotation.x = 0.3 * arc;
     }
   } else if (!stunned && attackProgress > 0) {
-    // 3. ATAQUE NORMAL EM 3 TEMPOS (Preparação 0..0.28 → Golpe Explosivo 0.28..0.58 → Recuo 0.58..1.0)
+    // 3. ATAQUE NORMAL EM 3 TEMPOS FOCADO NAS ARMAS (Wind-up 0..0.28 → Golpe c/ Arma 0.28..0.60 → Retorno 0.60..1.0)
     const p = Math.max(0, Math.min(1, attackProgress));
     const windup = p < 0.28 ? easeOutCubic(p / 0.28) : 0;
     const strike = p >= 0.28 && p < 0.6 ? easeOutCubic((p - 0.28) / 0.32) : p >= 0.6 ? 1 - (p - 0.6) / 0.4 : 0;
     const impactPeak = p >= 0.34 && p <= 0.62 ? Math.sin(((p - 0.34) / 0.28) * Math.PI) : 0;
 
     if (rig.classe === 'guerreiro') {
-      // Puxa espadão pra trás girando o tronco → corte diagonal pesado pra frente!
+      // Puxa espadão lá atrás do ombro (cotovelo dobrado) → corte amplo diagonal varrendo com a lâmina!
       if (p < 0.28) {
-        bodyRotY = -0.62 * windup;
-        bodyRotX = -0.14 * windup;
-        rig.rightArm.rotation.set(-2.35 * windup, 0, -0.65 * windup);
-        rig.leftArm.rotation.set(-0.4 * windup, 0, 0.45 * windup);
+        bodyRotY = -0.78 * windup;
+        bodyRotX = -0.16 * windup;
+        rig.rightArm.rotation.set(-2.15 * windup, -0.35 * windup, -0.85 * windup);
+        rig.rightElbow.rotation.set(-1.15 * windup, 0, 0);
+        rig.leftArm.rotation.set(-0.35 * windup, 0.3, 0.55);
+        rig.leftElbow.rotation.x = -0.7;
       } else {
-        bodyRotY = -0.62 + strike * 1.32;
-        bodyRotX = -0.14 + strike * 0.42;
-        bodyY += impactPeak * 0.14;
-        rig.rightArm.rotation.set(-2.35 + strike * 3.25, 0.35 * strike, -0.65 + strike * 0.95);
-        rig.leftArm.rotation.set(-0.55 * strike, 0.25 * strike, 0.45);
+        bodyRotY = -0.78 + strike * 1.65;
+        bodyRotX = -0.16 + strike * 0.44;
+        bodyY += impactPeak * 0.10;
+        // Estica o cotovelo no corte para a lâmina inteira varrer à frente!
+        rig.rightArm.rotation.set(-2.15 + strike * 2.55, -0.35 + strike * 1.15, -0.85 + strike * 1.15);
+        rig.rightElbow.rotation.set(-1.15 + strike * 0.95, 0, 0);
+        rig.leftArm.rotation.set(-0.2 + strike * 0.4, 0.2, 0.55);
+        rig.leftElbow.rotation.x = -0.5;
         scaleX = 1 + impactPeak * 0.12;
         scaleY = 1 - impactPeak * 0.1;
       }
     } else if (rig.classe === 'tanque') {
-      // Protege com escudo + ergue martelo alto → martelada vertical com squash no impacto!
+      // Firma escudão à frente + ergue o martelo lá no alto → martelada vertical esmagando!
       if (p < 0.3) {
         const w = easeOutCubic(p / 0.3);
-        bodyRotX = -0.18 * w;
-        rig.rightArm.rotation.set(-2.55 * w, 0, -0.25);
-        rig.leftArm.rotation.set(-0.9 * w, 0.65 * w, 0.2);
+        bodyRotX = -0.20 * w;
+        bodyRotY = -0.22 * w;
+        rig.rightArm.rotation.set(-2.55 * w, 0, -0.35);
+        rig.rightElbow.rotation.x = -0.85 * w;
+        rig.leftArm.rotation.set(-0.68, 0.65, 0.25);
+        rig.leftElbow.rotation.x = -0.92;
       } else {
-        bodyRotX = -0.18 + strike * 0.46;
-        rig.rightArm.rotation.set(-2.55 + strike * 3.45, 0, -0.22);
-        rig.leftArm.rotation.set(-0.75, 0.75 * strike, 0.15);
+        bodyRotX = -0.20 + strike * 0.52;
+        bodyRotY = -0.22 + strike * 0.45;
+        rig.rightArm.rotation.set(-2.55 + strike * 2.95, 0.15 * strike, -0.35 + strike * 0.2);
+        rig.rightElbow.rotation.x = -0.85 + strike * 0.68;
+        rig.leftArm.rotation.set(-0.62, 0.72, 0.22);
+        rig.leftElbow.rotation.x = -0.92;
         scaleX = 1 + impactPeak * 0.16;
         scaleY = 1 - impactPeak * 0.16;
         scaleZ = 1 + impactPeak * 0.16;
       }
     } else if (rig.classe === 'assassino') {
-      // Combo alternado de adagas (direita ↔ esquerda) em postura ágil agachada!
-      const alt = attackCount % 2 === 0 ? 1 : -1;
-      bodyRotX = 0.26 * (windup + strike);
-      bodyRotY = alt * (-0.42 * windup + 0.85 * strike);
-      bodyY += impactPeak * 0.12;
-      if (alt > 0) {
-        rig.rightArm.rotation.set(-1.9 * strike, -0.55 * strike, -0.7 * strike);
-        rig.leftArm.rotation.set(0.55 * strike, 0.25, 0.45);
+      // Combo ninja equilibrado de 3 tempos: corte direito → corte esquerdo → corte duplo em X!
+      const combo = attackCount % 3;
+      bodyY = -0.04 + impactPeak * 0.07;
+      bodyRotX = 0.08 + strike * 0.14;
+      rig.leftLeg.rotation.set(-0.34, 0, -0.14);
+      rig.rightLeg.rotation.set(-0.20, 0, 0.14);
+      rig.leftKnee.rotation.x = 0.60;
+      rig.rightKnee.rotation.x = 0.40;
+
+      if (combo === 2) {
+        // Corte duplo em X!
+        bodyRotY = 0;
+        rig.rightArm.rotation.set(-1.35 * strike + 0.4 * windup, 0, 0.95 - strike * 0.6);
+        rig.leftArm.rotation.set(-1.35 * strike + 0.4 * windup, 0, -0.95 + strike * 0.6);
+        rig.rightElbow.rotation.x = -0.85 + strike * 0.7;
+        rig.leftElbow.rotation.x = -0.85 + strike * 0.7;
       } else {
-        rig.leftArm.rotation.set(-1.9 * strike, 0.55 * strike, 0.7 * strike);
-        rig.rightArm.rotation.set(0.55 * strike, -0.25, -0.45);
+        const alt = combo === 0 ? 1 : -1;
+        bodyRotY = alt * (-0.52 * windup + 0.95 * strike);
+        if (alt > 0) {
+          rig.rightArm.rotation.set(-1.45 * strike + 0.4 * windup, 0, 0.85 - strike * 0.55);
+          rig.rightElbow.rotation.x = -0.9 + strike * 0.75;
+          rig.leftArm.rotation.set(0.65, 0, -0.65);
+          rig.leftElbow.rotation.x = -0.15;
+        } else {
+          rig.leftArm.rotation.set(-1.45 * strike + 0.4 * windup, 0, -0.85 + strike * 0.55);
+          rig.leftElbow.rotation.x = -0.9 + strike * 0.75;
+          rig.rightArm.rotation.set(0.65, 0, 0.65);
+          rig.rightElbow.rotation.x = -0.15;
+        }
       }
       scaleZ = 1 + impactPeak * 0.14;
       scaleY = 1 - impactPeak * 0.1;
     } else if (rig.classe === 'mago') {
-      // Recua cajado carregando → empurrão seco pra frente + recuo do corpo!
+      // Recua o cajado carregando energia → aponta a ponta do cristal pra frente disparando o feitiço!
       if (p < 0.32) {
         const w = easeOutCubic(p / 0.32);
-        bodyRotX = -0.2 * w;
-        rig.rightArm.rotation.set(-1.95 * w, 0, -0.45 * w);
-        rig.leftArm.rotation.set(-0.95 * w, 0, 0.45 * w);
+        bodyRotX = -0.18 * w;
+        bodyRotY = -0.22 * w;
+        rig.rightArm.rotation.set(-1.85 * w, -0.2 * w, -0.52);
+        rig.rightElbow.rotation.x = -1.05 * w;
+        rig.leftArm.rotation.set(-0.9 * w, 0.35, 0.52);
+        rig.leftElbow.rotation.x = -0.85;
       } else {
-        bodyRotX = -0.2 + strike * 0.38;
-        rig.rightArm.rotation.set(-1.95 + strike * 1.45, 0, -0.45 + strike * 0.25);
-        rig.leftArm.rotation.set(-0.95 + strike * 0.65, 0, 0.45);
+        bodyRotX = -0.18 + strike * 0.34;
+        bodyRotY = -0.22 + strike * 0.32;
+        rig.rightArm.rotation.set(-1.85 + strike * 0.68, -0.2 + strike * 0.25, -0.52 + strike * 0.28);
+        rig.rightElbow.rotation.x = -1.05 + strike * 0.88;
+        rig.leftArm.rotation.set(-0.9 + strike * 0.35, 0.35, 0.45);
+        rig.leftElbow.rotation.x = -0.85 + strike * 0.5;
         scaleY = 1 + impactPeak * 0.1;
         scaleX = 1 - impactPeak * 0.06;
       }
     } else {
-      // Curandeiro: arco suave erguendo o báculo e projetando onda luminosa!
+      // Curandeiro: ergue o báculo sagrado e faz um arco suave de cima pra baixo liberando luz!
       const arc = Math.sin(p * Math.PI);
-      bodyY += arc * 0.1;
-      bodyRotX = -0.08 * windup + 0.18 * strike;
-      rig.rightArm.rotation.set(-2.15 * arc, 0.25 * arc, -0.4 * arc);
-      rig.leftArm.rotation.set(-0.85 * arc, 0, 0.45 * arc);
+      bodyY += arc * 0.09;
+      bodyRotX = -0.10 * windup + 0.18 * strike;
+      rig.rightArm.rotation.set(-2.15 * arc - 0.3, 0.28 * arc, -0.42);
+      rig.rightElbow.rotation.x = -0.85 + strike * 0.65;
+      rig.leftArm.rotation.set(-0.85 * arc - 0.3, 0.35, 0.45);
+      rig.leftElbow.rotation.x = -0.8;
     }
   }
 
@@ -805,6 +1370,13 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
   rig.bodyGroup.rotation.set(bodyRotX, bodyRotY, bodyRotZ);
   rig.bodyGroup.scale.set(scaleX, scaleY, scaleZ);
   rig.headGroup.rotation.y = -facingY;
+
+  if (rig.capeMesh) {
+    const windSpeed = castGlow > 0.02 ? 12 : walking ? 9 : 3.2;
+    const windAmp = castGlow > 0.02 ? 0.22 : walking ? 0.14 : 0.055;
+    const baseLift = castGlow > 0.02 ? 0.34 : walking ? 0.28 : 0.16;
+    rig.capeMesh.rotation.x = baseLift + Math.sin(time * windSpeed + phaseOffset) * windAmp;
+  }
 
   if (rig.accentMesh) {
     const spinning = castGlow > 0.02 ? 12 : attackProgress > 0 ? 7 : 2.2;

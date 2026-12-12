@@ -14,7 +14,6 @@ import {
   canBid,
   createTftAuction,
   isLotSettled,
-  maxBidFor,
   minNextBid,
   passLot,
   placeBid,
@@ -236,18 +235,17 @@ export function TftAuctionScreen({
   const remRarities = useMemo(() => remainingRarityCounts(state), [state]);
 
   const nextMin = lot ? minNextBid(lot) : 1;
-  const myCap = maxBidFor(me);
   const bidButtons = lot?.bidderId
     ? [
-        { label: `+1 (🪙 ${nextMin})`, amount: nextMin },
-        { label: `+2 (🪙 ${lot.bid + 2})`, amount: lot.bid + 2 },
-        { label: `+5 (🪙 ${lot.bid + 5})`, amount: lot.bid + 5 },
-      ]
+      { label: `+1 (🪙 ${nextMin})`, amount: nextMin },
+      { label: `+2 (🪙 ${lot.bid + 2})`, amount: lot.bid + 2 },
+      { label: `+5 (🪙 ${lot.bid + 5})`, amount: lot.bid + 5 },
+    ]
     : [
-        { label: `Abrir 🪙 1`, amount: 1 },
-        { label: `Dar 🪙 2`, amount: 2 },
-        { label: `Dar 🪙 5`, amount: 5 },
-      ];
+      { label: `Abrir 🪙 1`, amount: 1 },
+      { label: `Dar 🪙 2`, amount: 2 },
+      { label: `Dar 🪙 5`, amount: 5 },
+    ];
 
   const timerRatio = Math.max(0, Math.min(1, timeLeftMs / Math.max(1000, lotMs)));
   const leaderName = lot?.bidderId ? state.players.find((p) => p.id === lot.bidderId)?.nome : null;
@@ -292,11 +290,11 @@ export function TftAuctionScreen({
         </div>
       </header>
 
-      <div className="tfta-layout">
-        {/* Coluna Esquerda: Mesa com os jogadores */}
+      <div className="tfta-layout" data-many={state.players.length > 6 || undefined}>
+        {/* Coluna Esquerda: Mesa com os jogadores (compacta, zero scroll até 12 players!) */}
         <aside className="tfta-panel tfta-players">
           <div className="tft-panel-head">Mesa ({state.players.length} jogadores)</div>
-          <div className="tfta-player-list">
+          <div className="tfta-player-list" data-many={state.players.length > 6 || undefined}>
             {state.players.map((p) => {
               const isLeader = lot?.bidderId === p.id;
               const isPassed = Boolean(lot?.passed.includes(p.id));
@@ -304,29 +302,31 @@ export function TftAuctionScreen({
               return (
                 <div
                   key={p.id}
-                  className="tfta-player"
+                  className="tfta-player tfta-player--compact"
                   data-me={p.id === TFT_ME || undefined}
                   data-leader={isLeader || undefined}
                   data-passed={isPassed || undefined}
                 >
-                  <div className="tfta-player__head">
-                    <strong>
-                      {p.nome}
-                      {p.id === TFT_ME && <span className="tfta-me-tag">você</span>}
-                    </strong>
-                    <span className="tfta-gold">🪙 {p.gold}</span>
-                  </div>
+                  <div className="tfta-player__meta">
+                    <div className="tfta-player__head">
+                      <strong>
+                        {isLeader && '👑 '}
+                        {p.nome}
+                        {p.id === TFT_ME && <span className="tfta-me-tag">você</span>}
+                      </strong>
+                      <span className="tfta-player__gold">🪙 {p.gold}</span>
+                    </div>
 
-                  <div className="tfta-player__status">
-                    {isFull ? (
-                      <span className="tfta-badge tfta-badge--done">Fechou 3/3</span>
-                    ) : isLeader ? (
-                      <span className="tfta-badge tfta-badge--lead">Liderando · 🪙 {lot!.bid}</span>
-                    ) : isPassed ? (
-                      <span className="tfta-badge tfta-badge--pass">Passou</span>
-                    ) : (
-                      <span className="tfta-badge">Faltam {TFT_AUCTION_TEAM_SIZE - p.team.length}</span>
-                    )}
+                    <div className="tfta-player__status">
+                      <span>{p.team.length}/{TFT_AUCTION_TEAM_SIZE}</span>
+                      {isFull ? (
+                        <span className="tfta-badge tfta-badge--done">✅</span>
+                      ) : isLeader ? (
+                        <span className="tfta-badge tfta-badge--lead">Ganhando</span>
+                      ) : isPassed ? (
+                        <span className="tfta-badge tfta-badge--pass">Passou</span>
+                      ) : null}
+                    </div>
                   </div>
 
                   <div className="tfta-player__slots">
@@ -336,9 +336,6 @@ export function TftAuctionScreen({
                       return (
                         <div key={`${c.id}-${idx}`} className="tfta-mini-slot" data-tier={tierOf(c.ovr)} title={`${c.nome} (${CLASSES[c.classe].nome} · OVR ${c.ovr})`}>
                           <img src={imageFor(c.id)} alt={c.nome} />
-                          <span className="tfta-mini-slot__cls" data-classe={c.classe}>
-                            <ClassIcon classe={c.classe} />
-                          </span>
                           <span className="tfta-mini-slot__ovr">{c.ovr}</span>
                         </div>
                       );
@@ -350,56 +347,49 @@ export function TftAuctionScreen({
           </div>
         </aside>
 
-        {/* Centro: Palco da Carta + Controles de Lance */}
+        {/* Centro: Palco da Carta Maior + Barra de Lance Compacta */}
         <main className="tfta-stage">
           {synergyHint && <div className="tfta-synergy-alert">{synergyHint}</div>}
 
-          <div className="tfta-card-arena">
+          <div className="tfta-card-arena tfta-card-arena--lg">
             {exitingLot && <LotCard key={`exit-${exitingLot.index}`} char={exitingLot.char} exiting />}
             {lot && <LotCard key={`lot-${lot.index}`} char={lot.char} />}
           </div>
 
           {lot && !state.done && (
-            <div className="tfta-bidbox">
+            <div className="tfta-bidbox tfta-bidbox--compact">
               <div className="tfta-timer">
                 <div className="tfta-timer__fill" style={{ width: `${(timerRatio * 100).toFixed(1)}%` }} />
               </div>
 
-              <div className="tfta-bidbox__info">
-                <div>
-                  <span className="tfta-bidbox__label">{leaderName ? `Lance atual · ${leaderName}` : 'Sem lances ainda'}</span>
-                  <strong className="tfta-bidbox__value">{lot.bidderId ? `🪙 ${lot.bid}` : 'Abertura 🪙 1'}</strong>
+              <div className="tfta-bidbox__row">
+                <div className="tfta-bidbox__lead">
+                  <span className="tfta-bidbox__label">{leaderName ? `👑 ${leaderName}` : 'Sem lances'}</span>
+                  <strong className="tfta-bidbox__value">{lot.bidderId ? `🪙 ${lot.bid}` : '🪙 1'}</strong>
                 </div>
-                <div className="tfta-bidbox__cap">
-                  <span>Seu ouro: 🪙 {me.gold}</span>
-                  <span>Máx. neste lote: 🪙 {myCap}</span>
-                </div>
-              </div>
 
-              {meFull ? (
-                <div className="tfta-wait-msg">✅ Você já fechou suas 3 cartas! Aguardando os bots terminarem...</div>
-              ) : meLeading ? (
-                <div className="tfta-wait-msg tfta-wait-msg--lead">👑 Você está na frente com 🪙 {lot.bid}! Segurando o martelo...</div>
-              ) : mePassed ? (
-                <div className="tfta-wait-msg">Você passou este lote. Indo para o próximo...</div>
-              ) : (
                 <div className="tfta-bidbox__actions">
                   {bidButtons.map((btn) => (
                     <button
                       key={btn.label}
                       type="button"
                       className="tfta-bid-btn"
-                      disabled={!canBid(state, TFT_ME, btn.amount)}
+                      disabled={meFull || meLeading || mePassed || !canBid(state, TFT_ME, btn.amount)}
                       onClick={() => handleBid(btn.amount)}
                     >
                       {btn.label}
                     </button>
                   ))}
-                  <button type="button" className="tfta-pass-btn" onClick={handlePass}>
+                  <button
+                    type="button"
+                    className="tfta-pass-btn"
+                    disabled={meFull || meLeading || mePassed}
+                    onClick={handlePass}
+                  >
                     Passar
                   </button>
                 </div>
-              )}
+              </div>
             </div>
           )}
         </main>

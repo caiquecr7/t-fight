@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { navigate, useRoute } from './online/route';
 import { DEFAULT_TFT_MATCH_CONFIG, TftHomeScreen, type TftMatchConfig } from './tft/TftLobby';
 import { TftScreen } from './tft/TftScreen';
+import { SkinGallery } from './tft/SkinGallery';
 import { ListPlayersPage } from './ui/ListPlayersPage';
 import { RoomPage } from './ui/online/RoomPage';
 import { AdminPage } from './ui/sugestoes/AdminPage';
@@ -25,6 +26,8 @@ export function Root() {
       );
     case 'list-players':
       return <ListPlayersPage />;
+    case 'skins':
+      return <SkinGallery />;
     case 'sugerir':
       return <SugerirPage />;
     case 'admin':

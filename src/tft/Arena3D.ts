@@ -7,7 +7,7 @@ import florestaUrl from '../assets/tft-arenas/floresta.jpg';
 import type { Character } from '../engine/characters';
 import { CLASSES, type ClassId } from '../engine/classes';
 import { play as playSound } from '../ui/sound';
-import { animateChibiRig, createChibiRig, type ChibiRig } from './chibi';
+import { animateChibiRig, createChibiRig, type ChibiRig, type SkinCustomization } from './chibi';
 import {
   stepBattle,
   type PlacedPiece,
@@ -75,8 +75,8 @@ const TOTEM_RING_GEO = (() => {
   g.rotateX(Math.PI / 2);
   return g;
 })();
-// Cilindro invisível que envolve o boneco inteiro (pedestal, corpo, braços, cabeça e chapéu) para clique/arraste/hover 100% precisos
-const TOTEM_HITBOX_GEO = new THREE.CylinderGeometry(0.76, 0.82, 2.55, 10);
+// Cilindro invisível que envolve o boneco (ajustado para não invadir o hexágono vizinho!)
+const TOTEM_HITBOX_GEO = new THREE.CylinderGeometry(0.58, 0.66, 2.3, 10);
 const TOTEM_HITBOX_MAT = new THREE.MeshBasicMaterial({
   transparent: true,
   opacity: 0,
@@ -101,14 +101,15 @@ const ARENA_PALETTE = {
 };
 
 const arenaTextureLoader = new THREE.TextureLoader();
-let arenaTexCache: THREE.Texture | null = null;
+let arenaTexCache = new Map<string, THREE.Texture>();
 
-function getArenaTexture(): THREE.Texture {
-  if (arenaTexCache) return arenaTexCache;
-  const tex = arenaTextureLoader.load(ARENA_PALETTE.imageUrl);
+function getArenaTexture(imageUrl: string): THREE.Texture {
+  const cached = arenaTexCache.get(imageUrl);
+  if (cached) return cached;
+  const tex = arenaTextureLoader.load(imageUrl);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  arenaTexCache = tex;
+  arenaTexCache.set(imageUrl, tex);
   return tex;
 }
 
@@ -158,6 +159,15 @@ export interface ArenaCallbacks {
   onBattleTick?: (elapsed: number, alive0: number, alive1: number) => void;
 }
 
+export type GalleryAnimMode = 'idle' | 'walk' | 'attack' | 'ult';
+
+export interface ArenaOptions {
+  /** Apresentação de modelos para a galeria: câmera frontal e sem hexágonos interativos. */
+  gallery?: boolean;
+  skinOverrides?: Record<string, SkinCustomization>;
+  backgroundUrl?: string;
+}
+
 const CLASS_SVG: Record<ClassId, string> = {
   tanque: '<svg viewBox="0 0 16 16" width="11" height="11"><path d="M8 1.5L2.5 3.8v4.1c0 3.3 2.3 5.8 5.5 6.6 3.2-.8 5.5-3.3 5.5-6.6V3.8L8 1.5z" fill="currentColor"/></svg>',
   guerreiro: '<svg viewBox="0 0 16 16" width="11" height="11"><path d="M13.5 2.5L9.8 3.2 4.8 8.2 3.4 6.8 2 8.2l2.1 2.1-1.9 1.9 1.6 1.6 1.9-1.9L7.8 14l1.4-1.4-1.4-1.4 5-5 .7-3.7z" fill="currentColor"/></svg>',
@@ -170,6 +180,13 @@ export class Arena3D {
   private container: HTMLDivElement;
   private overlayLayer: HTMLDivElement;
   private callbacks: ArenaCallbacks;
+  private galleryMode: boolean;
+  private galleryYaw = 0;
+  private galleryAnim: GalleryAnimMode = 'idle';
+  private galleryAnimTime = 0;
+  private galleryAttackCount = 0;
+  private skinOverrides: Record<string, SkinCustomization>;
+  private backgroundUrl: string;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -195,6 +212,8 @@ export class Arena3D {
 
   private mode: 'prep' | 'combat' = 'prep';
   private battleState: TftBattleState | null = null;
+  /** Quando true (online como jogador B), espelha visualmente X/Z e cores de time sem alterar a simulação determinística! */
+  private flipCombatView = false;
   private battleSpeed = 1;
   private battleEndNotified = false;
   private tickAccumulator = 0;
@@ -213,20 +232,33 @@ export class Arena3D {
   private lastTime = 0;
   private clockElapsed = 0;
   private shakeTime = 0;
-  private baseCamPos = new THREE.Vector3(0, 14.3, 13.2);
-  private baseCamLook = new THREE.Vector3(0, 0, 2.05);
+  private baseCamPos = new THREE.Vector3(0, 16.4, 13.6);
+  private baseCamLook = new THREE.Vector3(0, 0, 1.85);
 
   private resizeObserver: ResizeObserver;
 
-  constructor(container: HTMLDivElement, overlayLayer: HTMLDivElement, callbacks: ArenaCallbacks) {
+  constructor(container: HTMLDivElement, overlayLayer: HTMLDivElement, callbacks: ArenaCallbacks, options: ArenaOptions = {}) {
     this.container = container;
     this.overlayLayer = overlayLayer;
     this.callbacks = callbacks;
+    this.galleryMode = Boolean(options.gallery);
+    this.skinOverrides = options.skinOverrides ?? {};
+    this.backgroundUrl = options.backgroundUrl ?? ARENA_PALETTE.imageUrl;
+
+    if (this.galleryMode) {
+      this.baseCamPos.set(0, 3.6, 6.2);
+      this.baseCamLook.set(0, 1.35, 0);
+    }
 
     const pal = ARENA_PALETTE;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(pal.bg);
-    this.scene.fog = new THREE.FogExp2(pal.bg, 0.019);
+    if (this.galleryMode) {
+      this.scene.background = null;
+      this.scene.fog = null;
+    } else {
+      this.scene.background = new THREE.Color(pal.bg);
+      this.scene.fog = new THREE.FogExp2(pal.bg, 0.019);
+    }
 
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
@@ -234,7 +266,12 @@ export class Arena3D {
     this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(this.baseCamLook);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: this.galleryMode,
+      powerPreference: 'high-performance',
+    });
+    if (this.galleryMode) this.renderer.setClearColor(0x000000, 0);
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -242,13 +279,17 @@ export class Arena3D {
     container.appendChild(this.renderer.domElement);
 
     this.setupLights();
-    this.buildArenaStage();
+    if (!this.galleryMode) {
+      this.buildArenaStage();
+    }
     this.vfx = new VfxManager(this.scene);
     this.ambientParticles = this.buildAmbientParticles();
     this.dragBeam = this.buildDragBeam();
     this.scene.add(this.dragBeam);
 
-    this.bindPointerEvents();
+    // A galeria é uma vitrine: não permite arrastar peças nem iniciar a lógica
+    // de posicionamento, para os corpos aparecerem exatamente apoiados no pedestal.
+    if (!this.galleryMode) this.bindPointerEvents();
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -282,7 +323,7 @@ export class Arena3D {
     const terrainGeo = new THREE.PlaneGeometry(29.5, 16.6);
     terrainGeo.rotateX(-Math.PI / 2);
     const terrainMat = new THREE.MeshBasicMaterial({
-      map: getArenaTexture(),
+      map: getArenaTexture(this.backgroundUrl),
     });
     const terrain = new THREE.Mesh(terrainGeo, terrainMat);
     terrain.position.set(0, -0.02, 0.35);
@@ -463,7 +504,7 @@ export class Arena3D {
     group.add(baseRing);
 
     // Bonequinho 3D Chibi articulado da Classe com a foto do meme na cabeça + arma animada!
-    const rig = createChibiRig(uid, char, team);
+    const rig = createChibiRig(uid, char, team, this.skinOverrides[char.id]);
     const cardPivot = rig.root;
     group.add(cardPivot);
 
@@ -525,16 +566,19 @@ export class Arena3D {
     };
   }
 
+  private disposeTotem(t: TotemVisual) {
+    this.scene.remove(t.group);
+    t.baseRingMat.dispose();
+    t.rig.headFaceMat.dispose();
+    t.rig.headRimMat.dispose();
+    for (const mat of t.rig.disposableMaterials) mat.dispose();
+    t.shield.mat.dispose();
+    t.kiAura?.mat.dispose();
+    t.barEl.remove();
+  }
+
   private clearTotems() {
-    for (const t of this.totems.values()) {
-      this.scene.remove(t.group);
-      t.baseRingMat.dispose();
-      t.rig.headFaceMat.dispose();
-      t.rig.headRimMat.dispose();
-      t.shield.mat.dispose();
-      t.kiAura?.mat.dispose();
-      t.barEl.remove();
-    }
+    for (const t of this.totems.values()) this.disposeTotem(t);
     this.totems.clear();
   }
 
@@ -544,47 +588,128 @@ export class Arena3D {
     this.vfx.clear();
   }
 
-  /** Sincroniza as peças no tabuleiro durante a fase de Preparação (Drag & Drop ativo). */
+  /** Atualiza apenas o boneco da vitrine `/skins` no lugar (0ms de lag, sem recriar WebGLRenderer!). */
+  public setGalleryPreview(char: Character, customization: SkinCustomization | undefined, stars: 0 | 1 | 2 | 3) {
+    if (!this.galleryMode) return;
+    this.mode = 'prep';
+    if (customization) this.skinOverrides[char.id] = customization;
+    else delete this.skinOverrides[char.id];
+
+    this.clearTotems();
+    const uid = `skin-preview-${char.id}`;
+    const t = this.createTotem(uid, char, stars, 0);
+    t.homePos.set(0, 0, 0);
+    t.group.position.set(0, 0, 0);
+    t.currentFacing = this.galleryYaw;
+    const baseScale = stars === 3 ? 1.24 : stars === 2 ? 1.16 : stars === 1 ? 1.08 : 1.0;
+    t.group.scale.setScalar(baseScale);
+    t.barEl.style.display = 'none';
+    this.totems.set(uid, t);
+  }
+
+  public setGalleryRotation(yaw: number) {
+    this.galleryYaw = yaw;
+  }
+
+  public setGalleryAnim(mode: GalleryAnimMode) {
+    this.galleryAnim = mode;
+    this.galleryAnimTime = 0;
+  }
+
+  /**
+   * Sincroniza as peças no tabuleiro durante a Preparação REAPROVEITANDO os totens já existentes!
+   * Evita destruir e recompilar shaders GLSL (Escudo + Aura Ki) ao mover/trocar peças → 0ms de lag!
+   */
   public setPrepPieces(playerPieces: ReadonlyArray<PlacedPiece>, enemyPieces: ReadonlyArray<PlacedPiece>) {
+    const wasCombat = this.mode === 'combat';
     this.mode = 'prep';
     this.battleState = null;
     this.battleEndNotified = false;
-    this.clearVfx();
-    this.clearTotems();
+    if (wasCombat) this.clearVfx();
 
-    const add = (p: PlacedPiece, team: TeamSide) => {
-      const t = this.createTotem(p.uid, p.char, p.stars, team);
+    const wanted = new Map<string, { piece: PlacedPiece; team: TeamSide }>();
+    for (const p of playerPieces) wanted.set(p.uid, { piece: p, team: 0 });
+    for (const e of enemyPieces) wanted.set(e.uid, { piece: e, team: 1 });
+
+    // Remove apenas totens que saíram do tabuleiro ou mudaram de estrela/personagem/time
+    for (const [uid, t] of Array.from(this.totems.entries())) {
+      const next = wanted.get(uid);
+      if (!next || next.piece.stars !== t.stars || next.piece.char.id !== t.char.id || next.team !== t.team) {
+        this.disposeTotem(t);
+        this.totems.delete(uid);
+      }
+    }
+
+    for (const [uid, { piece: p, team }] of wanted.entries()) {
       const w = hexToWorld(p.hex);
-      t.homePos.set(w.x, 0, w.z);
-      t.homeHex = { ...p.hex };
-      // Já começam encarando o lado inimigo (aliados virados pra cima π, inimigos virados pra baixo 0)
-      t.currentFacing = team === 0 ? Math.PI : 0;
-      t.group.position.copy(t.homePos);
-      t.hpFillEl.style.width = '100%';
-      t.shieldFillEl.style.width = '0%';
-      t.manaFillEl.style.width = '20%';
-      this.totems.set(p.uid, t);
-    };
-
-    for (const p of playerPieces) add(p, 0);
-    for (const e of enemyPieces) add(e, 1);
+      const existing = this.totems.get(uid);
+      if (existing) {
+        existing.homePos.set(w.x, 0, w.z);
+        existing.homeHex = { ...p.hex };
+        existing.currentFacing = this.galleryMode ? 0 : team === 0 ? Math.PI : 0;
+        existing.group.visible = true;
+        const baseScale = p.stars === 3 ? 1.28 : p.stars === 2 ? 1.18 : p.stars === 1 ? 1.08 : 0.98;
+        existing.group.scale.setScalar(baseScale);
+        existing.shield.mesh.visible = false;
+        existing.hpFillEl.style.width = '100%';
+        existing.shieldFillEl.style.width = '0%';
+        existing.manaFillEl.style.width = '20%';
+        if (wasCombat) existing.group.position.copy(existing.homePos);
+      } else {
+        const t = this.createTotem(p.uid, p.char, p.stars, team);
+        t.homePos.set(w.x, 0, w.z);
+        t.homeHex = { ...p.hex };
+        t.currentFacing = this.galleryMode ? 0 : team === 0 ? Math.PI : 0;
+        t.group.position.copy(t.homePos);
+        t.hpFillEl.style.width = '100%';
+        t.shieldFillEl.style.width = '0%';
+        t.manaFillEl.style.width = '20%';
+        this.totems.set(p.uid, t);
+      }
+    }
   }
 
-  /** Inicia o combate em tempo real na arena 3D. */
-  public startCombat(state: TftBattleState) {
+  /** Inicia o combate em tempo real na arena 3D (reaproveitando os totens da preparação sem travar!). */
+  public startCombat(state: TftBattleState, opts?: { flipView?: boolean }) {
     this.mode = 'combat';
+    this.flipCombatView = Boolean(opts?.flipView);
     this.draggingUid = null;
     this.dragBeam.visible = false;
     this.battleState = state;
     this.battleEndNotified = false;
     this.tickAccumulator = 0;
     this.clearVfx();
-    this.clearTotems();
+
+    const visualTeam = (team: TeamSide): TeamSide => (this.flipCombatView ? (team === 0 ? 1 : 0) : team);
+    const vx = (x: number) => (this.flipCombatView ? -x : x);
+    const vz = (z: number) => (this.flipCombatView ? -z : z);
+    const vf = (f: number) => (this.flipCombatView ? f + Math.PI : f);
+
+    const wanted = new Map(state.units.map((u) => [u.uid, u]));
+    for (const [uid, t] of Array.from(this.totems.entries())) {
+      const u = wanted.get(uid);
+      if (!u || u.stars !== t.stars || u.char.id !== t.char.id || visualTeam(u.team) !== t.team) {
+        this.disposeTotem(t);
+        this.totems.delete(uid);
+      }
+    }
 
     for (const u of state.units) {
-      const t = this.createTotem(u.uid, u.char, u.stars, u.team);
-      t.group.position.set(u.x, 0, u.z);
-      this.totems.set(u.uid, t);
+      const vt = visualTeam(u.team);
+      const existing = this.totems.get(u.uid);
+      if (existing) {
+        existing.group.visible = true;
+        const baseScale = u.stars === 3 ? 1.28 : u.stars === 2 ? 1.18 : u.stars === 1 ? 1.08 : 0.98;
+        existing.group.scale.setScalar(baseScale);
+        existing.group.position.set(vx(u.x), 0, vz(u.z));
+        existing.currentFacing = vf(u.facing);
+        existing.shield.mesh.visible = u.shield > 0;
+      } else {
+        const t = this.createTotem(u.uid, u.char, u.stars, vt);
+        t.group.position.set(vx(u.x), 0, vz(u.z));
+        t.currentFacing = vf(u.facing);
+        this.totems.set(u.uid, t);
+      }
     }
   }
 
@@ -649,19 +774,24 @@ export class Arena3D {
   }
 
   /**
-   * Resolve o hexágono de destino sob o cursor:
-   * Se o cursor estiver sobre o corpo/cabeça de outro boneco aliado em prep, devolve diretamente o hex desse boneco
-   * para permitir TROCA DE LUGAR instantânea (sem que a perspectiva 3D jogue o drop na fileira de trás!).
+   * Resolve o hexágono de destino sob o cursor (precisão estilo TFT real!):
+   * 1) Prioriza o hexágono do CHÃO se for uma casa válida do jogador — assim o chapéu/corpo de um boneco
+   *    da fila de trás/meio NUNCA "rouba" o drop quando você mira na base de um boneco da linha de frente!
+   * 2) Se o raio no chão cair fora do seu lado (ex.: você soltou em cima da cabeça de um boneco da linha
+   *    de frente onde o chão atrás já é campo inimigo), usa a hitbox do boneco aliado para trocar certinho!
    */
   private resolveDropHex(ndc: THREE.Vector2, excludeUid?: string): HexCoord | null {
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = new THREE.Vector3();
+    const groundHex = this.raycaster.ray.intersectPlane(this.groundPlane, hit) ? worldToHex(hit.x, hit.z) : null;
+    if (groundHex && isPlayerHex(groundHex)) {
+      return groundHex;
+    }
     if (this.mode === 'prep') {
       const targetAlly = this.pickTotem(ndc, { excludeUid, alliesOnly: true });
       if (targetAlly?.homeHex) return { ...targetAlly.homeHex };
     }
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hit = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null;
-    return worldToHex(hit.x, hit.z);
+    return groundHex;
   }
 
   /** Converte coordenadas de tela (ex.: drop vindo do banco React) para o hexágono 3D correspondente. */
@@ -820,26 +950,29 @@ export class Arena3D {
   }
 
   private handleVfxEvent(ev: VfxEvent) {
+    const flip = this.flipCombatView ? -1 : 1;
     switch (ev.kind) {
       case 'melee-hit': {
         const target = this.battleState?.units.find((u) => u.uid === ev.toUid);
         const attacker = this.battleState?.units.find((u) => u.uid === ev.fromUid);
         if (target) {
+          const tx = target.x * flip;
+          const tz = target.z * flip;
           const isAssassin = attacker?.char.classe === 'assassino';
           if (isAssassin && (ev.crit || ev.heavy)) {
-            this.vfx.spawnLightningStrike(target.x, target.z, 0x38f2ff);
-            this.vfx.spawnSlash(target.x, target.z, 0xc084fc, false);
+            this.vfx.spawnLightningStrike(tx, tz, 0x38f2ff);
+            this.vfx.spawnSlash(tx, tz, 0xc084fc, false);
             this.shakeTime = Math.max(this.shakeTime, 0.28);
             playSound('critico-impacto');
           } else if (isAssassin) {
-            this.vfx.spawnSlash(target.x, target.z, 0xc084fc, false);
+            this.vfx.spawnSlash(tx, tz, 0xc084fc, false);
             playSound('lance');
           } else if (ev.crit || ev.heavy) {
-            this.vfx.spawnSlash(target.x, target.z, 0xffd43b, true);
+            this.vfx.spawnSlash(tx, tz, 0xffd43b, true);
             this.shakeTime = Math.max(this.shakeTime, 0.24);
             playSound('critico-impacto');
           } else {
-            this.vfx.spawnSlash(target.x, target.z, 0xff8c42, false);
+            this.vfx.spawnSlash(tx, tz, 0xff8c42, false);
             playSound('lance');
           }
           if (target.shield > 0) {
@@ -850,7 +983,7 @@ export class Arena3D {
         break;
       }
       case 'projectile': {
-        this.vfx.spawnArcaneComet(ev.fromX, ev.fromZ, ev.toX, ev.toZ, ev.color, {
+        this.vfx.spawnArcaneComet(ev.fromX * flip, ev.fromZ * flip, ev.toX * flip, ev.toZ * flip, ev.color, {
           big: false,
           crit: ev.isCrit,
         });
@@ -859,7 +992,7 @@ export class Arena3D {
       }
       case 'rasengan': {
         const coreColor = ev.crit ? 0xff4fd8 : 0x38f2ff;
-        this.vfx.spawnArcaneComet(ev.fromX, ev.fromZ, ev.toX, ev.toZ, coreColor, {
+        this.vfx.spawnArcaneComet(ev.fromX * flip, ev.fromZ * flip, ev.toX * flip, ev.toZ * flip, coreColor, {
           big: true,
           crit: ev.crit,
           onImpact: () => {
@@ -870,37 +1003,39 @@ export class Arena3D {
         break;
       }
       case 'lightning': {
-        this.vfx.spawnLightningStrike(ev.x, ev.z, ev.color);
+        this.vfx.spawnLightningStrike(ev.x * flip, ev.z * flip, ev.color);
         this.shakeTime = Math.max(this.shakeTime, 0.2);
         playSound('magia-critico-impacto');
         break;
       }
       case 'heal-beam': {
-        this.vfx.spawnHeal(ev.fromX, ev.fromZ, ev.toX, ev.toZ);
+        this.vfx.spawnHeal(ev.fromX * flip, ev.fromZ * flip, ev.toX * flip, ev.toZ * flip);
         playSound('cura');
         break;
       }
       case 'shield-pop':
-        this.vfx.spawnRuneRing(ev.x, ev.z, 0x38e8ff, 1.55, 0.55);
-        this.vfx.spawnSparks(ev.x, 0.9, ev.z, 0x7dd3fc, 10, 3.6);
-        this.vfx.spawnFlashLight(ev.x, 1.2, ev.z, 0x38e8ff, 3.8, 7.0, 0.3);
+        this.vfx.spawnRuneRing(ev.x * flip, ev.z * flip, 0x38e8ff, 1.55, 0.55);
+        this.vfx.spawnSparks(ev.x * flip, 0.9, ev.z * flip, 0x7dd3fc, 10, 3.6);
+        this.vfx.spawnFlashLight(ev.x * flip, 1.2, ev.z * flip, 0x38e8ff, 3.8, 7.0, 0.3);
         playSound('carta-rara');
         break;
       case 'shockwave':
-        this.vfx.spawnRuneRing(ev.x, ev.z, ev.color, ev.radius, 0.5);
+        this.vfx.spawnRuneRing(ev.x * flip, ev.z * flip, ev.color, ev.radius, 0.5);
         break;
       case 'leap':
-        this.vfx.spawnRuneRing(ev.fromX, ev.fromZ, 0xc084fc, 1.35, 0.42);
-        this.vfx.spawnSparks(ev.fromX, 0.65, ev.fromZ, 0xc084fc, 10, 3.6);
+        this.vfx.spawnRuneRing(ev.fromX * flip, ev.fromZ * flip, 0xc084fc, 1.35, 0.42);
+        this.vfx.spawnSparks(ev.fromX * flip, 0.65, ev.fromZ * flip, 0xc084fc, 10, 3.6);
         break;
       case 'dmg-number':
-        this.spawnPopup(ev.x, ev.z, ev.value, ev.style);
+        this.spawnPopup(ev.x * flip, ev.z * flip, ev.value, ev.style);
         break;
       case 'status-tag': {
+        const sx = ev.x * flip;
+        const sz = ev.z * flip;
         if (ev.text.startsWith('★★★')) {
-          this.vfx.spawnRuneRing(ev.x, ev.z, 0xffd43b, 2.35, 0.72);
-          this.vfx.spawnSparks(ev.x, 1.0, ev.z, 0xffd43b, 16, 4.8);
-          this.vfx.spawnFlashLight(ev.x, 1.5, ev.z, 0xffd43b, 5.2, 8.5, 0.38);
+          this.vfx.spawnRuneRing(sx, sz, 0xffd43b, 2.35, 0.72);
+          this.vfx.spawnSparks(sx, 1.0, sz, 0xffd43b, 16, 4.8);
+          this.vfx.spawnFlashLight(sx, 1.5, sz, 0xffd43b, 5.2, 8.5, 0.38);
           this.shakeTime = Math.max(this.shakeTime, 0.18);
         }
         const el = document.createElement('div');
@@ -910,17 +1045,17 @@ export class Arena3D {
         this.overlayLayer.appendChild(el);
         this.popups.push({
           el,
-          worldPos: new THREE.Vector3(ev.x, 2.75, ev.z),
+          worldPos: new THREE.Vector3(sx, 2.75, sz),
           elapsed: 0,
           dur: 1.05,
         });
         break;
       }
       case 'ko':
-        this.vfx.spawnStarburst(ev.x, 1.0, ev.z, 0xf43f5e, 2.8, 0.36);
-        this.vfx.spawnRuneRing(ev.x, ev.z, 0xf43f5e, 2.0, 0.52);
-        this.vfx.spawnSparks(ev.x, 0.9, ev.z, 0xf43f5e, 18, 5.8);
-        this.vfx.spawnFlashLight(ev.x, 1.3, ev.z, 0xf43f5e, 5.5, 9.0, 0.3);
+        this.vfx.spawnStarburst(ev.x * flip, 1.0, ev.z * flip, 0xf43f5e, 2.8, 0.36);
+        this.vfx.spawnRuneRing(ev.x * flip, ev.z * flip, 0xf43f5e, 2.0, 0.52);
+        this.vfx.spawnSparks(ev.x * flip, 0.9, ev.z * flip, 0xf43f5e, 18, 5.8);
+        this.vfx.spawnFlashLight(ev.x * flip, 1.3, ev.z * flip, 0xf43f5e, 5.5, 9.0, 0.3);
         this.shakeTime = Math.max(this.shakeTime, 0.22);
         playSound('ko');
         break;
@@ -981,7 +1116,7 @@ export class Arena3D {
 
   private loop = (now: number) => {
     this.rafId = requestAnimationFrame(this.loop);
-    const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    const rawDt = Math.min(0.12, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.clockElapsed += rawDt;
 
@@ -1006,7 +1141,10 @@ export class Arena3D {
         const a0 = this.battleState.units.filter((u) => u.alive && u.team === 0).length;
         const a1 = this.battleState.units.filter((u) => u.alive && u.team === 1).length;
         this.callbacks.onBattleTick?.(this.battleState.elapsed, a0, a1);
-        this.callbacks.onBattleEnd(this.battleState.winner);
+        const reportedWinner: TeamSide = this.flipCombatView
+          ? (this.battleState.winner === 0 ? 1 : 0)
+          : this.battleState.winner;
+        this.callbacks.onBattleEnd(reportedWinner);
       }
     }
 
@@ -1031,6 +1169,41 @@ export class Arena3D {
             t.cardPivot.position.y = 0.2 + Math.sin(p * Math.PI) * 1.15;
             t.cardPivot.rotation.set(0, p * Math.PI * 2, 0);
             t.rig.headFaceMat.emissiveIntensity = 0.5 + Math.sin(p * Math.PI) * 1.4;
+          } else if (this.galleryMode) {
+            t.cardPivot.position.y = 0.2;
+            t.cardPivot.rotation.set(0, this.galleryYaw, 0);
+            this.galleryAnimTime += rawDt;
+            let walking = false;
+            let attackProgress = 0;
+            let castGlow = 0;
+            let castProgress = 0;
+            if (this.galleryAnim === 'walk') {
+              walking = true;
+            } else if (this.galleryAnim === 'attack') {
+              const cycle = 0.95;
+              const prevCount = Math.floor((this.galleryAnimTime - rawDt) / cycle);
+              const curCount = Math.floor(this.galleryAnimTime / cycle);
+              if (curCount > prevCount) this.galleryAttackCount++;
+              const local = (this.galleryAnimTime % cycle) / 0.65;
+              attackProgress = local <= 1 ? local : 0;
+            } else if (this.galleryAnim === 'ult') {
+              const cycle = 1.4;
+              const local = (this.galleryAnimTime % cycle) / 1.05;
+              if (local <= 1) {
+                castGlow = 1 - local * 0.85;
+                castProgress = local;
+              }
+            }
+            animateChibiRig(t.rig, this.clockElapsed, 0, {
+              walking,
+              attackProgress,
+              attackCount: this.galleryAttackCount,
+              castGlow,
+              castProgress,
+              isStar3Cast: t.stars === 3,
+              hitFlash: 0,
+              facingY: 0,
+            });
           } else {
             // Animação idle viva do bonequinho Chibi (corpo encarando o lado inimigo + foto do meme pra câmera!)
             t.cardPivot.position.y = 0.2;
@@ -1045,12 +1218,17 @@ export class Arena3D {
           }
         }
         if (t.kiAura) t.kiAura.uniforms.uTime.value = this.clockElapsed;
-        this.projVec.set(t.group.position.x, t.group.position.y + 2.38, t.group.position.z);
-        const pos = this.projectToScreen(this.projVec);
-        t.barEl.style.display = pos.visible ? 'flex' : 'none';
-        t.barEl.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
+        if (this.galleryMode) {
+          t.barEl.style.display = 'none';
+        } else {
+          this.projVec.set(t.group.position.x, t.group.position.y + 2.38, t.group.position.z);
+          const pos = this.projectToScreen(this.projVec);
+          t.barEl.style.display = pos.visible ? 'flex' : 'none';
+          t.barEl.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
+        }
       }
     } else if (this.battleState) {
+      const flip = this.flipCombatView ? -1 : 1;
       for (const u of this.battleState.units) {
         const t = this.totems.get(u.uid);
         if (!t) continue;
@@ -1058,7 +1236,7 @@ export class Arena3D {
         if (!u.alive) {
           const k = Math.min(1, u.deathTimer / 0.56);
           const popY = Math.sin(k * Math.PI) * 0.65;
-          t.group.position.set(u.x - u.lungeDirX * k * 0.45, popY, u.z - u.lungeDirZ * k * 0.45);
+          t.group.position.set((u.x - u.lungeDirX * k * 0.45) * flip, popY, (u.z - u.lungeDirZ * k * 0.45) * flip);
           t.cardPivot.rotation.set(-k * 2.1, k * Math.PI * 2.5, k * 0.6);
           const baseScale = u.stars === 3 ? 1.28 : u.stars === 2 ? 1.18 : u.stars === 1 ? 1.08 : 0.98;
           t.group.scale.setScalar(Math.max(0.01, (1 - k * k) * baseScale));
@@ -1086,10 +1264,11 @@ export class Arena3D {
             lungeAmt = -recoilCurve * 0.16;
           }
         }
-        t.group.position.set(u.x + u.lungeDirX * lungeAmt, hopY, u.z + u.lungeDirZ * lungeAmt);
+        t.group.position.set((u.x + u.lungeDirX * lungeAmt) * flip, hopY, (u.z + u.lungeDirZ * lungeAmt) * flip);
 
         // Gira suavemente o corpo inteiro para encarar o inimigo/alvo (pelo caminho angular mais curto!)
-        let angleDiff = ((u.facing - t.currentFacing + Math.PI) % (Math.PI * 2)) - Math.PI;
+        const targetFacing = this.flipCombatView ? u.facing + Math.PI : u.facing;
+        let angleDiff = ((targetFacing - t.currentFacing + Math.PI) % (Math.PI * 2)) - Math.PI;
         if (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
         t.currentFacing += angleDiff * Math.min(1, rawDt * 15);
         t.cardPivot.rotation.set(0, t.currentFacing, 0);

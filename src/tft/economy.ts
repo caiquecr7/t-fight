@@ -11,7 +11,7 @@ import { HEX_COLS, HEX_ROWS, PLAYER_ROW_START, sameHex, type HexCoord } from './
 import { rollAwakeningChoices, type MatchPowerMap } from './powers';
 
 export const TFT_MIN_LEVEL = 3;
-export const TFT_MAX_LEVEL = 8;
+export const TFT_MAX_LEVEL = 10;
 export const TFT_BENCH_SLOTS = 12;
 export const TFT_SHOP_SIZE = 5;
 export const TFT_START_HP = 100;
@@ -71,10 +71,12 @@ export const XP_TO_NEXT: Record<number, number> = {
   5: 16,
   6: 28,
   7: 40,
-  8: 0,
+  8: 52,
+  9: 68,
+  10: 0,
 };
 
-/** Chances (%) base por nível (3..8) para [tirica, comum, raro, lendario]. */
+/** Chances (%) base por nível (3..10) para [tirica, comum, raro, lendario]. */
 export const LEVEL_ODDS: Record<number, Record<Tier, number>> = {
   3: { tirica: 70, comum: 24, raro: 6, lendario: 0 },
   4: { tirica: 48, comum: 36, raro: 14, lendario: 2 },
@@ -82,6 +84,8 @@ export const LEVEL_ODDS: Record<number, Record<Tier, number>> = {
   6: { tirica: 18, comum: 30, raro: 38, lendario: 14 },
   7: { tirica: 12, comum: 22, raro: 42, lendario: 24 },
   8: { tirica: 8, comum: 16, raro: 40, lendario: 36 },
+  9: { tirica: 5, comum: 12, raro: 38, lendario: 45 },
+  10: { tirica: 3, comum: 7, raro: 30, lendario: 60 },
 };
 
 /**
