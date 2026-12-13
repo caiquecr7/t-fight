@@ -364,4 +364,14 @@ describe('várias salas', () => {
     expect(hub.size).toBe(1);
     expect(hub.get(a.code)).toBeUndefined();
   });
+
+  it('somente o host pode fechar a sala manualmente', () => {
+    const { room, cred: host } = Room.create({ code: 'ABC234', seed: 1, now: T0, host: { nome: 'Ana', avatar: '' }, tempos: FAST });
+    const guest = room.join(null, { nome: 'Beto', avatar: '' }, T0);
+    if ('erro' in guest) throw new Error(guest.erro);
+    expect(room.command(guest.cred.playerId, { t: 'encerrarSala' }, T0)).toMatchObject({ ok: false });
+    expect(room.s.fase).toBe('espera');
+    expect(room.command(host.playerId, { t: 'encerrarSala' }, T0)).toEqual({ ok: true });
+    expect(room.s.fase).toBe('fim');
+  });
 });

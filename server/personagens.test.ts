@@ -128,6 +128,20 @@ describe('banco de personagens', () => {
     }
   });
 
+  it('salva, atualiza e remove skins 3D no SQLite', () => {
+    const banco = bancoNovo();
+    expect(banco.skins()).toEqual({});
+    const skin = { body: 2, legs: 1, arms: 3, boots: 4, weapon: 5, primary: '#2563eb', secondary: '#facc15' };
+    expect(banco.salvarSkin('batman', skin)).toEqual({ ok: true });
+    expect(banco.skins()).toEqual({ batman: skin });
+    expect(banco.salvarSkin('batman', { ...skin, body: 7 })).toEqual({ ok: true });
+    expect(banco.skins().batman).toMatchObject({ body: 7 });
+    expect(banco.salvarSkin('', skin)).toHaveProperty('erro');
+    expect(banco.salvarSkin('batman', null)).toHaveProperty('erro');
+    expect(banco.removerSkin('batman')).toBe(true);
+    expect(banco.skins()).toEqual({});
+  });
+
   it('o leilão de uma sala usa o pool com os aprovados', () => {
     const banco = bancoNovo();
     aprovado(banco, 'Novo Herói');
@@ -173,8 +187,11 @@ describe('API dos personagens', () => {
   let server: Server | undefined;
   afterEach(() => new Promise<void>((ok) => (server ? server.close(() => ok()) : ok())));
 
-  async function subir(admin: { usuario: string; senha: string } | null = { usuario: 'admin', senha: 'segredo-de-teste' }) {
-    const tratar = apiPersonagens(bancoNovo(), admin);
+  async function subir(
+    admin: { usuario: string; senha: string } | null = { usuario: 'admin', senha: 'segredo-de-teste' },
+    emPartida: () => boolean = () => false,
+  ) {
+    const tratar = apiPersonagens(bancoNovo(), admin, emPartida);
     server = createServer((req, res) => {
       void tratar(req, res, new URL(req.url!, 'http://x').pathname).then((tratou) => {
         if (!tratou) res.writeHead(418).end();
@@ -227,5 +244,28 @@ describe('API dos personagens', () => {
     const pedir = await subir(null);
     expect((await pedir('/api/sugestoes', { method: 'POST', body: SUGESTAO })).status).toBe(201);
     expect((await pedir('/api/admin/login', { method: 'POST', body: { usuario: '', senha: '' } })).status).toBe(503);
+  });
+
+  it('salva e remove skins globalmente, mas bloqueia enquanto houver partida em andamento', async () => {
+    let jogando = false;
+    const pedir = await subir(null, () => jogando);
+    const skin = { body: 3, legs: 2, arms: 1, boots: 0, weapon: 4, primary: '#ef4444', secondary: '#facc15' };
+
+    expect(await (await pedir('/api/skins')).json()).toEqual({ skins: {}, bloqueado: false });
+    expect((await pedir('/api/skins/batman', { method: 'PUT', body: skin })).status).toBe(200);
+    expect(await (await pedir('/api/skins')).json()).toEqual({ skins: { batman: skin }, bloqueado: false });
+
+    // Partida começou: GET avisa que está bloqueado e PUT/DELETE retornam 409
+    jogando = true;
+    expect(await (await pedir('/api/skins')).json()).toEqual({ skins: { batman: skin }, bloqueado: true });
+    expect((await pedir('/api/skins/batman', { method: 'PUT', body: { ...skin, body: 9 } })).status).toBe(409);
+    expect((await pedir('/api/skins/batman', { method: 'DELETE' })).status).toBe(409);
+    // Nada mudou enquanto estava bloqueado
+    expect(await (await pedir('/api/skins')).json()).toEqual({ skins: { batman: skin }, bloqueado: true });
+
+    // Partida terminou: volta a liberar edição e remoção
+    jogando = false;
+    expect((await pedir('/api/skins/batman', { method: 'DELETE' })).status).toBe(200);
+    expect(await (await pedir('/api/skins')).json()).toEqual({ skins: {}, bloqueado: false });
   });
 });

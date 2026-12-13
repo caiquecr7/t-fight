@@ -26,6 +26,7 @@ export function parseRoute(path: string): Route {
 /** Estado opcional da navegação (ex.: `{ ficar: true }` para não voltar sozinho para a partida). */
 export interface NavState {
   ficar?: boolean;
+  returnTo?: string;
 }
 
 export function navigate(path: string, opts: { replace?: boolean; state?: NavState } = {}) {

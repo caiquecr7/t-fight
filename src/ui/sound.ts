@@ -11,6 +11,11 @@ export type SoundName =
   | 'apito' // começa a rodada
   | 'critico-carga' // carregando poder no ataque crítico físico
   | 'critico-impacto' // estouro do impacto crítico físico
+  | 'crit-guerreiro' // crítico seco e metálico do Guerreiro
+  | 'crit-tanque' // crítico grave e seco do Tanque
+  | 'crit-assassino' // crítico cortante curtíssimo do Assassino
+  | 'crit-mago' // crítico elétrico seco do Mago
+  | 'crit-curandeiro' // crítico cristalino seco do Curandeiro
   | 'magia' // explosão do mago
   | 'magia-critico-carga' // carregando super magia crítica do mago
   | 'magia-critico-impacto' // estouro prismático da magia crítica do mago
@@ -140,6 +145,36 @@ export function play(name: SoundName, delaySec = 0) {
       noise(t, 0.16, { vol: 0.42, freq: 1200 });
       tone(t, 220, 0.2, { wave: 'triangle', vol: 0.38, slide: 52 });
       melody(t, [[N.G5, 0.045], [N.C6, 0.16]], { wave: 'square', vol: 0.15 });
+      break;
+    case 'crit-guerreiro':
+      // Pancada metálica seca e pesada de espada (CLANG-SNAP curto)
+      noise(t, 0.075, { vol: 0.52, freq: 2600, type: 'bandpass' });
+      tone(t, 195, 0.11, { wave: 'triangle', vol: 0.48, slide: 54 });
+      tone(t, 920, 0.075, { wave: 'sawtooth', vol: 0.22, slide: 380 });
+      break;
+    case 'crit-tanque':
+      // Baque seco, denso e grave de martelo/escudo (THUD-CRACK curto)
+      noise(t, 0.085, { vol: 0.58, freq: 620, type: 'lowpass' });
+      tone(t, 135, 0.125, { wave: 'sine', vol: 0.56, slide: 36 });
+      tone(t, 310, 0.06, { wave: 'square', vol: 0.2, slide: 85 });
+      break;
+    case 'crit-assassino':
+      // Corte rasgado curtíssimo e afiado de lâmina (SHING-SLICE seco)
+      noise(t, 0.055, { vol: 0.46, freq: 4800, type: 'highpass' });
+      tone(t, 2400, 0.068, { wave: 'sawtooth', vol: 0.22, slide: 760 });
+      tone(t + 0.015, 1650, 0.055, { wave: 'triangle', vol: 0.24, slide: 520 });
+      break;
+    case 'crit-mago':
+      // Estalo arcano elétrico seco e curto (ZAP-CRACK)
+      noise(t, 0.07, { vol: 0.44, freq: 3400, type: 'bandpass' });
+      tone(t, 1480, 0.09, { wave: 'square', vol: 0.24, slide: 210 });
+      tone(t + 0.01, 1920, 0.08, { wave: 'sine', vol: 0.2, slide: 880 });
+      break;
+    case 'crit-curandeiro':
+      // Pulso sagrado cristalino seco e marcante (PING-SMITE curto)
+      noise(t, 0.05, { vol: 0.3, freq: 2900, type: 'bandpass' });
+      tone(t, 1568, 0.095, { wave: 'triangle', vol: 0.34, slide: 784 });
+      tone(t, 260, 0.09, { wave: 'sine', vol: 0.32, slide: 110 });
       break;
     case 'magia':
       noise(t, 0.18, { vol: 0.32, freq: 1400 });

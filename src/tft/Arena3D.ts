@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import florestaUrl from '../assets/tft-arenas/floresta.jpg';
 import type { Character } from '../engine/characters';
 import { CLASSES, type ClassId } from '../engine/classes';
-import { play as playSound } from '../ui/sound';
+import { play as playSound, type SoundName } from '../ui/sound';
 import { animateChibiRig, createChibiRig, type ChibiRig, type SkinCustomization } from './chibi';
 import {
   stepBattle,
@@ -157,6 +157,7 @@ export interface ArenaCallbacks {
   onSendToBench: (uid: string) => void;
   onBattleEnd: (winner: TeamSide) => void;
   onBattleTick?: (elapsed: number, alive0: number, alive1: number) => void;
+  onOvertime?: (tier: 1 | 2, bonusPct: number, atSec: number) => void;
 }
 
 export type GalleryAnimMode = 'idle' | 'walk' | 'attack' | 'ult';
@@ -932,20 +933,26 @@ export class Arena3D {
   private spawnPopup(x: number, z: number, value: number, style: 'normal' | 'crit' | 'magic' | 'heal' | 'shield') {
     const el = document.createElement('div');
     el.className = `tft-dmg tft-dmg--${style}`;
-    el.textContent =
-      style === 'heal'
-        ? `+${value}`
-        : style === 'shield'
-          ? `🛡 +${value}`
-          : style === 'crit'
-            ? `${value}!`
+    if (style === 'crit') {
+      el.innerHTML =
+        `<svg class="tft-dmg-star" viewBox="0 0 120 120" aria-hidden="true">` +
+        `<polygon points="60,4 73,32 104,18 90,48 118,62 88,75 102,104 72,90 58,116 45,88 16,102 30,72 4,58 32,45 18,16 48,30" />` +
+        `</svg>` +
+        `<span class="tft-dmg-crit-num">-${value}!</span>`;
+    } else {
+      el.textContent =
+        style === 'heal'
+          ? `+${value}`
+          : style === 'shield'
+            ? `🛡 +${value}`
             : `-${value}`;
+    }
     this.overlayLayer.appendChild(el);
     this.popups.push({
       el,
-      worldPos: new THREE.Vector3(x + (Math.random() - 0.5) * 0.5, 2.3, z),
+      worldPos: new THREE.Vector3(x + (Math.random() - 0.5) * 0.5, style === 'crit' ? 2.45 : 2.3, z),
       elapsed: 0,
-      dur: style === 'crit' ? 0.95 : 0.72,
+      dur: style === 'crit' ? 1.0 : 0.72,
     });
   }
 
@@ -958,19 +965,29 @@ export class Arena3D {
         if (target) {
           const tx = target.x * flip;
           const tz = target.z * flip;
-          const isAssassin = attacker?.char.classe === 'assassino';
-          if (isAssassin && (ev.crit || ev.heavy)) {
-            this.vfx.spawnLightningStrike(tx, tz, 0x38f2ff);
-            this.vfx.spawnSlash(tx, tz, 0xc084fc, false);
-            this.shakeTime = Math.max(this.shakeTime, 0.28);
-            playSound('critico-impacto');
-          } else if (isAssassin) {
+          const cls = attacker?.char.classe ?? 'guerreiro';
+          const critSfx: Record<ClassId, SoundName> = {
+            guerreiro: 'crit-guerreiro',
+            tanque: 'crit-tanque',
+            assassino: 'crit-assassino',
+            mago: 'crit-mago',
+            curandeiro: 'crit-curandeiro',
+          };
+          if (cls === 'assassino' && (ev.crit || ev.heavy)) {
+            // Corte seco em X sem raio (raio fica exclusivo do Mago!)
+            this.vfx.spawnSlash(tx, tz, 0xc084fc, true);
+            this.vfx.spawnSlash(tx, tz, 0xff2d55, false);
+            this.vfx.spawnSparks(tx, 1.0, tz, 0xf43f5e, 14, 5.2);
+            this.shakeTime = Math.max(this.shakeTime, 0.22);
+            playSound(critSfx.assassino);
+          } else if (cls === 'assassino') {
             this.vfx.spawnSlash(tx, tz, 0xc084fc, false);
             playSound('lance');
           } else if (ev.crit || ev.heavy) {
-            this.vfx.spawnSlash(tx, tz, 0xffd43b, true);
-            this.shakeTime = Math.max(this.shakeTime, 0.24);
-            playSound('critico-impacto');
+            this.vfx.spawnSlash(tx, tz, cls === 'tanque' ? 0x38bdf8 : 0xffd43b, true);
+            this.vfx.spawnSparks(tx, 1.0, tz, 0xff4d4d, 12, 4.6);
+            this.shakeTime = Math.max(this.shakeTime, 0.22);
+            playSound(critSfx[cls]);
           } else {
             this.vfx.spawnSlash(tx, tz, 0xff8c42, false);
             playSound('lance');
@@ -987,7 +1004,11 @@ export class Arena3D {
           big: false,
           crit: ev.isCrit,
         });
-        if (ev.isMagic) playSound('magia');
+        if (ev.isCrit) {
+          playSound(ev.isMagic ? 'crit-mago' : 'crit-curandeiro');
+        } else if (ev.isMagic) {
+          playSound('magia');
+        }
         break;
       }
       case 'rasengan': {
@@ -999,7 +1020,7 @@ export class Arena3D {
             this.shakeTime = Math.max(this.shakeTime, ev.crit ? 0.34 : 0.26);
           },
         });
-        playSound(ev.crit ? 'magia-critico-impacto' : 'magia');
+        playSound(ev.crit ? 'crit-mago' : 'magia');
         break;
       }
       case 'lightning': {
@@ -1059,6 +1080,38 @@ export class Arena3D {
         this.shakeTime = Math.max(this.shakeTime, 0.22);
         playSound('ko');
         break;
+      case 'overtime': {
+        const isTier2 = ev.tier === 2;
+        const primary = isTier2 ? 0xff1e2d : 0xff4d1a;
+        const accent = isTier2 ? 0xff7b00 : 0xffb703;
+        // Ondas de fogo cruzando toda a arena + pilares de brasas + tremor dramático!
+        this.vfx.spawnRuneRing(0, 0, primary, isTier2 ? 8.5 : 6.8, 0.95);
+        this.vfx.spawnRuneRing(0, 0, accent, isTier2 ? 6.2 : 4.8, 0.72);
+        this.vfx.spawnStarburst(0, 1.4, 0, primary, isTier2 ? 5.2 : 4.0, 0.55);
+        this.vfx.spawnFlashLight(0, 3.2, 0, primary, isTier2 ? 11.0 : 8.5, 18.0, 0.75);
+        for (const [bx, bz] of [
+          [-4.2, -2.6],
+          [4.2, -2.6],
+          [-4.2, 2.6],
+          [4.2, 2.6],
+          [0, 0],
+        ] as const) {
+          this.vfx.spawnSparks(bx, 0.6, bz, accent, isTier2 ? 22 : 15, 7.2);
+          this.vfx.spawnSparks(bx, 0.4, bz, primary, isTier2 ? 16 : 11, 5.4);
+        }
+        // Aura de fogo instantânea em cada unidade viva na arena
+        for (const u of this.battleState?.units ?? []) {
+          if (!u.alive) continue;
+          const ux = u.x * flip;
+          const uz = u.z * flip;
+          this.vfx.spawnRuneRing(ux, uz, primary, 1.45, 0.55);
+          this.vfx.spawnSparks(ux, 0.8, uz, accent, 8, 4.2);
+        }
+        this.shakeTime = Math.max(this.shakeTime, isTier2 ? 0.55 : 0.4);
+        playSound('carta-lendaria');
+        this.callbacks.onOvertime?.(ev.tier, ev.bonusPct, ev.atSec);
+        break;
+      }
     }
   }
 

@@ -23,7 +23,7 @@ const SESSAO_S = 12 * 60 * 60;
 const MAX_FICHA = Math.ceil((SUGESTAO.fotoBytes * 4) / 3) + 4_000;
 const LOGIN = { tentativas: 10, janelaMs: 15 * 60_000 };
 
-const ROTAS = /^\/api\/(personagens|fotos|sugestoes|admin)(\/|$)/;
+const ROTAS = /^\/api\/(personagens|fotos|sugestoes|admin|skins)(\/|$)/;
 
 /** Conta eventos por pessoa dentro de uma janela de tempo. */
 function limitador(maximo: number, janelaMs: number) {
@@ -69,7 +69,7 @@ function enviarFoto(req: IncomingMessage, res: ServerResponse, foto: Foto | null
  * `banco` null: não deu para abrir o arquivo. `admin` null: sem usuário e senha configurados,
  * o painel fica desligado (as sugestões continuam chegando).
  */
-export function apiPersonagens(banco: Personagens | null, admin: Admin | null) {
+export function apiPersonagens(banco: Personagens | null, admin: Admin | null, emPartida: () => boolean = () => false) {
   const erros = limitador(LOGIN.tentativas, LOGIN.janelaMs);
 
   const assinar = (a: Admin, vence: number) => `${vence}.${createHmac('sha256', `${a.usuario}\n${a.senha}`).update(String(vence)).digest('hex')}`;
@@ -105,6 +105,26 @@ export function apiPersonagens(banco: Personagens | null, admin: Admin | null) {
       if (!body) return json(res, { erro: 'Pedido inválido ou foto grande demais.' }, 400);
       const r = banco.sugerir(body);
       return 'erro' in r ? json(res, { erro: r.erro }, r.status) : json(res, { ok: true }, 201);
+    }
+
+    if (pathname === '/api/skins' && metodo === 'GET') {
+      return json(res, { skins: banco.skins(), bloqueado: emPartida() });
+    }
+
+    const skinMatch = /^\/api\/skins\/([^/]+)$/.exec(pathname);
+    if (skinMatch && (metodo === 'PUT' || metodo === 'DELETE')) {
+      if (emPartida()) {
+        return json(res, { erro: 'Há uma partida em andamento. Aguarde terminar para alterar as skins!' }, 409);
+      }
+      const id = decodeURIComponent(skinMatch[1]);
+      if (metodo === 'PUT') {
+        const body = await readBody(req, 4_000);
+        if (!body) return json(res, { erro: 'Dados da skin inválidos.' }, 400);
+        const r = banco.salvarSkin(id, body);
+        return 'erro' in r ? json(res, { erro: r.erro }, r.status) : json(res, { ok: true });
+      }
+      banco.removerSkin(id);
+      return json(res, { ok: true });
     }
 
     if (!pathname.startsWith('/api/admin/')) return naoExiste();

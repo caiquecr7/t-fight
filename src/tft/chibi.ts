@@ -13,12 +13,21 @@ import { hashSeed } from '../engine/rng';
 import type { TeamSide } from './engine';
 import {
   buildHeadAccessory,
+  buildLayeredPauldron,
+  buildModularCape,
+  CAPE_COUNT,
+  CAPE_LABELS,
   createFlowingCapeGeometry,
   createSculptedPauldronGeometry,
+  getAccentTrimBump,
+  getAccentTrimTexture,
   getPatternBumpTexture,
+  getSkinEmissiveTexture,
   getSkinPatternTexture,
   HEAD_ACCESSORY_COUNT,
   HEAD_ACCESSORY_LABELS,
+  PAULDRON_COUNT,
+  PAULDRON_LABELS,
   SCULPTED_ARMS,
   SCULPTED_BODIES,
   SCULPTED_BOOTS,
@@ -33,11 +42,26 @@ import {
   buildTankShield,
   buildTankWeapon,
   buildWarriorWeapon,
+  getSharedWeaponMaterials,
   WEAPON_COUNT_PER_CLASS,
+  WEAPON_FINISH_COUNT,
+  WEAPON_FINISH_LABELS,
   WEAPON_LABELS,
 } from './weaponPresets';
 
-export { HEAD_ACCESSORY_COUNT, HEAD_ACCESSORY_LABELS, SKIN_PATTERN_COUNT, SKIN_PATTERN_LABELS };
+export {
+  CAPE_COUNT,
+  CAPE_LABELS,
+  HEAD_ACCESSORY_COUNT,
+  HEAD_ACCESSORY_LABELS,
+  PAULDRON_COUNT,
+  PAULDRON_LABELS,
+  SKIN_PATTERN_COUNT,
+  SKIN_PATTERN_LABELS,
+  WEAPON_FINISH_COUNT,
+  WEAPON_FINISH_LABELS,
+  WEAPON_LABELS,
+};
 
 type AssassinSkin = 'ninja-sombra' | 'cyber-phantom' | 'veneno' | 'ceifador' | 'samurai-neon' | 'carrasco';
 
@@ -198,8 +222,10 @@ const GEO = {
   torsoWide: new THREE.CylinderGeometry(0.31, 0.28, 0.52, 10),
   torsoTank: new THREE.CylinderGeometry(0.32, 0.27, 0.58, 10),
   robeSkirt: new THREE.CylinderGeometry(0.22, 0.36, 0.42, 12),
-  belt: new THREE.CylinderGeometry(0.255, 0.255, 0.1, 12),
-  beltBuckle: new THREE.BoxGeometry(0.13, 0.12, 0.08),
+  belt: new THREE.CylinderGeometry(0.258, 0.258, 0.095, 20),
+  beltBuckle: new THREE.OctahedronGeometry(0.085, 0),
+  beltBuckleGem: new THREE.OctahedronGeometry(0.048, 0),
+  wristCuff: new THREE.CylinderGeometry(0.086, 0.096, 0.065, 14),
   chestPlate: new THREE.BoxGeometry(0.36, 0.3, 0.28),
   pauldron: createSculptedPauldronGeometry(),
   arm: new THREE.CapsuleGeometry(0.075, 0.3, 4, 8),
@@ -316,6 +342,8 @@ export interface ChibiRig {
   accentMesh?: THREE.Object3D;
   /** Capa esvoaçante curva (balança suavemente ao vento e nas ações!). */
   capeMesh?: THREE.Object3D;
+  /** Uniform de tempo do shader GLSL de aura temática (quando skin temática estiver ativa). */
+  themeAuraUniforms?: { uTime: { value: number } };
   headFaceMat: THREE.MeshStandardMaterial;
   headRimMat: THREE.MeshStandardMaterial;
   /** Materiais exclusivos de skins customizadas que devem ser descartados no disposeTotem(). */
@@ -331,8 +359,11 @@ export interface SkinCustomization {
   arms: number;
   boots: number;
   weapon: number;
+  weaponFinish?: number;
   pattern: number;
   head: number;
+  pauldron?: number;
+  cape?: number;
   primary: string;
   secondary: string;
 }
@@ -396,9 +427,12 @@ export function defaultSkinForCharacter(charId: string, classe: ClassId): SkinCu
     legs: (h1 >>> 9) % LEG_VARIANTS.length,
     arms: (h2 >>> 2) % ARM_VARIANTS.length,
     boots: (h2 >>> 7) % BOOT_VARIANTS.length,
-    weapon: (h2 >>> 12) % WEAPON_COUNT_PER_CLASS,
+    weapon: (h2 >>> 12) % WEAPON_LABELS[classe].length,
+    weaponFinish: (h3 >>> 13) % WEAPON_FINISH_COUNT,
     pattern: (h3 >>> 8) % SKIN_PATTERN_COUNT,
     head,
+    pauldron: (h1 >>> 14) % PAULDRON_COUNT,
+    cape: (h2 >>> 16) % (CAPE_COUNT - 1),
     primary: pal.primary,
     secondary: pal.secondary,
   };
@@ -427,6 +461,8 @@ export const SKIN_SLOT_COUNTS = {
   weapon: WEAPON_COUNT_PER_CLASS,
   pattern: SKIN_PATTERN_COUNT,
   head: HEAD_ACCESSORY_COUNT,
+  pauldron: PAULDRON_COUNT,
+  cape: CAPE_COUNT,
 } as const;
 
 export const SKIN_VARIANT_LABELS = {
@@ -463,15 +499,17 @@ function getSharedPaintedMats(pattern: number, primary: string, secondary: strin
   }
 
   const map = getSkinPatternTexture(pIdx, primary, secondary);
+  const emissiveMap = getSkinEmissiveTexture(pIdx, secondary);
   const bumpMap = getPatternBumpTexture(pIdx);
   const body = new THREE.MeshStandardMaterial({
     map,
+    emissiveMap: emissiveMap ?? undefined,
+    emissive: emissiveMap ? new THREE.Color(0xffffff) : new THREE.Color(primary),
+    emissiveIntensity: emissiveMap ? 1.35 : 0.14,
     bumpMap,
-    bumpScale: 0.028,
-    emissive: new THREE.Color(primary),
-    emissiveIntensity: 0.14,
-    roughness: 0.34,
-    metalness: 0.32,
+    bumpScale: 0.032,
+    roughness: pIdx === 9 ? 0.24 : pIdx === 6 ? 0.68 : 0.34,
+    metalness: pIdx === 9 ? 0.85 : pIdx === 7 ? 0.72 : 0.36,
   });
   const cape = new THREE.MeshStandardMaterial({
     map,
@@ -484,11 +522,13 @@ function getSharedPaintedMats(pattern: number, primary: string, secondary: strin
     side: THREE.DoubleSide,
   });
   const accent = new THREE.MeshStandardMaterial({
-    color: secondary,
-    emissive: secondary,
-    emissiveIntensity: 0.34,
-    roughness: 0.22,
-    metalness: 0.48,
+    map: getAccentTrimTexture(secondary),
+    bumpMap: getAccentTrimBump(),
+    bumpScale: 0.026,
+    emissive: new THREE.Color(secondary),
+    emissiveIntensity: 0.16,
+    roughness: 0.28,
+    metalness: 0.45,
   });
   const pack = { body, cape, accent };
   paintedMatCache.set(key, pack);
@@ -538,6 +578,98 @@ export function resetSkinCustomization(charId: string) {
   skinStorageCache = all;
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem(SKIN_STORAGE_KEY, JSON.stringify(all));
+  }
+}
+
+export interface SkinSyncResult {
+  synced: boolean;
+  locked: boolean;
+}
+
+export interface SkinMutationResult {
+  ok: boolean;
+  synced?: boolean;
+  offline?: boolean;
+  locked?: boolean;
+  erro?: string;
+}
+
+/** Busca todas as skins customizadas salvas no banco SQLite do servidor (mantém cópia no localStorage para modo offline). */
+export async function hydrateSkinsFromServer(): Promise<SkinSyncResult> {
+  if (typeof fetch === 'undefined') return { synced: false, locked: false };
+  try {
+    const res = await fetch('/api/skins', { cache: 'no-store' });
+    if (!res.ok) return { synced: false, locked: false };
+    const data = (await res.json()) as { skins?: Record<string, SkinCustomization>; bloqueado?: boolean };
+    if (data.skins && typeof data.skins === 'object' && !Array.isArray(data.skins)) {
+      skinStorageCache = { ...data.skins };
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(SKIN_STORAGE_KEY, JSON.stringify(skinStorageCache));
+      }
+    }
+    return { synced: true, locked: Boolean(data.bloqueado) };
+  } catch {
+    return { synced: false, locked: false };
+  }
+}
+
+/** Salva a skin no banco SQLite do servidor (global para todos) ou no localStorage se estiver offline. */
+export async function saveSkinToServer(charId: string, value: SkinCustomization): Promise<SkinMutationResult> {
+  if (typeof fetch === 'undefined') {
+    saveSkinCustomization(charId, value);
+    return { ok: true, offline: true };
+  }
+  try {
+    const res = await fetch(`/api/skins/${encodeURIComponent(charId)}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(value),
+    });
+    if (res.status === 409) {
+      const body = (await res.json().catch(() => ({}))) as { erro?: string };
+      return { ok: false, locked: true, erro: body.erro ?? 'Há uma partida em andamento. Aguarde terminar para alterar as skins!' };
+    }
+    if (res.ok) {
+      saveSkinCustomization(charId, value);
+      return { ok: true, synced: true };
+    }
+    if (res.status === 404 || res.status === 502 || res.status === 503) {
+      saveSkinCustomization(charId, value);
+      return { ok: true, offline: true };
+    }
+    const body = (await res.json().catch(() => ({}))) as { erro?: string };
+    return { ok: false, erro: body.erro ?? 'Não foi possível salvar a skin.' };
+  } catch {
+    saveSkinCustomization(charId, value);
+    return { ok: true, offline: true };
+  }
+}
+
+/** Remove a skin customizada do banco SQLite do servidor (restaura padrão) ou do localStorage se estiver offline. */
+export async function resetSkinOnServer(charId: string): Promise<SkinMutationResult> {
+  if (typeof fetch === 'undefined') {
+    resetSkinCustomization(charId);
+    return { ok: true, offline: true };
+  }
+  try {
+    const res = await fetch(`/api/skins/${encodeURIComponent(charId)}`, { method: 'DELETE' });
+    if (res.status === 409) {
+      const body = (await res.json().catch(() => ({}))) as { erro?: string };
+      return { ok: false, locked: true, erro: body.erro ?? 'Há uma partida em andamento. Aguarde terminar para alterar as skins!' };
+    }
+    if (res.ok) {
+      resetSkinCustomization(charId);
+      return { ok: true, synced: true };
+    }
+    if (res.status === 404 || res.status === 502 || res.status === 503) {
+      resetSkinCustomization(charId);
+      return { ok: true, offline: true };
+    }
+    const body = (await res.json().catch(() => ({}))) as { erro?: string };
+    return { ok: false, erro: body.erro ?? 'Não foi possível restaurar a skin.' };
+  } catch {
+    resetSkinCustomization(charId);
+    return { ok: true, offline: true };
   }
 }
 
@@ -648,23 +780,30 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
     bodyGroup.add(skirt);
   }
 
-  // Cinto dourado + fivela (marca bem a cintura do bonequinho!)
+  // Cinto dourado + fivela losango chanfrada com gema central (acabou o cubinho cinza!)
   const bodyHalfZ = Math.max(0.22, (bodyGeometry.boundingBox?.max.z ?? 0.25) * torsoScaleZ);
   const belt = new THREE.Mesh(GEO.belt, MAT.gold);
   belt.position.y = 0.62;
-  const buckle = new THREE.Mesh(GEO.beltBuckle, MAT.steel);
-  buckle.position.set(0, 0.62, Math.max(0.24, bodyHalfZ * 0.86));
-  bodyGroup.add(belt, buckle);
+  const buckleZ = Math.max(0.24, bodyHalfZ * 0.88);
+  const buckle = new THREE.Mesh(GEO.beltBuckle, MAT.gold);
+  buckle.position.set(0, 0.62, buckleZ);
+  buckle.scale.set(1.15, 0.95, 0.55);
+  const buckleGem = new THREE.Mesh(GEO.beltBuckleGem, trimMat);
+  buckleGem.position.set(0, 0.62, buckleZ + 0.025);
+  buckleGem.scale.set(1.0, 0.85, 0.6);
+  bodyGroup.add(belt, buckle, buckleGem);
 
-  // Capa esvoaçante curva para Assassino e Guerreiro (com pivô nos ombros e balanço suave!)
+  // Capa modular (6 estilos personalizáveis para Assassino e Guerreiro!)
   const hasCape = cls === 'assassino' || cls === 'guerreiro';
   let capeMesh: THREE.Object3D | undefined;
   if (hasCape) {
-    const cape = new THREE.Mesh(GEO.cape, customCapeMat);
-    cape.position.set(0, 1.10, -Math.max(0.22, bodyHalfZ + 0.01));
-    cape.rotation.x = 0.18;
-    bodyGroup.add(cape);
-    capeMesh = cape;
+    const cape = buildModularCape(custom.cape ?? 0, custom.primary, custom.secondary, customCapeMat, GEO.cape);
+    if (cape) {
+      cape.position.set(0, 1.10, -Math.max(0.22, bodyHalfZ + 0.01));
+      cape.rotation.x = 0.18;
+      bodyGroup.add(cape);
+      capeMesh = cape;
+    }
   }
 
   // Número OVR estilo brasão na FRENTE e nas COSTAS (quando há capa, vai bordado fora da capa sem nunca atravessar!)
@@ -686,19 +825,15 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
     bodyGroup.add(backOvr);
   }
 
-  // Ombreiras curvas blindadas (mais compactas no Curandeiro!)
+  // Ombreiras esculpidas em camadas (6 estilos multi-peça — chega de bola cortada!)
   if (cls === 'tanque' || cls === 'guerreiro' || cls === 'curandeiro') {
-    const pMat = trimMat ?? (cls === 'tanque' ? MAT.tankTrim : cls === 'guerreiro' ? MAT.gold : MAT.healerTrim);
     const pScale = cls === 'curandeiro' ? 0.72 : 1;
     const pX = cls === 'curandeiro' ? 0.35 : 0.40;
-    const lp = new THREE.Mesh(GEO.pauldron, pMat);
+    const pMats = { primary: torsoMat, secondary: trimMat, gold: MAT.gold, steel: MAT.steel };
+    const lp = buildLayeredPauldron(custom.pauldron ?? 0, -1, pScale, pMats);
     lp.position.set(-pX, 1.14, 0);
-    lp.rotation.z = 0.36;
-    lp.scale.setScalar(pScale);
-    const rp = new THREE.Mesh(GEO.pauldron, pMat);
+    const rp = buildLayeredPauldron(custom.pauldron ?? 0, 1, pScale, pMats);
     rp.position.set(pX, 1.14, 0);
-    rp.rotation.z = -0.36;
-    rp.scale.setScalar(pScale);
     bodyGroup.add(lp, rp);
   }
 
@@ -735,10 +870,14 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
     forearm.position.y = -0.10;
     forearm.scale.set(forearmWidthScale, 0.52, forearmWidthScale);
 
+    const cuff = new THREE.Mesh(GEO.wristCuff, trimMat);
+    cuff.position.y = -0.155;
+    if (isSlimShoulders) cuff.scale.set(0.84, 1, 0.84);
+
     const hand = new THREE.Mesh(GEO.hand, MAT.glove);
     hand.position.y = -0.21;
     if (isSlimShoulders) hand.scale.setScalar(0.88);
-    elbowGroup.add(forearm, hand);
+    elbowGroup.add(forearm, cuff, hand);
 
     armGroup.add(shoulderJoint, upperArm, elbowJoint, elbowGroup);
     return { armGroup, elbowGroup };
@@ -751,25 +890,13 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
   const rightElbow = rightArmParts.elbowGroup;
   bodyGroup.add(leftArm, rightArm);
 
-  // Arsenal 3D Esculpido (40 armas multi-peça + 3 escudos estilizados) presas na MÃO!
-  const weaponMats = {
-    steel: MAT.steel,
-    gold: MAT.gold,
-    wood: MAT.wood,
-    primary: torsoMat,
-    accent: trimMat ?? (
-      cls === 'tanque'
-        ? MAT.tankTrim
-        : cls === 'guerreiro'
-          ? MAT.warriorTrim
-          : cls === 'assassino'
-            ? MAT.assassinNeon
-            : cls === 'mago'
-              ? MAT.mageCrystal
-              : MAT.healerLight
-    ),
-    glow: MAT.assassinGlow,
-  };
+  // Arsenal 3D Esculpido c/ 6 Texturas PBR & BumpMaps para TODAS as 5 classes!
+  const weaponMats = getSharedWeaponMaterials(
+    custom.weaponFinish ?? 0,
+    custom.primary,
+    custom.secondary,
+    MAT.assassinGlow,
+  );
 
   let accentMesh: THREE.Object3D | undefined;
 
@@ -856,7 +983,7 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
   backFace.userData = { unitUid: uid };
   headGroup.add(frontFace, backFace);
 
-  // Acessório de Cabeça (14 opções universais posicionadas no topo do medalhão — nunca tampam o rosto!)
+  // Acessório de Cabeça (19 opções universais em camadas — sempre acima do rosto!)
   const headId = custom.head ?? baseSkin.head;
   const headAccessory = buildHeadAccessory(headId, {
     primary: customPrimary,
@@ -1370,6 +1497,10 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
   rig.bodyGroup.rotation.set(bodyRotX, bodyRotY, bodyRotZ);
   rig.bodyGroup.scale.set(scaleX, scaleY, scaleZ);
   rig.headGroup.rotation.y = -facingY;
+
+  if (rig.themeAuraUniforms) {
+    rig.themeAuraUniforms.uTime.value = time;
+  }
 
   if (rig.capeMesh) {
     const windSpeed = castGlow > 0.02 ? 12 : walking ? 9 : 3.2;

@@ -3,10 +3,10 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import florestaUrl from '../assets/tft-arenas/floresta.jpg';
-import { criarSala, statusSala } from '../online/api';
+import { criarSala, encerrarSala, statusSala } from '../online/api';
 import { navigate } from '../online/route';
 import { forgetRoom, lastRoom, saveCred, savePerfil } from '../online/storage';
-import { normalizeCode, type Fase } from '../shared/protocol';
+import { normalizeCode, type Credenciais, type Fase } from '../shared/protocol';
 import { perfilError, ProfileFields, usePerfil } from '../ui/online/Profile';
 import { setMuted, useMuted } from '../ui/sound';
 import '../styles/tft.css';
@@ -53,7 +53,9 @@ export function TftHomeScreen({ ficar = false, codigoInvalido, onStartOffline }:
   const [erroCodigo, setErroCodigo] = useState(codigoInvalido ? 'Esse link não tem um código de sala válido.' : '');
   const [erro, setErro] = useState('');
   const [criando, setCriando] = useState(false);
-  const [atual, setAtual] = useState<{ code: string; fase: Fase } | null>(null);
+  const [atual, setAtual] = useState<{ code: string; fase: Fase; isHost: boolean; cred: Credenciais } | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [fechando, setFechando] = useState(false);
 
   // Painel de pré-configuração Offline contra Bots (sempre 6 jogadores: você + 5 bots)
   const [showOffline, setShowOffline] = useState(false);
@@ -72,8 +74,14 @@ export function TftHomeScreen({ ficar = false, codigoInvalido, onStartOffline }:
         if (!('erro' in s)) forgetRoom(last.code);
         return;
       }
-      if (ficar) setAtual({ code: last.code, fase: s.fase });
-      else navigate(`/s/${last.code}`, { replace: true });
+      if (ficar) {
+        setAtual({
+          code: last.code,
+          fase: s.fase,
+          isHost: Boolean(s.hostId && last.cred.playerId === s.hostId),
+          cred: last.cred,
+        });
+      } else navigate(`/s/${last.code}`, { replace: true });
     });
     return () => {
       cancelled = true;
@@ -124,6 +132,21 @@ export function TftHomeScreen({ ficar = false, codigoInvalido, onStartOffline }:
     });
   }
 
+  async function handleConfirmCloseRoom() {
+    if (!atual || fechando) return;
+    setFechando(true);
+    setErro('');
+    const r = await encerrarSala(atual.code, atual.cred);
+    setFechando(false);
+    setConfirmClose(false);
+    if ('erro' in r && !r.erro.startsWith('Sala não encontrada')) {
+      setErro(r.erro);
+      return;
+    }
+    forgetRoom(atual.code);
+    setAtual(null);
+  }
+
   return (
     <div className="tft-lobby-page" style={{ '--lobby-bg': `url(${florestaUrl})` } as React.CSSProperties}>
       <div className="tft-lobby-backdrop" aria-hidden="true" />
@@ -136,6 +159,9 @@ export function TftHomeScreen({ ficar = false, codigoInvalido, onStartOffline }:
         </div>
 
         <div className="tft-controls">
+          <button type="button" className="tft-chip-btn" onClick={() => navigate('/skins')}>
+            🎨 Skins
+          </button>
           <button type="button" className="tft-chip-btn" onClick={() => navigate('/sugerir')}>
             ✨ Sugerir personagem
           </button>
@@ -156,9 +182,37 @@ export function TftHomeScreen({ ficar = false, codigoInvalido, onStartOffline }:
             <span>
               ⚡ Sua partida na sala <strong>{atual.code}</strong> está {FASE_NOME[atual.fase]}.
             </span>
-            <button type="button" className="tft-hex-btn tft-hex-btn--primary" onClick={() => navigate(`/s/${atual.code}`)}>
-              Voltar para a sala →
-            </button>
+            <div className="tft-resume-bar__actions">
+              {atual.isHost && (
+                <button
+                  type="button"
+                  className="tft-hex-btn tft-hex-btn--danger"
+                  onClick={() => setConfirmClose(true)}
+                >
+                  ✕ Fechar sala
+                </button>
+              )}
+              <button type="button" className="tft-hex-btn tft-hex-btn--primary" onClick={() => navigate(`/s/${atual.code}`)}>
+                Voltar para a sala →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {confirmClose && atual && (
+          <div className="tft-confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-close-title" onClick={() => !fechando && setConfirmClose(false)}>
+            <div className="tft-confirm-modal" onClick={(e) => e.stopPropagation()}>
+              <h3 id="confirm-close-title">Fechar sala {atual.code}?</h3>
+              <p>A partida será encerrada imediatamente para todos os jogadores na sala e não será possível voltar.</p>
+              <div className="tft-confirm-modal__actions">
+                <button type="button" className="tft-hex-btn tft-hex-btn--secondary" onClick={() => setConfirmClose(false)} disabled={fechando}>
+                  Cancelar
+                </button>
+                <button type="button" className="tft-hex-btn tft-hex-btn--danger" onClick={() => void handleConfirmCloseRoom()} disabled={fechando}>
+                  {fechando ? 'Fechando…' : 'Sim, fechar sala'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

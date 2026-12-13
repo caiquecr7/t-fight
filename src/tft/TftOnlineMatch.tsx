@@ -20,6 +20,7 @@ import {
   shopOddsFor,
   shopProgressFor,
   stageOfRound,
+  streakBonusFor,
   TFT_BENCH_SLOTS,
   TFT_MAX_LEVEL,
   TFT_REROLL_COST,
@@ -33,6 +34,7 @@ import { isPlayerHex, type HexCoord } from './hex';
 import { findMatchupFor } from './matchmaking';
 import { mirrorBoardPieces, type TftOnlineCombatMatch, type TftOnlinePublicPlayer, type TftOnlineView } from './onlineRoom';
 import { CLASS_BASE_ULT, getHeroPower, SUPER_POWERS, type PowerId } from './powers';
+import { OvertimeBanner, type OvertimeNotice } from './OvertimeBanner';
 import { StandingsPanel } from './StandingsPanel';
 import '../styles/tft.css';
 
@@ -41,6 +43,7 @@ interface Props {
   tft: TftOnlineView;
   send: (cmd: Command) => Promise<CommandResult>;
   onGoHome: () => void;
+  onCloseRoom?: () => Promise<void> | void;
 }
 
 /** Relógio local sincronizado com `view.agora` do servidor para contagens suaves. */
@@ -58,18 +61,65 @@ function useServerNow(serverAgora: number): number {
   return now;
 }
 
-export function TftOnlineMatch({ view, tft, send, onGoHome }: Props) {
-  if (tft.subfase === 'leilao' && tft.auction) {
-    return <TftOnlineAuction view={view} tft={tft} send={send} onGoHome={onGoHome} />;
-  }
-  return <TftOnlineArena view={view} tft={tft} send={send} onGoHome={onGoHome} />;
+export function TftOnlineMatch({ view, tft, send, onGoHome, onCloseRoom }: Props) {
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const requestClose = view.voce?.host && onCloseRoom ? () => setConfirmClose(true) : undefined;
+
+  return (
+    <>
+      {tft.subfase === 'leilao' && tft.auction ? (
+        <TftOnlineAuction view={view} tft={tft} send={send} onGoHome={onGoHome} onCloseRoom={requestClose} />
+      ) : (
+        <TftOnlineArena view={view} tft={tft} send={send} onGoHome={onGoHome} onCloseRoom={requestClose} />
+      )}
+      {confirmClose && (
+        <div
+          className="tft-confirm-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="match-close-room-title"
+          onClick={() => !closing && setConfirmClose(false)}
+        >
+          <div className="tft-confirm-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 id="match-close-room-title">Fechar sala {view.code}?</h3>
+            <p>A partida será encerrada imediatamente para todos os jogadores na sala e não será possível voltar.</p>
+            <div className="tft-confirm-modal__actions">
+              <button
+                type="button"
+                className="tft-hex-btn tft-hex-btn--secondary"
+                onClick={() => setConfirmClose(false)}
+                disabled={closing}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="tft-hex-btn tft-hex-btn--danger"
+                disabled={closing}
+                onClick={async () => {
+                  if (!onCloseRoom || closing) return;
+                  setClosing(true);
+                  await onCloseRoom();
+                  setClosing(false);
+                  setConfirmClose(false);
+                }}
+              >
+                {closing ? 'Fechando…' : 'Sim, fechar sala'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 // ============================================================================
 // 1. LEILÃO INICIAL ONLINE (todos na sala dão lance juntos em tempo real!)
 // ============================================================================
 
-function TftOnlineAuction({ view, tft, send, onGoHome }: Props) {
+function TftOnlineAuction({ view, tft, send, onGoHome, onCloseRoom }: Props) {
   const muted = useMuted();
   const now = useServerNow(view.agora);
   const auc = tft.auction!;
@@ -153,6 +203,11 @@ function TftOnlineAuction({ view, tft, send, onGoHome }: Props) {
           {isHost && (
             <button type="button" className="tft-chip-btn" onClick={() => void send({ t: 'tftPularLeilao' })}>
               ⏭ Pular Leilão
+            </button>
+          )}
+          {onCloseRoom && (
+            <button type="button" className="tft-chip-btn tft-chip-btn--danger" onClick={() => void onCloseRoom()}>
+              ✕ Fechar sala
             </button>
           )}
           <button type="button" className="tft-chip-btn" onClick={onGoHome}>
@@ -321,7 +376,7 @@ function TftOnlineAuction({ view, tft, send, onGoHome }: Props) {
 // 2. ARENA 3D ONLINE (Timer sincronizado + Combate determinístico + Scouting!)
 // ============================================================================
 
-function TftOnlineArena({ view, tft, send, onGoHome }: Props) {
+function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
   const muted = useMuted();
   const now = useServerNow(view.agora);
   const myId = view.voce?.id ?? '';
@@ -348,6 +403,7 @@ function TftOnlineArena({ view, tft, send, onGoHome }: Props) {
   const [overSellFromBench, setOverSellFromBench] = useState(false);
   const [draggingBoard, setDraggingBoard] = useState<{ uid: string; char: Character; stars: StarLevel; x: number; y: number } | null>(null);
   const [localCombatEnded, setLocalCombatEnded] = useState<TeamSide | null>(null);
+  const [overtime, setOvertime] = useState<OvertimeNotice | null>(null);
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -422,7 +478,11 @@ function TftOnlineArena({ view, tft, send, onGoHome }: Props) {
       },
       onBattleEnd: (winner) => {
         setLocalCombatEnded(winner);
+        setOvertime(null);
         playSound(winner === 0 ? 'vitoria' : 'derrota');
+      },
+      onOvertime: (tier, bonusPct, atSec) => {
+        setOvertime({ tier, bonusPct, atSec });
       },
     });
     arenaRef.current = arena;
@@ -447,30 +507,35 @@ function TftOnlineArena({ view, tft, send, onGoHome }: Props) {
     );
   }, [tft.subfase, tft.combats, activeViewId]);
 
+  const viewedCombatRef = useRef<TftOnlineCombatMatch | null>(null);
+  viewedCombatRef.current = viewedCombat;
+
   // Sincroniza peças na preparação
   useEffect(() => {
     if (tft.subfase !== 'prep' || !viewedPlayer) return;
     setLocalCombatEnded(null);
+    setOvertime(null);
     const enemyMirrored = viewedOpp ? mirrorBoardPieces(viewedOpp.board, 'opp-') : [];
     arenaRef.current?.setPrepPieces(viewedPlayer.board, enemyMirrored);
   }, [tft.subfase, viewedPlayer, viewedOpp]);
 
   // Inicia combate 3D determinístico 100% IDÊNTICO AO SERVIDOR (sempre boardA × boardB com o mesmo seed!).
-  // Quando você é o jogador B no seu próprio duelo, usa `flipView: true` para espelhar só visualmente sem alterar o RNG!
+  // Usa viewedCombatRef para NUNCA reiniciar o combate no meio da luta quando chegar uma nova RoomView do servidor!
   const activeCombatKey = viewedCombat ? `${tft.round}:${viewedCombat.id}:${isScouting ? 'scout' : 'me'}` : '';
   useEffect(() => {
-    if (tft.subfase !== 'combat' || !viewedCombat) return;
-    const viewerIsB = !isScouting && !viewedCombat.bIsGhost && viewedCombat.bId === myId;
+    const combat = viewedCombatRef.current;
+    if (tft.subfase !== 'combat' || !combat) return;
+    const viewerIsB = !isScouting && !combat.bIsGhost && combat.bId === myId;
     const state = createBattleState(
-      viewedCombat.boardA,
-      viewedCombat.boardB,
-      viewedCombat.seed,
-      viewedCombat.powersA,
-      viewedCombat.powersB,
+      combat.boardA,
+      combat.boardB,
+      combat.seed,
+      combat.powersA,
+      combat.powersB,
     );
     const elapsedSec = Math.max(0, (serverNowRef.current - tft.phaseStartedAt) / 1000);
     const fixedStep = 1 / 60;
-    const catchupSteps = Math.min(3600, Math.floor(elapsedSec / fixedStep));
+    const catchupSteps = Math.min(10800, Math.floor(elapsedSec / fixedStep));
     for (let i = 0; i < catchupSteps && !state.finished; i++) {
       stepBattle(state, fixedStep);
     }
@@ -479,12 +544,20 @@ function TftOnlineArena({ view, tft, send, onGoHome }: Props) {
     if (state.finished && state.winner !== null) {
       const reportedWinner: TeamSide = viewerIsB ? (state.winner === 0 ? 1 : 0) : state.winner;
       setLocalCombatEnded(reportedWinner);
+      setOvertime(null);
     } else {
       setLocalCombatEnded(null);
+      setOvertime(
+        state.overtimeTier === 2
+          ? { tier: 2, bonusPct: 80, atSec: 55 }
+          : state.overtimeTier === 1
+            ? { tier: 1, bonusPct: 40, atSec: 25 }
+            : null,
+      );
       if (elapsedSec < 1.2) playSound('apito');
     }
     arenaRef.current?.startCombat(state, { flipView: viewerIsB });
-  }, [activeCombatKey, tft.subfase, tft.phaseStartedAt, viewedCombat, isScouting, myId]);
+  }, [activeCombatKey, tft.subfase, tft.phaseStartedAt, isScouting, myId]);
 
   // Arraste do banco para o tabuleiro 3D (GPU translate3d sem lag)
   useEffect(() => {
@@ -647,14 +720,29 @@ function TftOnlineArena({ view, tft, send, onGoHome }: Props) {
           {me && (
             <span
               className="tft-gold-pill"
-              title={`Estágio ${stageOfRound(tft.round)}: +${baseIncomeForStage(stageOfRound(tft.round))}g base · Incoming: +${nextInterest}g · Vitória: +5g`}
+              title={`Estágio ${stageOfRound(tft.round)}: +${baseIncomeForStage(stageOfRound(tft.round))}g base · Juros: +${nextInterest}g · Vitória: +5g · Streak: +${streakBonusFor(me.streak)}g`}
             >
               🪙 {myGold} <small className="tft-gold-pill__int">+{nextInterest}j</small>
+              {me.streak >= 2 && (
+                <span className="tft-streak-badge tft-streak-badge--win" style={{ marginLeft: 4 }}>
+                  🔥{me.streak}
+                </span>
+              )}
+              {me.streak <= -2 && (
+                <span className="tft-streak-badge tft-streak-badge--lose" style={{ marginLeft: 4 }}>
+                  💀{Math.abs(me.streak)}
+                </span>
+              )}
             </span>
           )}
           <button type="button" className="tft-chip-btn" onClick={() => setShowPoolModal(true)}>
             📖 Pool ({tft.matchRoster.length})
           </button>
+          {onCloseRoom && (
+            <button type="button" className="tft-chip-btn tft-chip-btn--danger" onClick={() => void onCloseRoom()}>
+              ✕ Fechar sala
+            </button>
+          )}
           <button type="button" className="tft-chip-btn" onClick={onGoHome}>
             🏠 Início
           </button>
@@ -732,6 +820,18 @@ function TftOnlineArena({ view, tft, send, onGoHome }: Props) {
         isScouting={isScouting}
         onReturnHome={() => setScoutId(null)}
         onSelectDuel={(duelId) => setScoutId(duelId === myId ? null : duelId)}
+        duelStatuses={
+          tft.subfase === 'combat'
+            ? tft.combats.map((c) => ({
+                aId: c.aId,
+                bId: c.bId,
+                bIsGhost: c.bIsGhost,
+                finished: (now - tft.phaseStartedAt) / 1000 >= c.durationSec,
+                winnerSide: c.winnerSide,
+                dmg: c.dmg,
+              }))
+            : undefined
+        }
       />
 
       {/* Hover Card */}
@@ -792,6 +892,9 @@ function TftOnlineArena({ view, tft, send, onGoHome }: Props) {
           </aside>
         );
       })()}
+
+      {/* Banner cinematográfico de OVERTIME · MORTE SÚBITA (25s +40% / 55s +80%) */}
+      <OvertimeBanner overtime={tft.subfase === 'combat' && localCombatEnded === null ? overtime : null} />
 
       {/* Banner breve quando a sua luta termina antes das outras da rodada */}
       {tft.subfase === 'combat' && localCombatEnded !== null && (

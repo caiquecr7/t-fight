@@ -286,13 +286,18 @@ export function baseIncomeForStage(stage: number): number {
   return 15;
 }
 
-/** Calcula o ganho de ouro ao final da rodada (Base por Estágio + Juros +2g/5g até +16g + Vitória +5g + Streak). */
+/** Bônus de ouro por sequência de vitórias (Win Streak) ou derrotas (Lose Streak): +2g (2-3), +4g (4-5), +6g (6+). */
+export function streakBonusFor(streak: number): number {
+  const absStreak = Math.abs(streak);
+  return absStreak >= 6 ? 6 : absStreak >= 4 ? 4 : absStreak >= 2 ? 2 : 0;
+}
+
+/** Calcula o ganho de ouro ao final da rodada (Base por Estágio + Juros +2g/5g até +16g + Vitória +5g + Streak +2/+4/+6g). */
 export function computeRoundIncome(round: number, gold: number, won: boolean, newStreak: number): IncomeBreakdown {
   const base = baseIncomeForStage(stageOfRound(round));
   const interest = computeInterest(gold);
   const winBonus = won ? TFT_WIN_GOLD_BONUS : 0;
-  const absStreak = Math.abs(newStreak);
-  const streakBonus = absStreak >= 6 ? 3 : absStreak >= 4 ? 2 : absStreak >= 2 ? 1 : 0;
+  const streakBonus = streakBonusFor(newStreak);
   return {
     base,
     interest,

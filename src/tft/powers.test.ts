@@ -88,4 +88,35 @@ describe('Elenco Balanceado + 55 Super Poderes ★★★ (Escolha de 3)', () => 
     }
     expect(sawSuperPowerTag).toBe(true);
   });
+
+  it('ativa Overtime (+40% aos 25s e +80% aos 55s) sem encerrar precocemente aos 45s', () => {
+    const tank = POOL.find((c) => c.classe === 'tanque')!;
+    const state = createBattleState(
+      [{ uid: 'p0', char: tank, stars: 3, hex: { col: 3, row: 5 } }],
+      [{ uid: 'e0', char: tank, stars: 3, hex: { col: 3, row: 1 } }],
+      99,
+    );
+    // Dá muito HP para sobreviver até além dos 55s e testar os 2 patamares de Morte Súbita
+    for (const u of state.units) {
+      u.hp = 500_000;
+      u.maxHp = 500_000;
+    }
+
+    const overtimes: Array<{ tier: number; bonusPct: number; atSec: number }> = [];
+    let finishedAt46 = false;
+    for (let i = 0; i < 60 * 60; i++) {
+      const evs = stepBattle(state, 1 / 60);
+      for (const ev of evs) {
+        if (ev.kind === 'overtime') overtimes.push({ tier: ev.tier, bonusPct: ev.bonusPct, atSec: ev.atSec });
+      }
+      if (Math.abs(state.elapsed - 46) < 0.02) finishedAt46 = state.finished;
+    }
+
+    expect(finishedAt46).toBe(false);
+    expect(overtimes).toEqual([
+      { tier: 1, bonusPct: 40, atSec: 25 },
+      { tier: 2, bonusPct: 80, atSec: 55 },
+    ]);
+    expect(state.overtimeTier).toBe(2);
+  });
 });

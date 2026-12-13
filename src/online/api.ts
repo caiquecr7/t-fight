@@ -36,6 +36,8 @@ export const criarSala = (perfil: Perfil, config?: Partial<RoomConfig>) => call<
 
 export const entrarSala = (code: string, perfil: Perfil, cred: Credenciais | null) => call<EntrarResposta>(API.entrar(code), { perfil, cred });
 
+export const encerrarSala = (code: string, cred: Credenciais) => call<{ ok: true }>(API.encerrar(code), { cred });
+
 export const statusSala = (code: string) => call<StatusResposta>(API.sala(code));
 
 /** A luta já jogada (para o replay); null se não deu para buscar. */

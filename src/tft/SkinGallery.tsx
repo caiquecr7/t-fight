@@ -6,17 +6,25 @@ import { initials } from '../ui/field';
 import { imageFor } from '../ui/images';
 import { Arena3D, type GalleryAnimMode } from './Arena3D';
 import {
+  CAPE_COUNT,
+  CAPE_LABELS,
   defaultSkinForCharacter,
   getSavedSkinIds,
   getSkinCustomization,
   HEAD_ACCESSORY_COUNT,
   HEAD_ACCESSORY_LABELS,
-  resetSkinCustomization,
-  saveSkinCustomization,
+  hydrateSkinsFromServer,
+  PAULDRON_COUNT,
+  PAULDRON_LABELS,
+  resetSkinOnServer,
+  saveSkinToServer,
   SKIN_PATTERN_COUNT,
   SKIN_PATTERN_LABELS,
   SKIN_SLOT_COUNTS,
   SKIN_VARIANT_LABELS,
+  WEAPON_FINISH_COUNT,
+  WEAPON_FINISH_LABELS,
+  WEAPON_LABELS,
   type SkinCustomization,
 } from './chibi';
 import workshopBackgroundUrl from '../assets/tft-arenas/skins-workshop.jpg?url';
@@ -29,17 +37,29 @@ const SWATCHES = [
 
 const CLASS_ORDER: readonly ClassId[] = ['tanque', 'guerreiro', 'assassino', 'mago', 'curandeiro'];
 
-const SLOT_DEFS = [
-  { key: 'head', label: 'Acessório', count: SKIN_SLOT_COUNTS.head },
-  { key: 'pattern', label: 'Estampa', count: SKIN_SLOT_COUNTS.pattern },
-  { key: 'body', label: 'Corpo', count: SKIN_SLOT_COUNTS.body },
-  { key: 'legs', label: 'Pernas', count: SKIN_SLOT_COUNTS.legs },
-  { key: 'arms', label: 'Braços', count: SKIN_SLOT_COUNTS.arms },
-  { key: 'boots', label: 'Sapatos', count: SKIN_SLOT_COUNTS.boots },
-  { key: 'weapon', label: 'Arma', count: SKIN_SLOT_COUNTS.weapon },
-] as const;
+type SlotKey = 'head' | 'pattern' | 'pauldron' | 'cape' | 'body' | 'legs' | 'arms' | 'boots' | 'weapon' | 'weaponFinish';
 
-type SlotKey = (typeof SLOT_DEFS)[number]['key'];
+function slotsForClass(classe: ClassId): ReadonlyArray<{ key: SlotKey; label: string; count: number }> {
+  const list: Array<{ key: SlotKey; label: string; count: number }> = [
+    { key: 'head', label: 'Acessório', count: HEAD_ACCESSORY_COUNT },
+    { key: 'pattern', label: 'Estampa', count: SKIN_PATTERN_COUNT },
+  ];
+  if (classe === 'guerreiro' || classe === 'tanque' || classe === 'curandeiro') {
+    list.push({ key: 'pauldron', label: 'Ombreiras', count: PAULDRON_COUNT });
+  }
+  if (classe === 'guerreiro' || classe === 'assassino') {
+    list.push({ key: 'cape', label: 'Capa', count: CAPE_COUNT });
+  }
+  list.push(
+    { key: 'body', label: 'Corpo', count: SKIN_SLOT_COUNTS.body },
+    { key: 'legs', label: 'Pernas', count: SKIN_SLOT_COUNTS.legs },
+    { key: 'arms', label: 'Braços', count: SKIN_SLOT_COUNTS.arms },
+    { key: 'boots', label: 'Sapatos', count: SKIN_SLOT_COUNTS.boots },
+    { key: 'weapon', label: 'Arma', count: WEAPON_LABELS[classe].length },
+    { key: 'weaponFinish', label: 'Textura Arma', count: WEAPON_FINISH_COUNT },
+  );
+  return list;
+}
 
 const ANIM_OPTIONS: ReadonlyArray<{ id: GalleryAnimMode; label: string }> = [
   { id: 'idle', label: 'Parado' },
@@ -62,8 +82,11 @@ function skinsEqual(a: SkinCustomization, b: SkinCustomization): boolean {
     a.arms === b.arms &&
     a.boots === b.boots &&
     a.weapon === b.weapon &&
+    (a.weaponFinish ?? 0) === (b.weaponFinish ?? 0) &&
     (a.pattern ?? 0) === (b.pattern ?? 0) &&
     (a.head ?? 0) === (b.head ?? 0) &&
+    (a.pauldron ?? 0) === (b.pauldron ?? 0) &&
+    (a.cape ?? 0) === (b.cape ?? 0) &&
     a.primary.toLowerCase() === b.primary.toLowerCase() &&
     a.secondary.toLowerCase() === b.secondary.toLowerCase()
   );
@@ -72,8 +95,11 @@ function skinsEqual(a: SkinCustomization, b: SkinCustomization): boolean {
 function variantName(slot: SlotKey, index: number, classe: ClassId): string {
   if (slot === 'head') return HEAD_ACCESSORY_LABELS[index % HEAD_ACCESSORY_LABELS.length];
   if (slot === 'pattern') return SKIN_PATTERN_LABELS[index % SKIN_PATTERN_LABELS.length];
+  if (slot === 'pauldron') return PAULDRON_LABELS[index % PAULDRON_LABELS.length];
+  if (slot === 'cape') return CAPE_LABELS[index % CAPE_LABELS.length];
+  if (slot === 'weaponFinish') return WEAPON_FINISH_LABELS[index % WEAPON_FINISH_LABELS.length];
   if (slot === 'weapon') {
-    const list = SKIN_VARIANT_LABELS.weapon[classe];
+    const list = WEAPON_LABELS[classe];
     return list[index % list.length];
   }
   const list = SKIN_VARIANT_LABELS[slot];
@@ -102,7 +128,27 @@ export function SkinGallery() {
   );
   const [previewStars, setPreviewStars] = useState<0 | 1 | 2 | 3>(0);
   const [animMode, setAnimMode] = useState<GalleryAnimMode>('idle');
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null);
+  const [matchLocked, setMatchLocked] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Sincroniza skins do servidor (SQLite) ao abrir a oficina e verifica se há partida em andamento
+  useEffect(() => {
+    let alive = true;
+    void hydrateSkinsFromServer().then(({ synced, locked }) => {
+      if (!alive) return;
+      setMatchLocked(locked);
+      if (synced) {
+        setSavedIds(getSavedSkinIds());
+        if (selected) {
+          setDraft(getSkinCustomization(selected.id, selected.classe));
+        }
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -142,7 +188,7 @@ export function SkinGallery() {
   useEffect(() => {
     if (!selected) return;
     setDraft(getSkinCustomization(selected.id, selected.classe));
-    setToast('');
+    setToast(null);
   }, [selected?.id]);
 
   // Atualiza o boneco da vitrine em tempo real no lugar (0ms de lag)
@@ -191,11 +237,12 @@ export function SkinGallery() {
   };
 
   const cycle = (key: SlotKey, count: number, delta: number) => {
-    setDraft((cur) => ({ ...cur, [key]: (cur[key] + delta + count) % count }));
-    setToast('');
+    setDraft((cur) => ({ ...cur, [key]: ((cur[key] ?? 0) + delta + count) % count }));
+    setToast(null);
   };
 
   const randomize = () => {
+    if (!selected) return;
     const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
     const primary = pick(SWATCHES);
     let secondary = pick(SWATCHES);
@@ -205,28 +252,57 @@ export function SkinGallery() {
       legs: Math.floor(Math.random() * SKIN_SLOT_COUNTS.legs),
       arms: Math.floor(Math.random() * SKIN_SLOT_COUNTS.arms),
       boots: Math.floor(Math.random() * SKIN_SLOT_COUNTS.boots),
-      weapon: Math.floor(Math.random() * SKIN_SLOT_COUNTS.weapon),
+      weapon: Math.floor(Math.random() * WEAPON_LABELS[selected.classe].length),
+      weaponFinish: Math.floor(Math.random() * WEAPON_FINISH_COUNT),
       pattern: Math.floor(Math.random() * SKIN_PATTERN_COUNT),
       head: Math.floor(Math.random() * HEAD_ACCESSORY_COUNT),
+      pauldron: Math.floor(Math.random() * PAULDRON_COUNT),
+      cape: Math.floor(Math.random() * CAPE_COUNT),
       primary,
       secondary,
     });
-    setToast('');
+    setToast(null);
   };
 
-  const applySkin = () => {
-    if (!selected) return;
-    saveSkinCustomization(selected.id, draft);
+  const applySkin = async () => {
+    if (!selected || saving) return;
+    setSaving(true);
+    const res = await saveSkinToServer(selected.id, draft);
+    setSaving(false);
+    if (!res.ok) {
+      if (res.locked) setMatchLocked(true);
+      setToast({ text: res.erro ?? 'Não foi possível salvar a skin.', kind: 'error' });
+      return;
+    }
+    setMatchLocked(false);
     setSavedIds(getSavedSkinIds());
-    setToast(`Skin de ${selected.nome} aplicada!`);
+    setToast({
+      text: res.offline
+        ? `Skin de ${selected.nome} salva localmente (offline).`
+        : `Skin de ${selected.nome} salva para todos!`,
+      kind: 'ok',
+    });
   };
 
-  const resetToDefault = () => {
-    if (!selected) return;
-    resetSkinCustomization(selected.id);
+  const resetToDefault = async () => {
+    if (!selected || saving) return;
+    setSaving(true);
+    const res = await resetSkinOnServer(selected.id);
+    setSaving(false);
+    if (!res.ok) {
+      if (res.locked) setMatchLocked(true);
+      setToast({ text: res.erro ?? 'Não foi possível restaurar a skin.', kind: 'error' });
+      return;
+    }
+    setMatchLocked(false);
     setSavedIds(getSavedSkinIds());
     setDraft(defaultSkinForCharacter(selected.id, selected.classe));
-    setToast(`Skin padrão da carta restaurada.`);
+    setToast({
+      text: res.offline
+        ? 'Skin padrão restaurada localmente (offline).'
+        : 'Skin padrão restaurada para todos!',
+      kind: 'ok',
+    });
   };
 
   const selectedImg = selected ? imageFor(selected.id) : null;
@@ -241,9 +317,22 @@ export function SkinGallery() {
           <span className="tft-skin-workshop__counter">
             {savedIds.size} / {CHARACTERS.length} customizadas
           </span>
+          {matchLocked && (
+            <span className="tft-skin-workshop__lock" title="Aguarde a partida terminar para salvar ou restaurar skins">
+              🔒 Partida em andamento — edição bloqueada
+            </span>
+          )}
         </div>
-        <button type="button" className="tft-btn" onClick={() => navigate('/', { state: { ficar: true } })}>
-          ← Voltar ao Jogo
+        <button
+          type="button"
+          className="tft-btn"
+          onClick={() => {
+            const returnTo = (history.state as { returnTo?: string } | null)?.returnTo;
+            if (returnTo) navigate(returnTo);
+            else navigate('/', { state: { ficar: true } });
+          }}
+        >
+          {(history.state as { returnTo?: string } | null)?.returnTo ? '← Voltar à Sala' : '← Voltar ao Jogo'}
         </button>
       </header>
 
@@ -396,7 +485,7 @@ export function SkinGallery() {
               <section className="tft-skin-section">
                 <h3>Peças do Boneco</h3>
                 <div className="tft-skin-slots">
-                  {SLOT_DEFS.map(({ key, label, count }) => (
+                  {slotsForClass(selected.classe).map(({ key, label, count }) => (
                     <div key={key} className="tft-skin-slot">
                       <div className="tft-skin-slot__meta">
                         <span className="tft-skin-slot__label">{label}</span>
@@ -421,7 +510,7 @@ export function SkinGallery() {
                     <input
                       type="color"
                       value={draft.primary}
-                      onChange={(e) => { setDraft((c) => ({ ...c, primary: e.target.value })); setToast(''); }}
+                      onChange={(e) => { setDraft((c) => ({ ...c, primary: e.target.value })); setToast(null); }}
                     />
                     <span>{draft.primary.toUpperCase()}</span>
                   </label>
@@ -433,7 +522,7 @@ export function SkinGallery() {
                       type="button"
                       className={draft.primary.toLowerCase() === color ? 'is-selected' : ''}
                       style={{ background: color }}
-                      onClick={() => { setDraft((c) => ({ ...c, primary: color })); setToast(''); }}
+                      onClick={() => { setDraft((c) => ({ ...c, primary: color })); setToast(null); }}
                       aria-label={`Cor principal ${color}`}
                     />
                   ))}
@@ -447,7 +536,7 @@ export function SkinGallery() {
                     <input
                       type="color"
                       value={draft.secondary}
-                      onChange={(e) => { setDraft((c) => ({ ...c, secondary: e.target.value })); setToast(''); }}
+                      onChange={(e) => { setDraft((c) => ({ ...c, secondary: e.target.value })); setToast(null); }}
                     />
                     <span>{draft.secondary.toUpperCase()}</span>
                   </label>
@@ -459,7 +548,7 @@ export function SkinGallery() {
                       type="button"
                       className={draft.secondary.toLowerCase() === color ? 'is-selected' : ''}
                       style={{ background: color }}
-                      onClick={() => { setDraft((c) => ({ ...c, secondary: color })); setToast(''); }}
+                      onClick={() => { setDraft((c) => ({ ...c, secondary: color })); setToast(null); }}
                       aria-label={`Cor detalhe ${color}`}
                     />
                   ))}
@@ -470,7 +559,9 @@ export function SkinGallery() {
             <footer className="tft-skin-inspector__footer">
               <div className="tft-skin-inspector__status">
                 {toast ? (
-                  <span className="is-saved">{toast}</span>
+                  <span className={toast.kind === 'error' ? 'is-error' : 'is-saved'}>{toast.text}</span>
+                ) : matchLocked ? (
+                  <span className="is-error">🔒 Partida em andamento — aguarde terminar para salvar</span>
                 ) : hasUnsavedChanges ? (
                   <span className="is-dirty">● Alterações não salvas</span>
                 ) : (
@@ -478,18 +569,19 @@ export function SkinGallery() {
                 )}
               </div>
               <div className="tft-skin-inspector__actions">
-                <button type="button" className="tft-btn" onClick={randomize} title="Sortear peças e cores">
+                <button type="button" className="tft-btn" onClick={randomize} title="Sortear peças e cores" disabled={saving}>
                   🎲 Aleatório
                 </button>
-                <button type="button" className="tft-btn" onClick={resetToDefault} disabled={isClassDefault && !isSaved}>
+                <button type="button" className="tft-btn" onClick={resetToDefault} disabled={saving || matchLocked || (isClassDefault && !isSaved)}>
                   ↩ Padrão
                 </button>
                 <button
                   type="button"
-                  className={`tft-btn tft-btn--primary ${hasUnsavedChanges ? 'is-pulse' : ''}`}
+                  className={`tft-btn tft-btn--primary ${hasUnsavedChanges && !matchLocked ? 'is-pulse' : ''}`}
                   onClick={applySkin}
+                  disabled={saving || matchLocked}
                 >
-                  ✓ Aplicar Skin
+                  {saving ? 'Salvando...' : '✓ Aplicar Skin'}
                 </button>
               </div>
             </footer>

@@ -107,6 +107,7 @@ export type Command =
   | { t: 'passarVez' }
   /** T-Fight TFT 3D Multiplayer */
   | { t: 'iniciarTft' }
+  | { t: 'encerrarSala' }
   | TftOnlineCommand;
 
 export type CommandResult = { ok: true } | { ok: false; erro: string };
@@ -230,6 +231,7 @@ export type StatusResposta =
       fase: Fase;
       jogadores: number;
       espectadores: number;
+      hostId?: string;
     };
 
 /** Caminhos da API, iguais no navegador e no servidor. */
@@ -237,6 +239,7 @@ export const API = {
   salas: '/api/salas',
   sala: (code: string) => `/api/salas/${code}`,
   entrar: (code: string) => `/api/salas/${code}/entrar`,
+  encerrar: (code: string) => `/api/salas/${code}/encerrar`,
   ws: (code: string) => `/api/salas/${code}/ws`,
   luta: (code: string, fixture: string) => `/api/salas/${code}/lutas/${encodeURIComponent(fixture)}`,
 };

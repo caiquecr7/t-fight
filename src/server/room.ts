@@ -467,6 +467,10 @@ export class Room {
         if (!isHost) return fail('Só o host começa a partida.');
         if (s.fase !== 'espera') return fail('A partida já começou.');
         return this.startTftMatch(now);
+      case 'encerrarSala':
+        if (!isHost) return fail('Só o host pode fechar a sala.');
+        s.fase = 'fim';
+        return OK;
       case 'tftLance':
       case 'tftPassar':
       case 'tftPularLeilao':

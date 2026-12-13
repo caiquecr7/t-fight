@@ -52,9 +52,9 @@ export const SYNERGY_INFO: Record<
 > = {
   tanque: {
     thresholds: [2, 4, 6],
-    desc1: '+20% escudo inicial e +15% defesa',
-    desc2: '+42% escudo inicial e +32% defesa',
-    desc3: '+75% escudo inicial e +60% defesa',
+    desc1: '+20% escudo inicial e +22% defesa',
+    desc2: '+42% escudo inicial e +42% defesa',
+    desc3: '+75% escudo inicial e +75% defesa',
   },
   guerreiro: {
     thresholds: [2, 4, 6],
@@ -64,9 +64,9 @@ export const SYNERGY_INFO: Record<
   },
   assassino: {
     thresholds: [2, 4, 6],
-    desc1: '+20% chance crítico e +25% dano crítico',
-    desc2: '+40% chance crítico e +55% dano crítico',
-    desc3: '+65% chance crítico e +95% dano crítico',
+    desc1: '+15% chance crítico e +15% dano crítico',
+    desc2: '+30% chance crítico e +35% dano crítico',
+    desc3: '+45% chance crítico e +60% dano crítico',
   },
   mago: {
     thresholds: [2, 4, 6],
@@ -85,7 +85,7 @@ export const SYNERGY_INFO: Record<
 export const ULTIMATE_INFO: Record<ClassId, { nome: string; desc: string }> = {
   tanque: { nome: 'Bastião', desc: 'Ganha escudo de 38% do PV máximo e causa onda de choque nos inimigos adjacentes.' },
   guerreiro: { nome: 'Golpe Devastador', desc: 'Desfere um golpe dourado de 2,2x o dano de ataque no alvo.' },
-  assassino: { nome: 'Execução Sombria', desc: 'Salta nas costas do inimigo mais ferido com crítico garantido de 2,0x.' },
+  assassino: { nome: 'Execução Sombria', desc: 'Salta nas costas do inimigo mais ferido com crítico garantido de 1,55x.' },
   mago: { nome: 'Super Rasengan', desc: 'Lança uma esfera de energia que explode em área (alvo + hexágonos vizinhos).' },
   curandeiro: { nome: 'Luz Sagrada', desc: 'Envia um feixe verde que cura muito o aliado mais ferido e concede escudo.' },
 };
@@ -198,7 +198,8 @@ export type VfxEvent =
   | { kind: 'leap'; uid: string; fromX: number; fromZ: number; toX: number; toZ: number }
   | { kind: 'dmg-number'; x: number; z: number; value: number; style: 'normal' | 'crit' | 'magic' | 'heal' | 'shield' }
   | { kind: 'status-tag'; x: number; z: number; text: string; color: string }
-  | { kind: 'ko'; uid: string; x: number; z: number; nome: string };
+  | { kind: 'ko'; uid: string; x: number; z: number; nome: string }
+  | { kind: 'overtime'; tier: 1 | 2; bonusPct: number; atSec: number };
 
 export interface TftBattleState {
   units: CombatUnit[];
@@ -208,6 +209,8 @@ export interface TftBattleState {
   events: VfxEvent[];
   rng: () => number;
   leapDone: boolean;
+  /** 0 = normal, 1 = Morte Súbita (+40% dano aos 25s), 2 = Morte Súbita II (+80% dano aos 55s) */
+  overtimeTier: 0 | 1 | 2;
 }
 
 const STAR_HP_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.45, 2: 2.15, 3: 3.25 };
@@ -237,12 +240,13 @@ export function createBattleState(
   ): CombatUnit => {
     const base = effectiveStats(p.char.classe, p.char.ovr);
     const w = hexToWorld(p.hex);
-    const maxHp = Math.round((320 + base.vida * 58) * STAR_HP_MULT[p.stars]);
+    let maxHp = Math.round((320 + base.vida * 58) * STAR_HP_MULT[p.stars]);
+    if (p.char.classe === 'assassino') maxHp = Math.round(maxHp * 0.88);
     let atk = Math.round((26 + base.ataque * 6.5) * STAR_ATK_MULT[p.stars]);
-    let def = Math.round(14 + base.defesa * 4.5);
+    let def = Math.round((14 + base.defesa * 4.5) * (p.char.classe === 'tanque' ? 1.18 : 1));
     const spd = Math.max(0.55, Math.min(1.55, 0.65 + base.velocidade * 0.085));
-    let critChance = p.char.classe === 'assassino' ? 0.28 : 0.14;
-    let critMult = 1.65;
+    let critChance = p.char.classe === 'assassino' ? 0.25 : 0.14;
+    let critMult = 1.5;
     let startMana = 20;
     let shield = 0;
     let spellPower = 1;
@@ -253,7 +257,7 @@ export function createBattleState(
     const tankTier = syn.get('tanque') ?? 0;
     if (tankTier > 0 && p.char.classe === 'tanque') {
       shield = Math.round(maxHp * (tankTier === 3 ? 0.75 : tankTier === 2 ? 0.42 : 0.2));
-      def = Math.round(def * (tankTier === 3 ? 1.6 : tankTier === 2 ? 1.32 : 1.15));
+      def = Math.round(def * (tankTier === 3 ? 1.75 : tankTier === 2 ? 1.42 : 1.22));
     }
     const warTier = syn.get('guerreiro') ?? 0;
     if (warTier > 0 && p.char.classe === 'guerreiro') {
@@ -262,8 +266,8 @@ export function createBattleState(
     }
     const assTier = syn.get('assassino') ?? 0;
     if (assTier > 0 && p.char.classe === 'assassino') {
-      critChance += assTier === 3 ? 0.65 : assTier === 2 ? 0.4 : 0.2;
-      critMult += assTier === 3 ? 0.95 : assTier === 2 ? 0.55 : 0.25;
+      critChance += assTier === 3 ? 0.45 : assTier === 2 ? 0.3 : 0.15;
+      critMult += assTier === 3 ? 0.6 : assTier === 2 ? 0.35 : 0.15;
     }
     const mageTier = syn.get('mago') ?? 0;
     if (mageTier > 0 && p.char.classe === 'mago') {
@@ -344,6 +348,7 @@ export function createBattleState(
     events: [],
     rng,
     leapDone: false,
+    overtimeTier: 0,
   };
 }
 
@@ -362,8 +367,9 @@ function applyDamage(
   opts: { crit: boolean; magic?: boolean; attacker?: CombatUnit; skipReflect?: boolean },
 ): number {
   if (!target.alive) return 0;
+  const overtimeMult = state.overtimeTier === 2 ? 1.8 : state.overtimeTier === 1 ? 1.4 : 1;
   const mitigation = 100 / (100 + target.def * (opts.magic ? 0.55 : 0.95));
-  const dmg = Math.max(8, Math.round(rawDmg * mitigation));
+  const dmg = Math.max(8, Math.round(rawDmg * overtimeMult * mitigation));
   target.hitFlash = 0.22;
   target.mana = Math.min(target.maxMana, target.mana + 9);
 
@@ -415,8 +421,11 @@ function applyStun(state: TftBattleState, target: CombatUnit, dur: number) {
 
 function applyHeal(state: TftBattleState, from: CombatUnit, target: CombatUnit, amount: number, shieldBonus = 0) {
   if (!target.alive) return;
-  target.hp = Math.min(target.maxHp, target.hp + amount);
-  if (shieldBonus > 0) target.shield += shieldBonus;
+  // Cura geral reduzida em 35% para evitar lutas infinitas mantendo os curandeiros relevantes
+  const finalHeal = Math.max(1, Math.round(amount * 0.65));
+  const finalShield = Math.round(shieldBonus * 0.65);
+  target.hp = Math.min(target.maxHp, target.hp + finalHeal);
+  if (finalShield > 0) target.shield += finalShield;
   state.events.push({
     kind: 'heal-beam',
     fromX: from.x,
@@ -424,9 +433,9 @@ function applyHeal(state: TftBattleState, from: CombatUnit, target: CombatUnit, 
     toX: target.x,
     toZ: target.z,
     toUid: target.uid,
-    amount,
+    amount: finalHeal,
   });
-  state.events.push({ kind: 'dmg-number', x: target.x, z: target.z, value: amount, style: 'heal' });
+  state.events.push({ kind: 'dmg-number', x: target.x, z: target.z, value: finalHeal, style: 'heal' });
 }
 
 function triggerAssassinLeaps(state: TftBattleState) {
@@ -537,7 +546,7 @@ function castUltimate(state: TftBattleState, u: CombatUnit, enemies: CombatUnit[
           state.events.push({ kind: 'leap', uid: u.uid, fromX: fromW.x, fromZ: fromW.z, toX: toW.x, toZ: toW.z });
         }
         lungeAt(prey);
-        const dmg = applyDamage(state, prey, u.atk * 2.0 * u.critMult, { crit: true, attacker: u });
+        const dmg = applyDamage(state, prey, u.atk * 1.55 * u.critMult, { crit: true, attacker: u });
         state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: prey.uid, crit: true, heavy: true, dmg });
         break;
       }
@@ -1217,7 +1226,7 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
   const team0Alive = state.units.filter((u) => u.alive && u.team === 0);
   const team1Alive = state.units.filter((u) => u.alive && u.team === 1);
 
-  if (team0Alive.length === 0 || team1Alive.length === 0 || state.elapsed >= 45) {
+  if (team0Alive.length === 0 || team1Alive.length === 0 || state.elapsed >= 180) {
     state.finished = true;
     if (team0Alive.length > team1Alive.length) state.winner = 0;
     else if (team1Alive.length > team0Alive.length) state.winner = 1;
@@ -1229,8 +1238,14 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
     return state.events;
   }
 
-  // Fadiga depois de 25s para garantir lutas dinâmicas
-  const fatigue = state.elapsed > 25 ? 1 + (state.elapsed - 25) * 0.08 : 1;
+  // OVERTIME / MORTE SÚBITA: aos 25s (+40% dano) e +30s depois aos 55s (+80% dano). Cura mantém igual!
+  if (state.elapsed >= 25 && state.overtimeTier < 1) {
+    state.overtimeTier = 1;
+    state.events.push({ kind: 'overtime', tier: 1, bonusPct: 40, atSec: 25 });
+  } else if (state.elapsed >= 55 && state.overtimeTier < 2) {
+    state.overtimeTier = 2;
+    state.events.push({ kind: 'overtime', tier: 2, bonusPct: 80, atSec: 55 });
+  }
 
   for (const u of state.units) {
     if (!u.alive || u.moveTo || u.stunTimer > 0) continue;
@@ -1267,8 +1282,9 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
       continue;
     }
 
-    // No alcance: reduz cooldown de ataque (respeitando Haste e Slow!)
-    const speedFactor = (1 + u.hasteBonus) * (u.slowTimer > 0 ? 0.55 : 1);
+    // No alcance: reduz cooldown de ataque (respeitando Haste, Slow e +30% Vel. Ataque no Overtime!)
+    const overtimeSpeed = state.overtimeTier >= 1 ? 1.3 : 1;
+    const speedFactor = (1 + u.hasteBonus) * (u.slowTimer > 0 ? 0.55 : 1) * overtimeSpeed;
     u.cooldown -= dt * speedFactor;
     if (u.cooldown > 0) continue;
     u.cooldown = u.attackInterval;
@@ -1279,41 +1295,13 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
       continue;
     }
 
-    // Ataque básico (ou cura básica se Curandeiro com aliado bem ferido)
-    u.mana = Math.min(u.maxMana, u.mana + 18);
+    // Ataque básico: Curandeiros sempre atacam para evitar loop infinito e ganham -35% de mana (+12 vs +18)
+    const manaGain = u.char.classe === 'curandeiro' ? 12 : 18;
+    u.mana = Math.min(u.maxMana, u.mana + manaGain);
     u.attackCount += 1;
 
-    if (u.char.classe === 'curandeiro') {
-      const hurt = allies
-        .filter((a) => a.alive && a.hp / a.maxHp < 0.72)
-        .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
-      if (hurt) {
-        const dx = hurt.x - u.x;
-        const dz = hurt.z - u.z;
-        const len = Math.hypot(dx, dz) || 1;
-        u.facing = Math.atan2(dx, dz);
-        u.attackDuration = 0.34;
-        u.lungeTimer = 0.34;
-        u.lungeDirX = dx / len;
-        u.lungeDirZ = dz / len;
-        const healAmt = Math.round((48 + u.atk * 0.9) * u.healPower);
-        hurt.hp = Math.min(hurt.maxHp, hurt.hp + healAmt);
-        state.events.push({
-          kind: 'heal-beam',
-          fromX: u.x,
-          fromZ: u.z,
-          toX: hurt.x,
-          toZ: hurt.z,
-          toUid: hurt.uid,
-          amount: healAmt,
-        });
-        state.events.push({ kind: 'dmg-number', x: hurt.x, z: hurt.z, value: healAmt, style: 'heal' });
-        continue;
-      }
-    }
-
     const crit = state.rng() < u.critChance;
-    const raw = u.atk * fatigue * (crit ? u.critMult : 1);
+    const raw = u.atk * (crit ? u.critMult : 1);
     const isMagic = u.char.classe === 'mago';
     const dx = target.x - u.x;
     const dz = target.z - u.z;

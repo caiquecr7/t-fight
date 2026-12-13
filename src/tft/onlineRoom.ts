@@ -410,15 +410,15 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
     const matchSeed = s.seed + s.round * 1009 + i * 97;
 
     const sim = createBattleState(boardA, boardB, matchSeed, pA.powers, pB.powers);
-    for (let step = 0; step < 3600 && !sim.finished; step++) {
+    for (let step = 0; step < 10800 && !sim.finished; step++) {
       stepBattle(sim, 1 / 60);
     }
 
     const winnerSide: TeamSide = sim.winner ?? 0;
     const survivors = sim.units.filter((u) => u.alive && u.team === winnerSide).length;
     const dmg = computePlayerDamage(s.round, survivors);
-    // Garante que até lutas longas terminem 100% antes da próxima rodada começar!
-    const durationSec = Math.max(2, Math.min(58, sim.elapsed));
+    // Aguarda 100% de todas as lutas terminarem em nocaute real!
+    const durationSec = Math.max(2, sim.elapsed);
     if (durationSec > maxDuration) maxDuration = durationSec;
 
     combats.push({

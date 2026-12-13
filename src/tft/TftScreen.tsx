@@ -67,6 +67,7 @@ import {
 } from './powers';
 import { buildTftEntrants, TFT_ME, TftAuctionScreen } from './TftAuctionScreen';
 import { StandingsPanel } from './StandingsPanel';
+import { OvertimeBanner, type OvertimeNotice } from './OvertimeBanner';
 import { DEFAULT_TFT_MATCH_CONFIG, type TftMatchConfig } from './TftLobby';
 import '../styles/tft.css';
 
@@ -246,6 +247,7 @@ function TftArenaView({
     onBoard?: boolean;
   } | null>(null);
   const [battleHud, setBattleHud] = useState({ elapsed: 0, alive0: 3, alive1: 3 });
+  const [overtime, setOvertime] = useState<OvertimeNotice | null>(null);
   const [draggingBench, setDraggingBench] = useState<{ piece: BenchPiece; startX: number; startY: number } | null>(null);
   const [overSellFromBench, setOverSellFromBench] = useState(false);
   const [draggingBoard, setDraggingBoard] = useState<{ uid: string; char: Character; stars: StarLevel; x: number; y: number } | null>(null);
@@ -518,10 +520,16 @@ function TftArenaView({
       onBoardDropClient: handleBoardDropClient,
       onMoveBoardPiece: moveBoardPiece,
       onSendToBench: sendToBench,
-      onBattleEnd: handleBattleEnd,
+      onBattleEnd: (winner) => {
+        setOvertime(null);
+        handleBattleEnd(winner);
+      },
       onBattleTick: (elapsed, alive0, alive1) => {
         battleAliveRef.current = { alive0, alive1 };
         setBattleHud({ elapsed, alive0, alive1 });
+      },
+      onOvertime: (tier, bonusPct, atSec) => {
+        setOvertime({ tier, bonusPct, atSec });
       },
     });
     arenaRef.current = arena;
@@ -542,6 +550,7 @@ function TftArenaView({
 
   useEffect(() => {
     if (phase !== 'prep' || !currentOpponent) return;
+    setOvertime(null);
     if (scoutId) {
       const botA = bots.find((b) => b.id === scoutId && !b.eliminated);
       const pair = roundPairings.find((p) => p.a === scoutId || (!p.bIsGhost && p.b === scoutId));
@@ -969,6 +978,9 @@ function TftArenaView({
           </div>
         </div>
       )}
+
+      {/* Banner cinematográfico de OVERTIME · MORTE SÚBITA (25s +40% / 55s +80%) */}
+      <OvertimeBanner overtime={phase === 'combat' ? overtime : null} />
 
       {/* Coluna esquerda: Status da Rodada + Sinergias ao vivo */}
       <aside className="tft-left-col" aria-label="Status da rodada e sinergias">

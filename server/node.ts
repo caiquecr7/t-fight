@@ -68,7 +68,9 @@ const ADMIN =
 
 /** Abertos em main(), antes de carregar as salas. */
 let banco: Personagens | null = null;
-let personagens = apiPersonagens(null, ADMIN);
+const temPartidaEmAndamento = () =>
+  Array.from(salas.values()).some((s) => s.room.s.fase !== 'espera' && s.room.s.fase !== 'fim' && s.conexoes.size > 0);
+let personagens = apiPersonagens(null, ADMIN, temPartidaEmAndamento);
 const pool = () => banco?.pool() ?? POOL;
 
 async function abrirBanco() {
@@ -78,7 +80,7 @@ async function abrirBanco() {
   } catch (e) {
     log(`ATENÇÃO: não deu para abrir o banco de personagens em ${DATA_DIR}; as sugestões ficam desligadas.`, e);
   }
-  personagens = apiPersonagens(banco, ADMIN);
+  personagens = apiPersonagens(banco, ADMIN, temPartidaEmAndamento);
   if (!ADMIN) log('Sem ADMIN_USUARIO e ADMIN_SENHA: o painel /admin está desligado.');
 }
 
@@ -131,6 +133,7 @@ class Sala {
       fase: this.room.s.fase,
       jogadores: humans.filter((m) => m.papel === 'jogador').length,
       espectadores: humans.filter((m) => m.papel === 'espectador').length,
+      hostId: this.room.s.hostId,
     };
   }
 
@@ -183,6 +186,10 @@ class Sala {
       if (typeof msg.id !== 'number' || !msg.cmd || typeof msg.cmd !== 'object') return;
       const result = room.command(me, msg.cmd, now);
       this.send(ws, { t: 'resposta', id: msg.id, result });
+      if (result.ok && msg.cmd.t === 'encerrarSala') {
+        this.fecharSala();
+        return;
+      }
       if (result.ok && msg.cmd.t === 'expulsar') for (const s of this.sockets(msg.cmd.id)) this.fechar(s, 'expulso');
       return this.changed(true);
     }
@@ -248,12 +255,18 @@ class Sala {
 
   // ---------- Relógio, envio e armazenamento ----------
 
-  /** Chamado de tempos em tempos: apaga a sala se ninguém voltou a tempo. Devolve true se apagou. */
-  varrer(now: number): boolean {
-    if (this.encerrada || !this.room.expired(now)) return false;
+  /** Encerra a sala imediatamente a pedido do host: derruba conexões, apaga o arquivo e remove da memória. */
+  fecharSala() {
+    if (this.encerrada) return;
     this.encerrar();
     void rm(this.arquivo(), { force: true });
     this.aoApagar(this.code);
+  }
+
+  /** Chamado de tempos em tempos: apaga a sala se ninguém voltou a tempo. Devolve true se apagou. */
+  varrer(now: number): boolean {
+    if (this.encerrada || !this.room.expired(now)) return false;
+    this.fecharSala();
     return true;
   }
 
@@ -421,7 +434,7 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string) 
     return json(res, { code, cred: created.cred } satisfies CriarSalaResposta, 201);
   }
 
-  const m = pathname.match(/^\/api\/salas\/([^/]+)(\/entrar|\/ws|\/lutas\/([^/]+))?$/);
+  const m = pathname.match(/^\/api\/salas\/([^/]+)(\/entrar|\/encerrar|\/ws|\/lutas\/([^/]+))?$/);
   const code = m && normalizeCode(m[1]);
   const sala = code ? salas.get(code) : undefined;
   if (!m || !code || !sala) {
@@ -438,6 +451,20 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string) 
     if (!body?.perfil) return json(res, { erro: 'Pedido inválido.' }, 400);
     const r = sala.entrar(body);
     return json(res, r, 'erro' in r ? 404 : 200);
+  }
+
+  if (m[2] === '/encerrar') {
+    if (req.method !== 'POST') return json(res, { erro: 'Use POST.' }, 405);
+    const body = await readBody<{ cred?: { playerId?: string; token?: string } }>(req, 4_000);
+    const cred = body?.cred;
+    if (!cred || typeof cred.playerId !== 'string' || typeof cred.token !== 'string' || !sala.room.authenticate({ playerId: cred.playerId, token: cred.token })) {
+      return json(res, { erro: 'Credenciais inválidas.' }, 401);
+    }
+    if (sala.room.s.hostId !== cred.playerId) {
+      return json(res, { erro: 'Só o host pode fechar a sala.' }, 403);
+    }
+    sala.fecharSala();
+    return json(res, { ok: true });
   }
 
   if (req.method !== 'GET') return json(res, { erro: 'Use GET.' }, 405);

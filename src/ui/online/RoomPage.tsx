@@ -23,7 +23,7 @@ type Etapa =
 
 const goHome = () => navigate('/', { state: { ficar: true } });
 
-function RoomHeader({ code }: { code: string }) {
+function RoomHeader({ code, onCloseRoom }: { code: string; onCloseRoom?: () => void }) {
   const muted = useMuted();
   return (
     <header className="tft-lobby-topbar">
@@ -33,6 +33,18 @@ function RoomHeader({ code }: { code: string }) {
         <span className="tft-pill">Sala {code}</span>
       </div>
       <div className="tft-controls">
+        <button
+          type="button"
+          className="tft-chip-btn"
+          onClick={() => navigate('/skins', { state: { returnTo: `/s/${code}` } })}
+        >
+          🎨 Skins
+        </button>
+        {onCloseRoom && (
+          <button type="button" className="tft-chip-btn tft-chip-btn--danger" onClick={onCloseRoom}>
+            ✕ Fechar sala
+          </button>
+        )}
         <button type="button" className="tft-chip-btn" onClick={goHome}>
           🏠 Início
         </button>
@@ -179,6 +191,8 @@ function JoinForm({ code, fase, onJoined }: { code: string; fase: Fase; onJoined
 function Connected({ code, cred, onCredInvalid }: { code: string; cred: Credenciais; onCredInvalid: () => void }) {
   const room = useRoom(code, cred);
   const { view, motivo } = room;
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [closing, setClosing] = useState(false);
 
   useEffect(() => {
     if (motivo === 'credenciais') onCredInvalid();
@@ -195,10 +209,16 @@ function Connected({ code, cred, onCredInvalid }: { code: string; cred: Credenci
     return r;
   }
 
+  async function fecharSala() {
+    await room.send({ t: 'encerrarSala' });
+    forgetRoom(code);
+    goHome();
+  }
+
   if (view && !motivo && view.fase === 'tft' && view.tft) {
     return (
       <AvatarContext.Provider value={avatars}>
-        <TftOnlineMatch view={view} tft={view.tft} send={room.send} onGoHome={goHome} />
+        <TftOnlineMatch view={view} tft={view.tft} send={room.send} onGoHome={goHome} onCloseRoom={fecharSala} />
       </AvatarContext.Provider>
     );
   }
@@ -242,13 +262,39 @@ function Connected({ code, cred, onCredInvalid }: { code: string; cred: Credenci
     <AvatarContext.Provider value={avatars}>
       <div className="tft-lobby-page" style={{ '--lobby-bg': `url(${florestaUrl})` } as React.CSSProperties}>
         <div className="tft-lobby-backdrop" aria-hidden="true" />
-        <RoomHeader code={code} />
+        <RoomHeader code={code} onCloseRoom={view?.voce?.host && !motivo ? () => setConfirmClose(true) : undefined} />
         {room.conexao === 'caiu' && !motivo && (
           <p className="conn-banner" role="status">
             Sem conexão com a sala. Tentando de novo…
           </p>
         )}
         <main className="tft-lobby-main">{body}</main>
+        {confirmClose && (
+          <div className="tft-confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="room-close-title" onClick={() => !closing && setConfirmClose(false)}>
+            <div className="tft-confirm-modal" onClick={(e) => e.stopPropagation()}>
+              <h3 id="room-close-title">Fechar sala {code}?</h3>
+              <p>A sala será encerrada imediatamente para todos os jogadores e não será possível voltar.</p>
+              <div className="tft-confirm-modal__actions">
+                <button type="button" className="tft-hex-btn tft-hex-btn--secondary" onClick={() => setConfirmClose(false)} disabled={closing}>
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="tft-hex-btn tft-hex-btn--danger"
+                  disabled={closing}
+                  onClick={async () => {
+                    setClosing(true);
+                    await fecharSala();
+                    setClosing(false);
+                    setConfirmClose(false);
+                  }}
+                >
+                  {closing ? 'Fechando…' : 'Sim, fechar sala'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </AvatarContext.Provider>
   );

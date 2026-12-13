@@ -17,6 +17,11 @@ export const WEAPON_LABELS: Record<ClassId, readonly string[]> = {
     'Machado Viking',
     'Lança Torneio',
     'Espada Rúnica',
+    'Espada Hextech',
+    'Espada Vulcânica',
+    'Katana Cyber',
+    'Espada Espectral',
+    'Espada Midas',
   ],
   tanque: [
     'Martelo Guerra',
@@ -74,9 +79,403 @@ export interface BuiltWeapon {
   accentMesh?: THREE.Object3D;
 }
 
+export const WEAPON_FINISH_LABELS: readonly string[] = [
+  'Aço Damasco',
+  'Energia Rúnica',
+  'Magma Forjado',
+  'Cristal Glacial',
+  'Ouro Imperial',
+  'Plasma Cyber',
+];
+
+export const WEAPON_FINISH_COUNT = WEAPON_FINISH_LABELS.length;
+
 // ============================================================================
-// 1. Helpers de Extrusão Chanfrada & Curvas Bézier
+// 0. Gerador PBR de Texturas & BumpMaps para Armas de TODAS as Classes!
 // ============================================================================
+
+function hexRgb(hex: string): [number, number, number] {
+  const c = hex.replace('#', '');
+  const f = c.length === 3 ? c.split('').map((x) => x + x).join('') : c.padEnd(6, '0').slice(0, 6);
+  const n = parseInt(f, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function shade(hex: string, amt: number): string {
+  const [r, g, b] = hexRgb(hex);
+  const cl = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  if (amt >= 0) return `rgb(${cl(r + (255 - r) * amt)}, ${cl(g + (255 - g) * amt)}, ${cl(b + (255 - b) * amt)})`;
+  const k = 1 + amt;
+  return `rgb(${cl(r * k)}, ${cl(g * k)}, ${cl(b * k)})`;
+}
+
+function rgba(hex: string, a: number): string {
+  const [r, g, b] = hexRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+let baseWoodMat: THREE.MeshStandardMaterial | null = null;
+let baseGoldMat: THREE.MeshStandardMaterial | null = null;
+
+function getCarvedWoodMat(): THREE.MeshStandardMaterial {
+  if (baseWoodMat) return baseWoodMat;
+  const S = 128;
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  const b = document.createElement('canvas'); b.width = S; b.height = S;
+  const ctx = c.getContext('2d')!;
+  const bCtx = b.getContext('2d')!;
+
+  const g = ctx.createLinearGradient(0, 0, S, 0);
+  g.addColorStop(0, '#451a03'); g.addColorStop(0.45, '#92400e'); g.addColorStop(0.75, '#78350f'); g.addColorStop(1, '#3b1502');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  bCtx.fillStyle = '#808080'; bCtx.fillRect(0, 0, S, S);
+
+  // Veios de madeira + faixas de couro cruzadas na empunhadura
+  for (let x = 4; x < S; x += 9) {
+    ctx.strokeStyle = x % 2 === 0 ? 'rgba(30,10,0,0.36)' : 'rgba(255,210,150,0.14)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.bezierCurveTo(x + 5, 42, x - 5, 86, x, S); ctx.stroke();
+    bCtx.strokeStyle = x % 2 === 0 ? '#484848' : '#b4b4b4';
+    bCtx.lineWidth = 2;
+    bCtx.beginPath(); bCtx.moveTo(x, 0); bCtx.bezierCurveTo(x + 5, 42, x - 5, 86, x, S); bCtx.stroke();
+  }
+  for (let y = 16; y < S; y += 26) {
+    ctx.strokeStyle = 'rgba(20,8,0,0.55)'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y + 10); ctx.stroke();
+    bCtx.strokeStyle = '#d8d8d8'; bCtx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(255,220,160,0.18)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0, y - 2); ctx.lineTo(S, y + 8); ctx.stroke();
+    bCtx.beginPath(); bCtx.moveTo(0, y); bCtx.lineTo(S, y + 10); bCtx.stroke();
+  }
+
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  const bump = new THREE.CanvasTexture(b); bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+  baseWoodMat = new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 0.035, roughness: 0.62, metalness: 0.12 });
+  return baseWoodMat;
+}
+
+function getOrnateGoldMat(): THREE.MeshStandardMaterial {
+  if (baseGoldMat) return baseGoldMat;
+  const S = 128;
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  const b = document.createElement('canvas'); b.width = S; b.height = S;
+  const ctx = c.getContext('2d')!;
+  const bCtx = b.getContext('2d')!;
+
+  const g = ctx.createLinearGradient(0, S, 0, 0);
+  g.addColorStop(0, '#92400e'); g.addColorStop(0.5, '#f59e0b'); g.addColorStop(0.85, '#fde047'); g.addColorStop(1, '#fef9c3');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  bCtx.fillStyle = '#808080'; bCtx.fillRect(0, 0, S, S);
+
+  // Filigranas e entalhes reais no ouro
+  ctx.strokeStyle = 'rgba(69,26,3,0.48)'; ctx.lineWidth = 3;
+  ctx.strokeRect(10, 10, S - 20, S - 20);
+  bCtx.strokeStyle = '#303030'; bCtx.lineWidth = 3;
+  bCtx.strokeRect(10, 10, S - 20, S - 20);
+  for (let i = 20; i < S - 20; i += 22) {
+    ctx.beginPath(); ctx.arc(S / 2, i, 10, 0, Math.PI * 2); ctx.stroke();
+    bCtx.strokeStyle = '#dcdcdc';
+    bCtx.beginPath(); bCtx.arc(S / 2, i, 10, 0, Math.PI * 2); bCtx.stroke();
+  }
+
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const bump = new THREE.CanvasTexture(b);
+  baseGoldMat = new THREE.MeshStandardMaterial({
+    map, bumpMap: bump, bumpScale: 0.03, emissive: 0x92400e, emissiveIntensity: 0.22, roughness: 0.22, metalness: 0.9,
+  });
+  return baseGoldMat;
+}
+
+interface FinishMatEntry {
+  bladeMat: THREE.MeshStandardMaterial;
+  accentMat: THREE.MeshStandardMaterial;
+  primaryMat: THREE.MeshStandardMaterial;
+}
+
+const weaponFinishCache = new Map<string, FinishMatEntry>();
+
+function buildWeaponFinishEntry(finish: number, primary: string, secondary: string): FinishMatEntry {
+  const fIdx = ((finish % WEAPON_FINISH_COUNT) + WEAPON_FINISH_COUNT) % WEAPON_FINISH_COUNT;
+  const key = `${fIdx}:${primary.toLowerCase()}:${secondary.toLowerCase()}`;
+  const cached = weaponFinishCache.get(key);
+  if (cached) return cached;
+
+  if (weaponFinishCache.size >= 72) {
+    const oldest = weaponFinishCache.keys().next().value;
+    if (oldest) {
+      const old = weaponFinishCache.get(oldest);
+      old?.bladeMat.dispose();
+      old?.accentMat.dispose();
+      old?.primaryMat.dispose();
+      weaponFinishCache.delete(oldest);
+    }
+  }
+
+  const S = 256;
+  const makeBladeMat = (mode: number): THREE.MeshStandardMaterial => {
+    const c = document.createElement('canvas'); c.width = S; c.height = S;
+    const b = document.createElement('canvas'); b.width = S; b.height = S;
+    const em = document.createElement('canvas'); em.width = S; em.height = S;
+    const ctx = c.getContext('2d')!;
+    const bCtx = b.getContext('2d')!;
+    const eCtx = em.getContext('2d')!;
+    bCtx.fillStyle = '#808080'; bCtx.fillRect(0, 0, S, S);
+    eCtx.fillStyle = '#000000'; eCtx.fillRect(0, 0, S, S);
+
+    let hasEmissive = false;
+    let roughness = 0.22;
+    let metalness = 0.85;
+
+    if (mode === 0) {
+      // 0: Aço Damasco Forjado (gradiente escuro na base -> prata viva na ponta + ondas damasco + sulco central + fio brilhante!)
+      const g = ctx.createLinearGradient(0, S, 0, 0);
+      g.addColorStop(0, '#334155');
+      g.addColorStop(0.35, '#94a3b8');
+      g.addColorStop(0.75, '#e2e8f0');
+      g.addColorStop(1, '#ffffff');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+
+      // Ondas de Aço Damasco + BumpMap de forja!
+      for (let y = 0; y < S; y += 11) {
+        ctx.strokeStyle = y % 2 === 0 ? 'rgba(15,23,42,0.22)' : 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let x = 0; x <= S; x += 16) {
+          const wy = y + Math.sin(x * 0.09 + y * 0.05) * 4.5;
+          if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+        }
+        ctx.stroke();
+
+        bCtx.strokeStyle = y % 2 === 0 ? '#5a5a5a' : '#a8a8a8';
+        bCtx.lineWidth = 2.2;
+        bCtx.beginPath();
+        for (let x = 0; x <= S; x += 16) {
+          const wy = y + Math.sin(x * 0.09 + y * 0.05) * 4.5;
+          if (x === 0) bCtx.moveTo(x, wy); else bCtx.lineTo(x, wy);
+        }
+        bCtx.stroke();
+      }
+      // Sulco central (sangrador com falso AO) + Fios laterais brancos afiados
+      ctx.fillStyle = 'rgba(15,23,42,0.52)';
+      ctx.fillRect(S / 2 - 12, 36, 24, S - 48);
+      bCtx.fillStyle = '#262626';
+      bCtx.fillRect(S / 2 - 12, 36, 24, S - 48);
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      ctx.fillRect(0, 0, 18, S);
+      ctx.fillRect(S - 18, 0, 18, S);
+      roughness = 0.2;
+      metalness = 0.88;
+    } else if (mode === 1) {
+      // 1: Energia Rúnica (gradiente Principal -> Detalhe -> Ponta incandescente + runas gravadas luminosas!)
+      hasEmissive = true;
+      const g = ctx.createLinearGradient(0, S, 0, 0);
+      g.addColorStop(0, shade(primary, -0.35));
+      g.addColorStop(0.38, primary);
+      g.addColorStop(0.76, secondary);
+      g.addColorStop(1, shade(secondary, 0.72));
+      ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+
+      // Fio energético claro nas bordas + sulco rúnico central
+      const edge = ctx.createLinearGradient(0, 0, S, 0);
+      edge.addColorStop(0, shade(secondary, 0.65));
+      edge.addColorStop(0.16, 'rgba(255,255,255,0)');
+      edge.addColorStop(0.5, 'rgba(0,0,0,0.34)');
+      edge.addColorStop(0.84, 'rgba(255,255,255,0)');
+      edge.addColorStop(1, shade(secondary, 0.65));
+      ctx.fillStyle = edge; ctx.fillRect(0, 0, S, S);
+
+      // Runas brilhantes ao longo do centro
+      ctx.strokeStyle = shade(secondary, 0.7); ctx.lineWidth = 4;
+      eCtx.strokeStyle = secondary; eCtx.lineWidth = 5;
+      bCtx.strokeStyle = '#f0f0f0'; bCtx.lineWidth = 4;
+      for (let y = 30; y < S - 24; y += 44) {
+        for (const target of [ctx, eCtx, bCtx]) {
+          target.beginPath();
+          target.moveTo(S / 2, y - 14);
+          target.lineTo(S / 2 + 16, y);
+          target.lineTo(S / 2, y + 14);
+          target.lineTo(S / 2 - 16, y);
+          target.closePath();
+          target.stroke();
+        }
+      }
+      const tipGlow = eCtx.createLinearGradient(0, S * 0.5, 0, 0);
+      tipGlow.addColorStop(0, 'rgba(0,0,0,0)');
+      tipGlow.addColorStop(1, secondary);
+      eCtx.fillStyle = tipGlow; eCtx.fillRect(0, 0, S, S * 0.5);
+      roughness = 0.22;
+      metalness = 0.58;
+    } else if (mode === 2) {
+      // 2: Magma Forjado (obsidiana áspera + rachaduras incandescentes na Cor Detalhe!)
+      hasEmissive = true;
+      const g = ctx.createLinearGradient(0, S, 0, 0);
+      g.addColorStop(0, '#181316'); g.addColorStop(0.65, '#2b2124'); g.addColorStop(1, shade(secondary, 0.25));
+      ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+      bCtx.fillStyle = '#9a9a9a'; bCtx.fillRect(0, 0, S, S);
+
+      const veins: Array<Array<[number, number]>> = [
+        [[S / 2, S], [S / 2 - 22, 180], [S / 2 + 18, 110], [S / 2 - 8, 42], [S / 2, 0]],
+        [[24, S - 20], [58, 150], [28, 72], [54, 12]],
+        [[S - 24, S - 20], [S - 58, 146], [S - 28, 78], [S - 50, 14]],
+      ];
+      for (const v of veins) {
+        ctx.strokeStyle = '#070404'; ctx.lineWidth = 10; ctx.lineCap = 'round';
+        ctx.beginPath(); v.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y))); ctx.stroke();
+        ctx.strokeStyle = secondary; ctx.lineWidth = 5;
+        ctx.beginPath(); v.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y))); ctx.stroke();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); v.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y))); ctx.stroke();
+
+        eCtx.strokeStyle = secondary; eCtx.lineWidth = 6; eCtx.lineCap = 'round';
+        eCtx.beginPath(); v.forEach(([x, y], i) => (i === 0 ? eCtx.moveTo(x, y) : eCtx.lineTo(x, y))); eCtx.stroke();
+        bCtx.strokeStyle = '#181818'; bCtx.lineWidth = 7;
+        bCtx.beginPath(); v.forEach(([x, y], i) => (i === 0 ? bCtx.moveTo(x, y) : bCtx.lineTo(x, y))); bCtx.stroke();
+      }
+      // Fios em brasa nas bordas!
+      eCtx.fillStyle = rgba(secondary, 0.75);
+      eCtx.fillRect(0, 0, 14, S); eCtx.fillRect(S - 14, 0, 14, S);
+      ctx.fillStyle = secondary;
+      ctx.fillRect(0, 0, 12, S); ctx.fillRect(S - 12, 0, 12, S);
+      roughness = 0.52;
+      metalness = 0.42;
+    } else if (mode === 3) {
+      // 3: Cristal Glacial Lapidado (facetas geométricas brilhantes + bump lapidado!)
+      hasEmissive = true;
+      const g = ctx.createLinearGradient(0, S, 0, 0);
+      g.addColorStop(0, shade(primary, -0.15));
+      g.addColorStop(0.5, secondary);
+      g.addColorStop(1, '#ffffff');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+
+      // Triângulos facetados de cristal
+      for (let y = 0; y < S; y += 42) {
+        for (let x = 0; x < S; x += 42) {
+          const bright = ((x + y) / 42) % 2 === 0;
+          ctx.fillStyle = bright ? 'rgba(255,255,255,0.26)' : 'rgba(0,15,40,0.22)';
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 42, y + 21); ctx.lineTo(x, y + 42); ctx.closePath(); ctx.fill();
+          bCtx.fillStyle = bright ? '#c8c8c8' : '#4a4a4a';
+          bCtx.beginPath(); bCtx.moveTo(x, y); bCtx.lineTo(x + 42, y + 21); bCtx.lineTo(x, y + 42); bCtx.closePath(); bCtx.fill();
+        }
+      }
+      const eg = eCtx.createLinearGradient(0, S, 0, 0);
+      eg.addColorStop(0, rgba(primary, 0.25)); eg.addColorStop(1, rgba(secondary, 0.75));
+      eCtx.fillStyle = eg; eCtx.fillRect(0, 0, S, S);
+      roughness = 0.12;
+      metalness = 0.35;
+    } else if (mode === 4) {
+      // 4: Ouro Imperial Gravado (ouro espelhado + entalhes reais + fio reluzente!)
+      const g = ctx.createLinearGradient(0, S, 0, 0);
+      g.addColorStop(0, '#78350f'); g.addColorStop(0.4, '#d97706'); g.addColorStop(0.8, '#facc15'); g.addColorStop(1, '#fef9c3');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+      ctx.strokeStyle = 'rgba(69,26,3,0.55)'; ctx.lineWidth = 4;
+      bCtx.strokeStyle = '#242424'; bCtx.lineWidth = 4;
+      ctx.strokeRect(24, 18, S - 48, S - 36);
+      bCtx.strokeRect(24, 18, S - 48, S - 36);
+      for (let y = 32; y < S - 32; y += 32) {
+        ctx.beginPath(); ctx.arc(S / 2, y, 14, 0, Math.PI * 2); ctx.stroke();
+        bCtx.beginPath(); bCtx.arc(S / 2, y, 14, 0, Math.PI * 2); bCtx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillRect(0, 0, 14, S); ctx.fillRect(S - 14, 0, 14, S);
+      roughness = 0.16;
+      metalness = 0.94;
+    } else {
+      // 5: Plasma Cyber (núcleo metálico escuro + grade tecnológica + borda de laser neon na Cor Detalhe!)
+      hasEmissive = true;
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, S, S);
+      ctx.strokeStyle = rgba(primary, 0.55); ctx.lineWidth = 2;
+      for (let y = 0; y < S; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y); ctx.stroke(); }
+
+      // Fio de laser neon intenso nas duas bordas e na ponta!
+      const neonL = ctx.createLinearGradient(0, 0, 52, 0);
+      neonL.addColorStop(0, '#ffffff'); neonL.addColorStop(0.35, secondary); neonL.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = neonL; ctx.fillRect(0, 0, 52, S);
+      eCtx.fillStyle = neonL; eCtx.fillRect(0, 0, 52, S);
+
+      const neonR = ctx.createLinearGradient(S, 0, S - 52, 0);
+      neonR.addColorStop(0, '#ffffff'); neonR.addColorStop(0.35, secondary); neonR.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = neonR; ctx.fillRect(S - 52, 0, 52, S);
+      eCtx.fillStyle = neonR; eCtx.fillRect(S - 52, 0, 52, S);
+
+      const neonTip = ctx.createLinearGradient(0, 0, 0, 68);
+      neonTip.addColorStop(0, '#ffffff'); neonTip.addColorStop(0.45, secondary); neonTip.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = neonTip; ctx.fillRect(0, 0, S, 68);
+      eCtx.fillStyle = neonTip; eCtx.fillRect(0, 0, S, 68);
+
+      bCtx.strokeStyle = '#d0d0d0'; bCtx.lineWidth = 3;
+      bCtx.strokeRect(42, 16, S - 84, S - 32);
+      roughness = 0.18;
+      metalness = 0.78;
+    }
+
+    const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+    const bumpMap = new THREE.CanvasTexture(b);
+    const emissiveMap = hasEmissive ? (() => {
+      const t = new THREE.CanvasTexture(em); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })() : undefined;
+
+    return new THREE.MeshStandardMaterial({
+      map,
+      bumpMap,
+      bumpScale: 0.038,
+      emissiveMap,
+      emissive: hasEmissive ? new THREE.Color(0xffffff) : new THREE.Color(0x1e293b),
+      emissiveIntensity: hasEmissive ? 1.25 : 0.15,
+      roughness,
+      metalness,
+    });
+  };
+
+  // No modo 0 (Aço Damasco), lâminas metálicas são Damasco (0) e armas de energia/cristal são Cristal/Rúnico (1)!
+  // Nos modos 1..5, TODA a arma assume o acabamento escolhido (Rúnica, Magma, Cristal, Ouro ou Plasma Cyber)!
+  const bladeMat = makeBladeMat(fIdx);
+  const accentMat = fIdx === 0 ? makeBladeMat(1) : bladeMat;
+  const primaryMat = makeBladeMat(3);
+
+  const entry: FinishMatEntry = { bladeMat, accentMat, primaryMat };
+  weaponFinishCache.set(key, entry);
+  return entry;
+}
+
+export function getSharedWeaponMaterials(
+  finish: number,
+  primary: string,
+  secondary: string,
+  glowMat: THREE.Material,
+): WeaponMaterials {
+  const entry = buildWeaponFinishEntry(finish, primary, secondary);
+  return {
+    steel: entry.bladeMat,
+    accent: entry.accentMat,
+    primary: entry.primaryMat,
+    gold: getOrnateGoldMat(),
+    wood: getCarvedWoodMat(),
+    glow: glowMat,
+  };
+}
+
+// ============================================================================
+// 1. Helpers de Extrusão Chanfrada & Normalização de UVs (0..1 p/ Gradientes!)
+// ============================================================================
+
+/** Normaliza as UVs da geometria para 0..1 em X e Y (para o gradiente e bump cobrirem 100% da lâmina!). */
+function normalizePlanarUVs(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  g.computeBoundingBox();
+  const bb = g.boundingBox!;
+  const spanX = Math.max(0.001, bb.max.x - bb.min.x);
+  const spanY = Math.max(0.001, bb.max.y - bb.min.y);
+  const pos = g.attributes.position;
+  const uv = g.attributes.uv;
+  if (pos && uv) {
+    for (let i = 0; i < pos.count; i++) {
+      const u = (pos.getX(i) - bb.min.x) / spanX;
+      const v = (pos.getY(i) - bb.min.y) / spanY;
+      uv.setXY(i, u, v);
+    }
+    uv.needsUpdate = true;
+  }
+  return g;
+}
 
 function extrudeShape(shape: THREE.Shape, depth = 0.032, bevel = 0.016): THREE.BufferGeometry {
   const g = new THREE.ExtrudeGeometry(shape, {
@@ -84,12 +483,12 @@ function extrudeShape(shape: THREE.Shape, depth = 0.032, bevel = 0.016): THREE.B
     bevelEnabled: true,
     bevelThickness: bevel,
     bevelSize: bevel,
-    bevelSegments: 2,
-    curveSegments: 10,
+    bevelSegments: 3,
+    curveSegments: 12,
   });
   g.translate(0, 0, -depth / 2);
   g.computeVertexNormals();
-  return g;
+  return normalizePlanarUVs(g);
 }
 
 function makeStraightBlade(halfW: number, len: number, tipLen: number, flare = 0.92): THREE.BufferGeometry {
@@ -339,7 +738,8 @@ const WGEO = {
 // ============================================================================
 
 export function buildWarriorWeapon(weaponIdx: number, mats: WeaponMaterials): BuiltWeapon {
-  const idx = ((weaponIdx % WEAPON_COUNT_PER_CLASS) + WEAPON_COUNT_PER_CLASS) % WEAPON_COUNT_PER_CLASS;
+  const count = WEAPON_LABELS.guerreiro.length;
+  const idx = ((weaponIdx % count) + count) % count;
   const g = new THREE.Group();
 
   if (idx === 0) {
@@ -440,7 +840,7 @@ export function buildWarriorWeapon(weaponIdx: number, mats: WeaponMaterials): Bu
     const grip = new THREE.Mesh(WGEO.gripShort, mats.wood);
     grip.position.y = 0.04;
     g.add(cone, ring1, ring2, guard, grip);
-  } else {
+  } else if (idx === 7) {
     // 7: Espada Rúnica (recortada + gema luminosa!)
     const blade = new THREE.Mesh(WGEO.runicBlade, mats.steel);
     blade.position.y = 0.20;
@@ -451,6 +851,71 @@ export function buildWarriorWeapon(weaponIdx: number, mats: WeaponMaterials): Bu
     const grip = new THREE.Mesh(WGEO.gripShort, mats.primary);
     grip.position.y = 0.01;
     const pom = new THREE.Mesh(WGEO.pommel, mats.accent);
+    pom.position.y = -0.14;
+    g.add(blade, guard, gem, grip, pom);
+  } else if (idx === 8) {
+    // 8: Espada Hextech (lâmina energética na Cor Detalhe + guarda alada dourada!)
+    const blade = new THREE.Mesh(WGEO.runicBlade, mats.accent);
+    blade.position.y = 0.20;
+    const guard = new THREE.Mesh(WGEO.guardCurved, mats.gold);
+    guard.position.y = 0.18; guard.scale.set(1.35, 1.25, 1.1);
+    const gem = new THREE.Mesh(WGEO.gem, mats.accent);
+    gem.position.set(0, 0.18, 0.048);
+    const grip = new THREE.Mesh(WGEO.gripShort, mats.primary);
+    grip.position.y = 0.01;
+    const pom = new THREE.Mesh(WGEO.pommel, mats.gold);
+    pom.position.y = -0.14;
+    g.add(blade, guard, gem, grip, pom);
+  } else if (idx === 9) {
+    // 9: Espada Vulcânica (lâmina ondulada flamejante na Cor Detalhe + espinhos na guarda!)
+    const blade = new THREE.Mesh(WGEO.flambergeBlade, mats.accent);
+    blade.position.y = 0.20;
+    const guard = new THREE.Mesh(WGEO.guardCurved, mats.primary);
+    guard.position.y = 0.18; guard.scale.set(1.25, 1.2, 1.1);
+    const spL = new THREE.Mesh(WGEO.spike, mats.accent);
+    spL.position.set(-0.20, 0.22, 0); spL.rotation.z = 0.7;
+    const spR = new THREE.Mesh(WGEO.spike, mats.accent);
+    spR.position.set(0.20, 0.22, 0); spR.rotation.z = -0.7;
+    const grip = new THREE.Mesh(WGEO.gripShort, mats.primary);
+    grip.position.y = 0.01;
+    const pom = new THREE.Mesh(WGEO.pommel, mats.accent);
+    pom.position.y = -0.14;
+    g.add(blade, guard, spL, spR, grip, pom);
+  } else if (idx === 10) {
+    // 10: Katana Cyber (lâmina longa curva na Cor Detalhe + tsuba + cabo!)
+    const blade = new THREE.Mesh(WGEO.katanaBlade, mats.accent);
+    blade.position.y = 0.16; blade.scale.set(1.15, 1.28, 1.1);
+    const tsuba = new THREE.Mesh(WGEO.guardDisc, mats.gold);
+    tsuba.position.y = 0.15;
+    const grip = new THREE.Mesh(WGEO.gripShort, mats.primary);
+    grip.position.y = 0.01;
+    const pom = new THREE.Mesh(WGEO.pommel, mats.accent);
+    pom.position.y = -0.14;
+    g.add(blade, tsuba, grip, pom);
+  } else if (idx === 11) {
+    // 11: Espada Espectral (lâmina recortada brilhante + guarda com garras!)
+    const blade = new THREE.Mesh(WGEO.runicBlade, mats.accent);
+    blade.position.y = 0.20; blade.scale.set(1.15, 1.08, 1);
+    const guard = new THREE.Mesh(WGEO.guardCurved, mats.primary);
+    guard.position.y = 0.18; guard.rotation.z = Math.PI; guard.scale.set(1.3, 1.3, 1);
+    const gem = new THREE.Mesh(WGEO.gem, mats.accent);
+    gem.position.set(0, 0.18, 0.05);
+    const grip = new THREE.Mesh(WGEO.gripShort, mats.primary);
+    grip.position.y = 0.01;
+    const pom = new THREE.Mesh(WGEO.pommel, mats.accent);
+    pom.position.y = -0.14;
+    g.add(blade, guard, gem, grip, pom);
+  } else {
+    // 12: Espada Midas Real (lâmina dourada polida + guarda real + gema na Cor Detalhe!)
+    const blade = new THREE.Mesh(WGEO.royalBlade, mats.gold);
+    blade.position.y = 0.20; blade.scale.set(1.12, 1.08, 1.1);
+    const guard = new THREE.Mesh(WGEO.guardCurved, mats.gold);
+    guard.position.y = 0.18; guard.scale.set(1.35, 1.2, 1.15);
+    const gem = new THREE.Mesh(WGEO.gem, mats.accent);
+    gem.position.set(0, 0.18, 0.052);
+    const grip = new THREE.Mesh(WGEO.gripShort, mats.primary);
+    grip.position.y = 0.01;
+    const pom = new THREE.Mesh(WGEO.pommel, mats.gold);
     pom.position.y = -0.14;
     g.add(blade, guard, gem, grip, pom);
   }

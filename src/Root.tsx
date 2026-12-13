@@ -2,11 +2,12 @@
 // "/" abre a Tela Inicial Hextech (Criar Sala Online, Entrar por Convite ou Jogar Offline contra Bots);
 // "/s/CÓDIGO" abre a Sala de Espera Online; "/bots" entra direto no TFT Offline.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { navigate, useRoute } from './online/route';
 import { DEFAULT_TFT_MATCH_CONFIG, TftHomeScreen, type TftMatchConfig } from './tft/TftLobby';
 import { TftScreen } from './tft/TftScreen';
 import { SkinGallery } from './tft/SkinGallery';
+import { hydrateSkinsFromServer } from './tft/chibi';
 import { ListPlayersPage } from './ui/ListPlayersPage';
 import { RoomPage } from './ui/online/RoomPage';
 import { AdminPage } from './ui/sugestoes/AdminPage';
@@ -15,6 +16,10 @@ import { SugerirPage } from './ui/sugestoes/SugerirPage';
 export function Root() {
   const { route, state } = useRoute();
   const [offlineMatch, setOfflineMatch] = useState<{ key: number; cfg: TftMatchConfig } | null>(null);
+
+  useEffect(() => {
+    void hydrateSkinsFromServer();
+  }, []);
 
   switch (route.name) {
     case 'bots':

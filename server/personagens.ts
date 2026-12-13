@@ -68,6 +68,9 @@ export class Personagens {
         id TEXT PRIMARY KEY, nome TEXT NOT NULL, classe TEXT NOT NULL, ovr INTEGER NOT NULL,
         foto BLOB, tipo TEXT, versao INTEGER
       );
+      CREATE TABLE IF NOT EXISTS skins (
+        id TEXT PRIMARY KEY, data TEXT NOT NULL, atualizada_em INTEGER NOT NULL
+      );
     `);
   }
 
@@ -196,6 +199,49 @@ export class Personagens {
     const apagou = this.db.prepare(`DELETE FROM ${tabela} WHERE id = ?`).run(id).changes > 0;
     this.cache = null;
     return apagou;
+  }
+
+  // ---------- Skins 3D ----------
+
+  skins(): Record<string, Record<string, unknown>> {
+    const linhas = this.db.prepare('SELECT id, data FROM skins').all() as unknown as { id: string; data: string }[];
+    const mapa: Record<string, Record<string, unknown>> = {};
+    for (const l of linhas) {
+      try {
+        const parsed = JSON.parse(l.data);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          mapa[l.id] = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // ignora registro corrompido
+      }
+    }
+    return mapa;
+  }
+
+  salvarSkin(id: string, body: unknown): { ok: true } | Erro {
+    const limpo = typeof id === 'string' ? id.trim() : '';
+    if (!limpo || limpo.length > 80 || /[\x00-\x1f]/.test(limpo)) {
+      return falha('ID de personagem inválido.');
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return falha('Dados da skin inválidos.');
+    }
+    const serializado = JSON.stringify(body);
+    if (serializado.length > 2_048) {
+      return falha('Dados da skin grandes demais.');
+    }
+    this.db
+      .prepare(
+        `INSERT INTO skins (id, data, atualizada_em) VALUES (?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET data = excluded.data, atualizada_em = excluded.atualizada_em`,
+      )
+      .run(limpo, serializado, this.now());
+    return { ok: true };
+  }
+
+  removerSkin(id: string): boolean {
+    return this.db.prepare('DELETE FROM skins WHERE id = ?').run(id).changes > 0;
   }
 
   /** O pool inteiro nas colunas da planilha "Jogadores RPG". */
