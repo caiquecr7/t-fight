@@ -1,0 +1,361 @@
+// Motor de combate em tempo real estilo TFT para o T-Fight 3D.
+// Roda em ticks fixos (dt em segundos) e emite eventos visuais (VfxEvent) para a arena 3D animar a 60fps.
+
+import { effectiveStats, type ClassId } from '../../../core/classes';
+import { hashSeed, mulberry32 } from '../../../core/rng';
+import { HEX_COLS, HEX_ROWS, hexDistance, hexKey, hexToWorld, nextStepToward, sameHex, type HexCoord } from './hex';
+import type { MatchPowerMap } from './powers';
+import { applyDamage, computeSynergies, occupiedSet, STAR_ATK_MULT, STAR_HP_MULT, unitRangeOf, type CombatUnit, type PlacedPiece, type TeamSide, type TftBattleState, type VfxEvent } from './types';
+import { castUltimate } from './ultimates';
+
+export * from './types';
+
+export function createBattleState(
+  playerPieces: ReadonlyArray<PlacedPiece>,
+  enemyPieces: ReadonlyArray<PlacedPiece>,
+  seed: number = Date.now(),
+  playerPowers?: MatchPowerMap,
+  enemyPowers?: MatchPowerMap,
+): TftBattleState {
+  const rng = mulberry32(hashSeed(`tft:${seed}`));
+  const pSyn = new Map(computeSynergies(playerPieces).map((s) => [s.classe, s.tier]));
+  const eSyn = new Map(computeSynergies(enemyPieces).map((s) => [s.classe, s.tier]));
+
+  const buildUnit = (
+    p: PlacedPiece,
+    team: TeamSide,
+    syn: Map<ClassId, 0 | 1 | 2 | 3>,
+    teamPowers?: MatchPowerMap,
+  ): CombatUnit => {
+    const base = effectiveStats(p.char.classe, p.char.ovr);
+    const w = hexToWorld(p.hex);
+    let maxHp = Math.round((320 + base.vida * 58) * STAR_HP_MULT[p.stars]);
+    if (p.char.classe === 'assassino') maxHp = Math.round(maxHp * 0.88);
+    let atk = Math.round((26 + base.ataque * 6.5) * STAR_ATK_MULT[p.stars]);
+    let def = Math.round((14 + base.defesa * 4.5) * (p.char.classe === 'tanque' ? 1.18 : 1));
+    const spd = Math.max(0.55, Math.min(1.55, 0.65 + base.velocidade * 0.085));
+    let critChance = p.char.classe === 'assassino' ? 0.25 : 0.14;
+    let critMult = 1.5;
+    let startMana = 20;
+    let shield = 0;
+    let spellPower = 1;
+    let healPower = 1;
+    let attackSpeedMult = 1;
+
+    // Aplica sinergias ativas do time (patamares 2 / 4 / 6)
+    const tankTier = syn.get('tanque') ?? 0;
+    if (tankTier > 0 && p.char.classe === 'tanque') {
+      shield = Math.round(maxHp * (tankTier === 3 ? 0.75 : tankTier === 2 ? 0.42 : 0.2));
+      def = Math.round(def * (tankTier === 3 ? 1.75 : tankTier === 2 ? 1.42 : 1.22));
+    }
+    const warTier = syn.get('guerreiro') ?? 0;
+    if (warTier > 0 && p.char.classe === 'guerreiro') {
+      atk = Math.round(atk * (warTier === 3 ? 1.8 : warTier === 2 ? 1.45 : 1.2));
+      if (warTier === 3) attackSpeedMult *= 1.2;
+    }
+    const assTier = syn.get('assassino') ?? 0;
+    if (assTier > 0 && p.char.classe === 'assassino') {
+      critChance += assTier === 3 ? 0.45 : assTier === 2 ? 0.3 : 0.15;
+      critMult += assTier === 3 ? 0.6 : assTier === 2 ? 0.35 : 0.15;
+    }
+    const mageTier = syn.get('mago') ?? 0;
+    if (mageTier > 0 && p.char.classe === 'mago') {
+      startMana += mageTier === 3 ? 80 : mageTier === 2 ? 50 : 25;
+      spellPower = mageTier === 3 ? 2.1 : mageTier === 2 ? 1.6 : 1.25;
+    }
+    const healTier = syn.get('curandeiro') ?? 0;
+    if (healTier > 0 && p.char.classe === 'curandeiro') {
+      healPower = healTier === 3 ? 2.15 : healTier === 2 ? 1.65 : 1.3;
+      attackSpeedMult *= healTier === 3 ? 1.55 : healTier === 2 ? 1.32 : 1.15;
+    }
+
+    return {
+      uid: p.uid,
+      char: p.char,
+      team,
+      stars: p.stars,
+      powerId: p.stars >= 3 ? (teamPowers?.[p.char.id] ?? null) : null,
+      hex: { ...p.hex },
+      x: w.x,
+      z: w.z,
+      moveFrom: null,
+      moveTo: null,
+      moveProgress: 0,
+      moveDuration: 0.42,
+      leapHeight: 0,
+      hp: maxHp,
+      maxHp,
+      shield,
+      mana: startMana,
+      maxMana: 100,
+      atk,
+      def,
+      range: unitRangeOf(p.char.classe),
+      attackInterval: 1 / (spd * attackSpeedMult),
+      critChance: Math.min(0.85, critChance),
+      critMult,
+      spellPower,
+      healPower,
+      cooldown: 0.35 + rng() * 0.25,
+      facing: team === 0 ? Math.PI : 0,
+      alive: true,
+      targetUid: null,
+      hitFlash: 0,
+      lungeTimer: 0,
+      attackDuration: 0.34,
+      attackCount: 0,
+      lungeDirX: 0,
+      lungeDirZ: 0,
+      castGlow: 0,
+      castDuration: 0.72,
+      deathTimer: 0,
+      stunTimer: 0,
+      poisonTimer: 0,
+      poisonDps: 0,
+      poisonAcc: 0,
+      hasteTimer: 0,
+      hasteBonus: 0,
+      slowTimer: 0,
+      thornsTimer: 0,
+      thornsRatio: 0,
+      lifestealTimer: 0,
+      lifestealRatio: 0,
+      regenTimer: 0,
+      regenHps: 0,
+      regenAcc: 0,
+    };
+  };
+
+  return {
+    units: [
+      ...playerPieces.map((p) => buildUnit(p, 0, pSyn, playerPowers)),
+      ...enemyPieces.map((p) => buildUnit(p, 1, eSyn, enemyPowers)),
+    ],
+    elapsed: 0,
+    finished: false,
+    winner: null,
+    events: [],
+    rng,
+    leapDone: false,
+    overtimeTier: 0,
+  };
+}
+
+function triggerAssassinLeaps(state: TftBattleState) {
+  for (const u of state.units) {
+    if (!u.alive || u.char.classe !== 'assassino') continue;
+    const backRow = u.team === 0 ? 0 : HEX_ROWS - 1;
+    const blocked = occupiedSet(state.units, u.uid);
+    // Procura a casa mais próxima da mesma coluna na linha de trás inimiga
+    let best: HexCoord | null = null;
+    let bestScore = Infinity;
+    for (let r = backRow; u.team === 0 ? r <= 1 : r >= HEX_ROWS - 2; r += u.team === 0 ? 1 : -1) {
+      for (let c = 0; c < HEX_COLS; c++) {
+        const cand = { col: c, row: r };
+        if (blocked.has(hexKey(cand))) continue;
+        const score = Math.abs(c - u.hex.col) + Math.abs(r - backRow) * 3;
+        if (score < bestScore) {
+          bestScore = score;
+          best = cand;
+        }
+      }
+    }
+    if (best && !sameHex(best, u.hex)) {
+      const fromW = { x: u.x, z: u.z };
+      const toW = hexToWorld(best);
+      u.hex = best;
+      u.moveFrom = fromW;
+      u.moveTo = toW;
+      u.moveProgress = 0;
+      u.moveDuration = 0.55;
+      u.leapHeight = 2.6;
+      u.facing = Math.atan2(toW.x - fromW.x, toW.z - fromW.z);
+      state.events.push({ kind: 'leap', uid: u.uid, fromX: fromW.x, fromZ: fromW.z, toX: toW.x, toZ: toW.z });
+    }
+  }
+}
+
+
+
+/** Avança a simulação em `dt` segundos. Retorna os novos VfxEvents gerados nesse tick. */
+export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
+  state.events = [];
+  if (state.finished) return state.events;
+
+  state.elapsed += dt;
+
+  // No início da luta (0.12s), assassinos saltam para a linha de trás inimiga
+  if (!state.leapDone && state.elapsed >= 0.12) {
+    state.leapDone = true;
+    triggerAssassinLeaps(state);
+  }
+
+  // Atualiza temporizadores visuais, status (Stun, Veneno, Haste, Regen, Espinhos) e movimento
+  for (const u of state.units) {
+    if (u.hitFlash > 0) u.hitFlash = Math.max(0, u.hitFlash - dt);
+    if (u.lungeTimer > 0) u.lungeTimer = Math.max(0, u.lungeTimer - dt);
+    if (u.castGlow > 0) u.castGlow = Math.max(0, u.castGlow - dt);
+    if (!u.alive) {
+      u.deathTimer += dt;
+      continue;
+    }
+    if (u.stunTimer > 0) u.stunTimer = Math.max(0, u.stunTimer - dt);
+    if (u.hasteTimer > 0) {
+      u.hasteTimer = Math.max(0, u.hasteTimer - dt);
+      if (u.hasteTimer <= 0) u.hasteBonus = 0;
+    }
+    if (u.slowTimer > 0) u.slowTimer = Math.max(0, u.slowTimer - dt);
+    if (u.thornsTimer > 0) {
+      u.thornsTimer = Math.max(0, u.thornsTimer - dt);
+      if (u.thornsTimer <= 0) u.thornsRatio = 0;
+    }
+    if (u.lifestealTimer > 0) {
+      u.lifestealTimer = Math.max(0, u.lifestealTimer - dt);
+      if (u.lifestealTimer <= 0) u.lifestealRatio = 0;
+    }
+    if (u.poisonTimer > 0) {
+      u.poisonTimer = Math.max(0, u.poisonTimer - dt);
+      u.poisonAcc += dt;
+      if (u.poisonAcc >= 0.75) {
+        u.poisonAcc -= 0.75;
+        applyDamage(state, u, u.poisonDps * 0.75, { crit: false, magic: true, skipReflect: true });
+      }
+      if (u.poisonTimer <= 0) u.poisonDps = 0;
+    }
+    if (u.regenTimer > 0 && u.alive) {
+      u.regenTimer = Math.max(0, u.regenTimer - dt);
+      u.regenAcc += dt;
+      if (u.regenAcc >= 0.8) {
+        u.regenAcc -= 0.8;
+        const h = Math.round(u.regenHps * 0.8);
+        u.hp = Math.min(u.maxHp, u.hp + h);
+        state.events.push({ kind: 'dmg-number', x: u.x, z: u.z, value: h, style: 'heal' });
+      }
+      if (u.regenTimer <= 0) u.regenHps = 0;
+    }
+    if (u.moveFrom && u.moveTo) {
+      u.moveProgress += dt / Math.max(0.05, u.moveDuration);
+      if (u.moveProgress >= 1) {
+        u.x = u.moveTo.x;
+        u.z = u.moveTo.z;
+        u.moveFrom = null;
+        u.moveTo = null;
+        u.moveProgress = 0;
+        u.leapHeight = 0;
+      } else {
+        const t = u.moveProgress;
+        const smooth = t * t * (3 - 2 * t);
+        u.x = u.moveFrom.x + (u.moveTo.x - u.moveFrom.x) * smooth;
+        u.z = u.moveFrom.z + (u.moveTo.z - u.moveFrom.z) * smooth;
+      }
+    }
+  }
+
+  const team0Alive = state.units.filter((u) => u.alive && u.team === 0);
+  const team1Alive = state.units.filter((u) => u.alive && u.team === 1);
+
+  if (team0Alive.length === 0 || team1Alive.length === 0 || state.elapsed >= 180) {
+    state.finished = true;
+    if (team0Alive.length > team1Alive.length) state.winner = 0;
+    else if (team1Alive.length > team0Alive.length) state.winner = 1;
+    else {
+      const hp0 = team0Alive.reduce((s, u) => s + u.hp, 0);
+      const hp1 = team1Alive.reduce((s, u) => s + u.hp, 0);
+      state.winner = hp0 >= hp1 ? 0 : 1;
+    }
+    return state.events;
+  }
+
+  // OVERTIME / MORTE SÚBITA: aos 25s (+40% dano) e +30s depois aos 55s (+80% dano). Cura mantém igual!
+  if (state.elapsed >= 25 && state.overtimeTier < 1) {
+    state.overtimeTier = 1;
+    state.events.push({ kind: 'overtime', tier: 1, bonusPct: 40, atSec: 25 });
+  } else if (state.elapsed >= 55 && state.overtimeTier < 2) {
+    state.overtimeTier = 2;
+    state.events.push({ kind: 'overtime', tier: 2, bonusPct: 80, atSec: 55 });
+  }
+
+  for (const u of state.units) {
+    if (!u.alive || u.moveTo || u.stunTimer > 0) continue;
+
+    const enemies = u.team === 0 ? team1Alive : team0Alive;
+    const allies = u.team === 0 ? team0Alive : team1Alive;
+    if (enemies.length === 0) continue;
+
+    // Mantém o alvo atual se vivo e no alcance, senão escolhe o inimigo mais próximo
+    let target = enemies.find((e) => e.uid === u.targetUid && e.alive);
+    if (!target || hexDistance(u.hex, target.hex) > u.range) {
+      target = enemies
+        .slice()
+        .sort((a, b) => hexDistance(u.hex, a.hex) - hexDistance(u.hex, b.hex) || a.hp - b.hp)[0];
+      u.targetUid = target.uid;
+    }
+
+    const dist = hexDistance(u.hex, target.hex);
+    u.facing = Math.atan2(target.x - u.x, target.z - u.z);
+
+    if (dist > u.range) {
+      // Move um hexágono em direção ao alvo
+      const blocked = occupiedSet(state.units, u.uid);
+      const nextHex = nextStepToward(u.hex, target.hex, blocked);
+      if (nextHex) {
+        u.moveFrom = { x: u.x, z: u.z };
+        u.moveTo = hexToWorld(nextHex);
+        u.hex = nextHex;
+        u.moveProgress = 0;
+        u.moveDuration = 0.4;
+        u.leapHeight = 0.32;
+        u.facing = Math.atan2(u.moveTo.x - u.moveFrom.x, u.moveTo.z - u.moveFrom.z);
+      }
+      continue;
+    }
+
+    // No alcance: reduz cooldown de ataque (respeitando Haste, Slow e +30% Vel. Ataque no Overtime!)
+    const overtimeSpeed = state.overtimeTier >= 1 ? 1.3 : 1;
+    const speedFactor = (1 + u.hasteBonus) * (u.slowTimer > 0 ? 0.55 : 1) * overtimeSpeed;
+    u.cooldown -= dt * speedFactor;
+    if (u.cooldown > 0) continue;
+    u.cooldown = u.attackInterval;
+
+    // Se mana cheia, solta a Ultimate!
+    if (u.mana >= u.maxMana) {
+      castUltimate(state, u, enemies, allies);
+      continue;
+    }
+
+    // Ataque básico: Curandeiros sempre atacam para evitar loop infinito e ganham -35% de mana (+12 vs +18)
+    const manaGain = u.char.classe === 'curandeiro' ? 12 : 18;
+    u.mana = Math.min(u.maxMana, u.mana + manaGain);
+    u.attackCount += 1;
+
+    const crit = state.rng() < u.critChance;
+    const raw = u.atk * (crit ? u.critMult : 1);
+    const isMagic = u.char.classe === 'mago';
+    const dx = target.x - u.x;
+    const dz = target.z - u.z;
+    const len = Math.hypot(dx, dz) || 1;
+    u.attackDuration = 0.34;
+    u.lungeTimer = 0.34;
+    u.lungeDirX = dx / len;
+    u.lungeDirZ = dz / len;
+
+    if (u.range === 1) {
+      const dmg = applyDamage(state, target, raw, { crit, magic: false, attacker: u });
+      state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: target.uid, crit, heavy: false, dmg });
+    } else {
+      state.events.push({
+        kind: 'projectile',
+        fromX: u.x,
+        fromZ: u.z,
+        toX: target.x,
+        toZ: target.z,
+        color: isMagic ? (crit ? 0xff4fd8 : 0x38f2ff) : 0x5ef278,
+        isCrit: crit,
+        isMagic,
+      });
+      applyDamage(state, target, raw * (isMagic ? u.spellPower : 1), { crit, magic: isMagic, attacker: u });
+    }
+  }
+
+  return state.events;
+}

@@ -3,8 +3,8 @@
 // O pool do jogo é o do código, com essas mudanças, mais os aprovados.
 
 import { DatabaseSync } from 'node:sqlite';
-import { CLASS_IDS, CLASSES, TIER_NAME, TIERS, tierOf, type ClassId } from '../src/engine/classes';
-import { comAjustes, POOL, slug, withExtras, type Character } from '../src/engine/characters';
+import { CLASS_IDS, CLASSES, TIER_NAME, TIERS, tierOf, type ClassId } from '../src/core/classes';
+import { comAjustes, POOL, slug, withExtras, type Character } from '../src/core/characters';
 import { limparNome, ovrValido, SUGESTAO, type FichaBody, type Mudancas, type SugestaoItem } from '../src/shared/sugestoes';
 
 export interface Foto {

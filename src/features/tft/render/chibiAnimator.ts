@@ -1,0 +1,501 @@
+// Máquina de animação 3D dos bonequinhos Chibi (idle, corrida, ataques por classe, ults e reações).
+
+import type { ChibiRig } from './chibi';
+
+export interface ChibiAnimState {
+  walking: boolean;
+  /** Progresso normalizado do ataque básico (0 = parado, 0..1 durante o golpe). */
+  attackProgress: number;
+  /** Contador de ataques para alternar combos (ex.: esquerda/direita no Assassino). */
+  attackCount?: number;
+  /** Tempo restante de castGlow (> 0 durante Ultimate / Super Poder). */
+  castGlow: number;
+  /** Progresso normalizado da Ultimate / Super Poder (0..1). */
+  castProgress?: number;
+  /** True quando o herói está disparando um Super Poder ★★★! */
+  isStar3Cast?: boolean;
+  hitFlash: number;
+  stunned?: boolean;
+  hasted?: boolean;
+  /** Ângulo Y atual do corpo encarando o alvo (a cabeça contra-rotaciona para o meme ficar sempre visível pra câmera!). */
+  facingY?: number;
+}
+
+/** Curva suave em 3 tempos: preparação (wind-up) → impacto explosivo → retorno. */
+function easeOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - (1 - c) * (1 - c) * (1 - c);
+}
+
+/** Anima pernas, tronco, braços, armas, squash-and-stretch, ults por classe e reações do boneco 3D! */
+export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number, state: ChibiAnimState) {
+  const {
+    walking,
+    attackProgress,
+    attackCount = 0,
+    castGlow,
+    castProgress = 0,
+    isStar3Cast = false,
+    hitFlash,
+    stunned = false,
+    hasted = false,
+    facingY = 0,
+  } = state;
+
+  // Reset base limpo de todas as 8 articulações antes de compor a pose do frame
+  let bodyY = 0;
+  let bodyRotX = 0;
+  let bodyRotY = 0;
+  let bodyRotZ = 0;
+  let scaleX = 1;
+  let scaleY = 1;
+  let scaleZ = 1;
+
+  rig.leftLeg.rotation.set(0, 0, 0);
+  rig.rightLeg.rotation.set(0, 0, 0);
+  rig.leftKnee.rotation.set(0, 0, 0);
+  rig.rightKnee.rotation.set(0, 0, 0);
+  // Atenção ao sinal de Z: braço aponta em -Y, então leftArm.z < 0 abre pra FORA e rightArm.z > 0 abre pra FORA!
+  rig.leftArm.rotation.set(0, 0, -0.28);
+  rig.rightArm.rotation.set(0, 0, 0.28);
+  rig.leftElbow.rotation.set(0, 0, 0);
+  rig.rightElbow.rotation.set(0, 0, 0);
+
+  // 1. Base: Stun / Caminhada por classe / Idle com postura exclusiva por classe!
+  if (stunned) {
+    const dizzy = time * 11 + phaseOffset;
+    bodyY = -0.02;
+    bodyRotZ = Math.sin(dizzy) * 0.22;
+    bodyRotX = Math.cos(dizzy) * 0.14;
+    rig.leftLeg.rotation.set(-0.2, 0, -0.08);
+    rig.rightLeg.rotation.set(-0.2, 0, 0.08);
+    rig.leftKnee.rotation.x = 0.35;
+    rig.rightKnee.rotation.x = 0.35;
+    rig.leftArm.rotation.set(-0.3, 0, -0.72 - Math.sin(dizzy) * 0.25);
+    rig.rightArm.rotation.set(-0.3, 0, 0.72 + Math.sin(dizzy) * 0.25);
+    rig.leftElbow.rotation.x = -0.7;
+    rig.rightElbow.rotation.x = -0.7;
+  } else if (walking) {
+    const stride = Math.sin(time * 16 + phaseOffset);
+    const liftL = Math.max(0, -stride);
+    const liftR = Math.max(0, stride);
+
+    if (rig.classe === 'assassino') {
+      // Corrida NARUTO: tronco bem inclinado pra frente + braços esticados pra TRÁS e ABERTOS pros lados!
+      bodyY = -0.09 + Math.abs(stride) * 0.13;
+      bodyRotX = 0.44;
+      bodyRotZ = stride * 0.08;
+      rig.leftLeg.rotation.set(stride * 0.85 - 0.35, 0, -0.10);
+      rig.rightLeg.rotation.set(-stride * 0.85 - 0.35, 0, 0.10);
+      rig.leftKnee.rotation.x = 0.55 + liftL * 0.95;
+      rig.rightKnee.rotation.x = 0.55 + liftR * 0.95;
+      rig.leftArm.rotation.set(1.18 + stride * 0.10, 0, -0.44);
+      rig.rightArm.rotation.set(1.18 - stride * 0.10, 0, 0.44);
+      rig.leftElbow.rotation.x = 0.06;
+      rig.rightElbow.rotation.x = 0.06;
+    } else if (rig.classe === 'mago') {
+      // Mago desliza misticamente flutuando acima do chão, cajado à frente!
+      const glide = Math.sin(time * 6 + phaseOffset);
+      bodyY = 0.16 + glide * 0.06;
+      bodyRotX = 0.18;
+      bodyRotZ = glide * 0.06;
+      rig.leftLeg.rotation.set(0.28 + glide * 0.1, 0, -0.06);
+      rig.rightLeg.rotation.set(0.42 - glide * 0.1, 0, 0.06);
+      rig.leftKnee.rotation.x = 0.45;
+      rig.rightKnee.rotation.x = 0.55;
+      rig.rightArm.rotation.set(-0.55, 0, 0.34);
+      rig.rightElbow.rotation.x = -0.72;
+      rig.leftArm.rotation.set(-0.25, 0, -0.48);
+      rig.leftElbow.rotation.x = -0.55;
+    } else if (rig.classe === 'tanque') {
+      // Marcha pesada com escudo firme à frente e martelo no ombro!
+      const stomp = Math.sin(time * 12 + phaseOffset);
+      bodyY = Math.abs(stomp) * 0.10;
+      bodyRotX = 0.12;
+      bodyRotZ = stomp * 0.09;
+      rig.leftLeg.rotation.set(stomp * 0.65, 0, -0.08);
+      rig.rightLeg.rotation.set(-stomp * 0.65, 0, 0.08);
+      rig.leftKnee.rotation.x = Math.max(0, -stomp) * 0.75 + 0.15;
+      rig.rightKnee.rotation.x = Math.max(0, stomp) * 0.75 + 0.15;
+      rig.leftArm.rotation.set(-0.48, 0.35, -0.22);
+      rig.leftElbow.rotation.x = -0.85;
+      rig.rightArm.rotation.set(-0.5 + stomp * 0.35, 0, 0.38);
+      rig.rightElbow.rotation.x = -0.75;
+    } else if (rig.classe === 'guerreiro') {
+      // Corrida decidida segurando o espadão pronto ao lado!
+      bodyY = Math.abs(stride) * 0.15;
+      bodyRotX = 0.20;
+      bodyRotZ = stride * 0.10;
+      rig.leftLeg.rotation.set(stride * 0.78, 0, -0.06);
+      rig.rightLeg.rotation.set(-stride * 0.78, 0, 0.06);
+      rig.leftKnee.rotation.x = 0.2 + liftL * 0.85;
+      rig.rightKnee.rotation.x = 0.2 + liftR * 0.85;
+      rig.leftArm.rotation.set(-stride * 0.55, 0, -0.38);
+      rig.leftElbow.rotation.x = -0.55;
+      rig.rightArm.rotation.set(-0.45 + stride * 0.25, 0, 0.45);
+      rig.rightElbow.rotation.x = -0.85;
+    } else {
+      // Curandeiro: corrida leve segurando o báculo alto!
+      bodyY = Math.abs(stride) * 0.14;
+      bodyRotX = 0.12;
+      bodyRotZ = stride * 0.08;
+      rig.leftLeg.rotation.set(stride * 0.7, 0, -0.05);
+      rig.rightLeg.rotation.set(-stride * 0.7, 0, 0.05);
+      rig.leftKnee.rotation.x = 0.15 + liftL * 0.75;
+      rig.rightKnee.rotation.x = 0.15 + liftR * 0.75;
+      rig.leftArm.rotation.set(-stride * 0.45, 0, -0.36);
+      rig.leftElbow.rotation.x = -0.5;
+      rig.rightArm.rotation.set(-0.65, 0, 0.34);
+      rig.rightElbow.rotation.x = -0.7;
+    }
+  } else {
+    // POSTURAS IDLE EXCLUSIVAS POR CLASSE!
+    const speed = hasted ? 6.2 : 3.0;
+    const breath = Math.sin(time * speed + phaseOffset);
+
+    if (rig.classe === 'assassino') {
+      // ASSASSINO PARADO: tronco ereto equilibrado, leve flexão de joelhos e braços/lâminas bem abertos pra fora!
+      bodyY = -0.04 + breath * 0.022;
+      bodyRotX = 0.05 + breath * 0.015;
+      bodyRotY = -0.08;
+      rig.leftLeg.rotation.set(-0.30, 0, -0.12);
+      rig.rightLeg.rotation.set(-0.18, 0, 0.12);
+      rig.leftKnee.rotation.x = 0.54;
+      rig.rightKnee.rotation.x = 0.36;
+      rig.leftArm.rotation.set(0.24 + breath * 0.07, 0, -0.58);
+      rig.rightArm.rotation.set(0.24 - breath * 0.07, 0, 0.58);
+      rig.leftElbow.rotation.x = -0.28;
+      rig.rightElbow.rotation.x = -0.28;
+    } else if (rig.classe === 'guerreiro') {
+      // GUERREIRO: base firme semi-agachada de espadachim + espadão erguido ao lado!
+      bodyY = -0.03 + breath * 0.025;
+      bodyRotX = 0.08;
+      bodyRotY = -0.16;
+      rig.leftLeg.rotation.set(-0.22, 0, -0.12);
+      rig.rightLeg.rotation.set(0.10, 0, 0.12);
+      rig.leftKnee.rotation.x = 0.38;
+      rig.rightKnee.rotation.x = 0.20;
+      rig.leftArm.rotation.set(-0.24 + breath * 0.08, 0, -0.40);
+      rig.leftElbow.rotation.x = -0.62;
+      rig.rightArm.rotation.set(-0.58 - breath * 0.08, 0, 0.48);
+      rig.rightElbow.rotation.set(-0.88, 0, 0);
+    } else if (rig.classe === 'tanque') {
+      // TANQUE: postura pesada de muralha com escudão firme na frente e martelo pronto!
+      bodyY = -0.04 + breath * 0.02;
+      bodyRotX = 0.06;
+      bodyRotY = 0.12;
+      rig.leftLeg.rotation.set(-0.20, 0, -0.12);
+      rig.rightLeg.rotation.set(-0.14, 0, 0.12);
+      rig.leftKnee.rotation.x = 0.34;
+      rig.rightKnee.rotation.x = 0.26;
+      rig.leftArm.rotation.set(-0.55 + breath * 0.05, 0.45, -0.25);
+      rig.leftElbow.rotation.x = -0.88;
+      rig.rightArm.rotation.set(-0.48 - breath * 0.07, 0, 0.44);
+      rig.rightElbow.rotation.x = -0.82;
+    } else if (rig.classe === 'mago') {
+      // MAGO: postura mística levitando suave, cajado erguido à frente e mão esquerda canalizando!
+      bodyY = 0.10 + breath * 0.055;
+      bodyRotX = 0.04;
+      bodyRotZ = Math.sin(time * 1.8 + phaseOffset) * 0.035;
+      rig.leftLeg.rotation.set(0.14 + breath * 0.06, 0, -0.06);
+      rig.rightLeg.rotation.set(0.24 - breath * 0.06, 0, 0.06);
+      rig.leftKnee.rotation.x = 0.32;
+      rig.rightKnee.rotation.x = 0.42;
+      rig.leftArm.rotation.set(-0.48 + breath * 0.12, 0, -0.48);
+      rig.leftElbow.rotation.x = -0.85;
+      rig.rightArm.rotation.set(-0.62 - breath * 0.08, 0, 0.36);
+      rig.rightElbow.rotation.x = -0.78;
+    } else {
+      // CURANDEIRO: postura ereta e graciosa, báculo sagrado erguido ao lado!
+      bodyY = breath * 0.032;
+      bodyRotZ = Math.sin(time * 1.7 + phaseOffset) * 0.028;
+      rig.leftLeg.rotation.set(-0.06, 0, -0.05);
+      rig.rightLeg.rotation.set(0.06, 0, 0.05);
+      rig.leftKnee.rotation.x = 0.12;
+      rig.rightKnee.rotation.x = 0.08;
+      rig.leftArm.rotation.set(-0.38 + breath * 0.08, 0, -0.36);
+      rig.leftElbow.rotation.x = -0.82;
+      rig.rightArm.rotation.set(-0.70 - breath * 0.08, 0, 0.36);
+      rig.rightElbow.rotation.x = -0.72;
+    }
+  }
+
+  // 2. SUPER ATAQUE / ULTIMATE (Coreografia exclusiva por classe + modo épico ★★★!)
+  if (!stunned && castGlow > 0.02) {
+    const p = Math.max(0, Math.min(1, castProgress > 0 ? castProgress : 1 - Math.min(1, castGlow)));
+    const arc = Math.sin(p * Math.PI);
+    const boost = isStar3Cast ? 1.38 : 1.0;
+
+    if (rig.classe === 'guerreiro') {
+      // Salto alto + ciclone 360° (720° no ★★★!) com o espadão estendido cortando em volta!
+      bodyY = arc * 1.15 * boost;
+      const spins = isStar3Cast ? Math.PI * 4 : Math.PI * 2;
+      bodyRotY = easeOutCubic(p) * spins;
+      bodyRotX = p < 0.72 ? 0.22 : 0.38 * (1 - (p - 0.72) / 0.28);
+      rig.rightArm.rotation.set(-1.35 + p * 0.9, -0.3, -1.35);
+      rig.rightElbow.rotation.set(-0.25, 0, 0);
+      rig.leftArm.rotation.set(-0.85, 0.2, 0.95);
+      rig.leftElbow.rotation.x = -0.6;
+      rig.leftLeg.rotation.set(-0.65 * arc, 0, 0.18);
+      rig.rightLeg.rotation.set(0.45 * arc, 0, -0.18);
+      rig.leftKnee.rotation.x = 1.1 * arc;
+      rig.rightKnee.rotation.x = 0.7 * arc;
+      if (p > 0.78) {
+        const land = Math.sin(((p - 0.78) / 0.22) * Math.PI);
+        scaleX = 1 + land * 0.22;
+        scaleY = 1 - land * 0.22;
+        scaleZ = 1 + land * 0.22;
+      }
+    } else if (rig.classe === 'tanque') {
+      // Ground Slam! Pula erguendo martelo lá no alto com cotovelo aberto → desce esmagando o chão!
+      if (p < 0.55) {
+        const up = Math.sin((p / 0.55) * Math.PI * 0.5);
+        bodyY = up * 0.95 * boost;
+        bodyRotX = -0.24 * up;
+        rig.rightArm.rotation.set(-2.75 * up, 0, -0.35);
+        rig.rightElbow.rotation.x = -0.35 * up;
+        rig.leftArm.rotation.set(-1.45 * up, 0.55 * up, 0.35);
+        rig.leftElbow.rotation.x = -0.85;
+        rig.leftLeg.rotation.x = -0.55 * up;
+        rig.rightLeg.rotation.x = -0.35 * up;
+        rig.leftKnee.rotation.x = 1.0 * up;
+        rig.rightKnee.rotation.x = 0.85 * up;
+        scaleY = 1 + up * 0.14;
+        scaleX = 1 - up * 0.08;
+        scaleZ = 1 - up * 0.08;
+      } else {
+        const slamT = (p - 0.55) / 0.45;
+        const drop = Math.max(0, 1 - slamT * 4.0);
+        bodyY = -0.08 * (1 - drop) + drop * 0.95 * boost;
+        const impact = slamT < 0.4 ? Math.sin((slamT / 0.4) * Math.PI) : 0;
+        bodyRotX = 0.42 * (1 - slamT);
+        rig.rightArm.rotation.set(0.35 * (1 - slamT * 0.5), 0, -0.25);
+        rig.rightElbow.rotation.x = -0.25;
+        rig.leftArm.rotation.set(-0.6, 0.65, 0.25);
+        rig.leftElbow.rotation.x = -0.85;
+        rig.leftLeg.rotation.x = -0.45 * (1 - slamT * 0.5);
+        rig.rightLeg.rotation.x = -0.45 * (1 - slamT * 0.5);
+        rig.leftKnee.rotation.x = 0.85 * (1 - slamT * 0.5);
+        rig.rightKnee.rotation.x = 0.85 * (1 - slamT * 0.5);
+        scaleX = 1 + impact * 0.28;
+        scaleY = 1 - impact * 0.28;
+        scaleZ = 1 + impact * 0.28;
+      }
+    } else if (rig.classe === 'assassino') {
+      // Mortal / Furacão Ninja com adagas abertas pra FORA em X e joelhos recolhidos no ar!
+      bodyY = arc * 1.0 * boost;
+      const spins = isStar3Cast ? Math.PI * 4 : Math.PI * 2;
+      bodyRotY = p * spins;
+      bodyRotX = arc * 0.6;
+      rig.rightArm.rotation.set(-0.8, 0, 1.35);
+      rig.leftArm.rotation.set(-0.8, 0, -1.35);
+      rig.rightElbow.rotation.x = -0.25;
+      rig.leftElbow.rotation.x = -0.25;
+      rig.leftLeg.rotation.x = -0.85 * arc;
+      rig.rightLeg.rotation.x = -0.35 * arc;
+      rig.leftKnee.rotation.x = 1.45 * arc;
+      rig.rightKnee.rotation.x = 1.1 * arc;
+      scaleY = 1 + arc * 0.14;
+      scaleX = 1 - arc * 0.08;
+    } else if (rig.classe === 'mago') {
+      // Levitação Arcana: sobe flutuando erguendo o cajado → dispara apontando a ponta do cristal!
+      bodyY = 0.12 + arc * 0.9 * boost;
+      if (p < 0.58) {
+        const ch = easeOutCubic(p / 0.58);
+        bodyRotX = -0.2 * ch;
+        rig.rightArm.rotation.set(-2.3 * ch, 0, -0.55 * ch);
+        rig.rightElbow.rotation.x = -0.35;
+        rig.leftArm.rotation.set(-1.95 * ch, 0.2, 0.65 * ch);
+        rig.leftElbow.rotation.x = -0.55;
+        rig.leftLeg.rotation.x = 0.3 * ch;
+        rig.rightLeg.rotation.x = -0.15 * ch;
+        rig.leftKnee.rotation.x = 0.55 * ch;
+        rig.rightKnee.rotation.x = 0.4 * ch;
+      } else {
+        const rel = (p - 0.58) / 0.42;
+        const thrust = Math.sin(rel * Math.PI);
+        bodyRotX = 0.28 * thrust;
+        rig.rightArm.rotation.set(-1.25, 0, -0.22);
+        rig.rightElbow.rotation.x = -0.15;
+        rig.leftArm.rotation.set(-1.15, 0.25, 0.35);
+        rig.leftElbow.rotation.x = -0.2;
+        scaleX = 1 + thrust * 0.12;
+        scaleY = 1 - thrust * 0.1;
+      }
+    } else {
+      // Curandeiro: Ascensão Angelical erguendo o báculo sagrado lá no alto!
+      bodyY = arc * 0.92 * boost;
+      bodyRotY = Math.sin(p * Math.PI * 2) * 0.22;
+      bodyRotX = -0.16 * arc;
+      rig.rightArm.rotation.set(-2.5 * arc, 0, -0.45 * arc);
+      rig.rightElbow.rotation.x = -0.25;
+      rig.leftArm.rotation.set(-1.85 * arc, 0, 0.78 * arc);
+      rig.leftElbow.rotation.x = -0.35;
+      rig.leftLeg.rotation.x = 0.22 * arc;
+      rig.rightLeg.rotation.x = 0.15 * arc;
+      rig.leftKnee.rotation.x = 0.4 * arc;
+      rig.rightKnee.rotation.x = 0.3 * arc;
+    }
+  } else if (!stunned && attackProgress > 0) {
+    // 3. ATAQUE NORMAL EM 3 TEMPOS FOCADO NAS ARMAS (Wind-up 0..0.28 → Golpe c/ Arma 0.28..0.60 → Retorno 0.60..1.0)
+    const p = Math.max(0, Math.min(1, attackProgress));
+    const windup = p < 0.28 ? easeOutCubic(p / 0.28) : 0;
+    const strike = p >= 0.28 && p < 0.6 ? easeOutCubic((p - 0.28) / 0.32) : p >= 0.6 ? 1 - (p - 0.6) / 0.4 : 0;
+    const impactPeak = p >= 0.34 && p <= 0.62 ? Math.sin(((p - 0.34) / 0.28) * Math.PI) : 0;
+
+    if (rig.classe === 'guerreiro') {
+      // Puxa espadão lá atrás do ombro (cotovelo dobrado) → corte amplo diagonal varrendo com a lâmina!
+      if (p < 0.28) {
+        bodyRotY = -0.78 * windup;
+        bodyRotX = -0.16 * windup;
+        rig.rightArm.rotation.set(-2.15 * windup, -0.35 * windup, -0.85 * windup);
+        rig.rightElbow.rotation.set(-1.15 * windup, 0, 0);
+        rig.leftArm.rotation.set(-0.35 * windup, 0.3, 0.55);
+        rig.leftElbow.rotation.x = -0.7;
+      } else {
+        bodyRotY = -0.78 + strike * 1.65;
+        bodyRotX = -0.16 + strike * 0.44;
+        bodyY += impactPeak * 0.10;
+        // Estica o cotovelo no corte para a lâmina inteira varrer à frente!
+        rig.rightArm.rotation.set(-2.15 + strike * 2.55, -0.35 + strike * 1.15, -0.85 + strike * 1.15);
+        rig.rightElbow.rotation.set(-1.15 + strike * 0.95, 0, 0);
+        rig.leftArm.rotation.set(-0.2 + strike * 0.4, 0.2, 0.55);
+        rig.leftElbow.rotation.x = -0.5;
+        scaleX = 1 + impactPeak * 0.12;
+        scaleY = 1 - impactPeak * 0.1;
+      }
+    } else if (rig.classe === 'tanque') {
+      // Firma escudão à frente + ergue o martelo lá no alto → martelada vertical esmagando!
+      if (p < 0.3) {
+        const w = easeOutCubic(p / 0.3);
+        bodyRotX = -0.20 * w;
+        bodyRotY = -0.22 * w;
+        rig.rightArm.rotation.set(-2.55 * w, 0, -0.35);
+        rig.rightElbow.rotation.x = -0.85 * w;
+        rig.leftArm.rotation.set(-0.68, 0.65, 0.25);
+        rig.leftElbow.rotation.x = -0.92;
+      } else {
+        bodyRotX = -0.20 + strike * 0.52;
+        bodyRotY = -0.22 + strike * 0.45;
+        rig.rightArm.rotation.set(-2.55 + strike * 2.95, 0.15 * strike, -0.35 + strike * 0.2);
+        rig.rightElbow.rotation.x = -0.85 + strike * 0.68;
+        rig.leftArm.rotation.set(-0.62, 0.72, 0.22);
+        rig.leftElbow.rotation.x = -0.92;
+        scaleX = 1 + impactPeak * 0.16;
+        scaleY = 1 - impactPeak * 0.16;
+        scaleZ = 1 + impactPeak * 0.16;
+      }
+    } else if (rig.classe === 'assassino') {
+      // Combo ninja equilibrado de 3 tempos: corte direito → corte esquerdo → corte duplo em X!
+      const combo = attackCount % 3;
+      bodyY = -0.04 + impactPeak * 0.07;
+      bodyRotX = 0.08 + strike * 0.14;
+      rig.leftLeg.rotation.set(-0.34, 0, -0.14);
+      rig.rightLeg.rotation.set(-0.20, 0, 0.14);
+      rig.leftKnee.rotation.x = 0.60;
+      rig.rightKnee.rotation.x = 0.40;
+
+      if (combo === 2) {
+        // Corte duplo em X!
+        bodyRotY = 0;
+        rig.rightArm.rotation.set(-1.35 * strike + 0.4 * windup, 0, 0.95 - strike * 0.6);
+        rig.leftArm.rotation.set(-1.35 * strike + 0.4 * windup, 0, -0.95 + strike * 0.6);
+        rig.rightElbow.rotation.x = -0.85 + strike * 0.7;
+        rig.leftElbow.rotation.x = -0.85 + strike * 0.7;
+      } else {
+        const alt = combo === 0 ? 1 : -1;
+        bodyRotY = alt * (-0.52 * windup + 0.95 * strike);
+        if (alt > 0) {
+          rig.rightArm.rotation.set(-1.45 * strike + 0.4 * windup, 0, 0.85 - strike * 0.55);
+          rig.rightElbow.rotation.x = -0.9 + strike * 0.75;
+          rig.leftArm.rotation.set(0.65, 0, -0.65);
+          rig.leftElbow.rotation.x = -0.15;
+        } else {
+          rig.leftArm.rotation.set(-1.45 * strike + 0.4 * windup, 0, -0.85 + strike * 0.55);
+          rig.leftElbow.rotation.x = -0.9 + strike * 0.75;
+          rig.rightArm.rotation.set(0.65, 0, 0.65);
+          rig.rightElbow.rotation.x = -0.15;
+        }
+      }
+      scaleZ = 1 + impactPeak * 0.14;
+      scaleY = 1 - impactPeak * 0.1;
+    } else if (rig.classe === 'mago') {
+      // Recua o cajado carregando energia → aponta a ponta do cristal pra frente disparando o feitiço!
+      if (p < 0.32) {
+        const w = easeOutCubic(p / 0.32);
+        bodyRotX = -0.18 * w;
+        bodyRotY = -0.22 * w;
+        rig.rightArm.rotation.set(-1.85 * w, -0.2 * w, -0.52);
+        rig.rightElbow.rotation.x = -1.05 * w;
+        rig.leftArm.rotation.set(-0.9 * w, 0.35, 0.52);
+        rig.leftElbow.rotation.x = -0.85;
+      } else {
+        bodyRotX = -0.18 + strike * 0.34;
+        bodyRotY = -0.22 + strike * 0.32;
+        rig.rightArm.rotation.set(-1.85 + strike * 0.68, -0.2 + strike * 0.25, -0.52 + strike * 0.28);
+        rig.rightElbow.rotation.x = -1.05 + strike * 0.88;
+        rig.leftArm.rotation.set(-0.9 + strike * 0.35, 0.35, 0.45);
+        rig.leftElbow.rotation.x = -0.85 + strike * 0.5;
+        scaleY = 1 + impactPeak * 0.1;
+        scaleX = 1 - impactPeak * 0.06;
+      }
+    } else {
+      // Curandeiro: ergue o báculo sagrado e faz um arco suave de cima pra baixo liberando luz!
+      const arc = Math.sin(p * Math.PI);
+      bodyY += arc * 0.09;
+      bodyRotX = -0.10 * windup + 0.18 * strike;
+      rig.rightArm.rotation.set(-2.15 * arc - 0.3, 0.28 * arc, -0.42);
+      rig.rightElbow.rotation.x = -0.85 + strike * 0.65;
+      rig.leftArm.rotation.set(-0.85 * arc - 0.3, 0.35, 0.45);
+      rig.leftElbow.rotation.x = -0.8;
+    }
+  }
+
+  // 4. Reação elástica de dano (Hit Reaction: empurrão pra trás + squash + flash branco)
+  if (hitFlash > 0) {
+    const h = Math.min(1, hitFlash * 4.2);
+    bodyRotX -= h * 0.28;
+    scaleX *= 1 + h * 0.16;
+    scaleY *= 1 - h * 0.14;
+    scaleZ *= 1 + h * 0.16;
+    rig.headGroup.rotation.z = Math.sin(time * 75) * 0.22;
+    rig.headFaceMat.emissive.setHex(0xffffff);
+    rig.headFaceMat.emissiveIntensity = 0.55 + hitFlash * 2.8;
+  } else if (castGlow > 0.02) {
+    rig.headGroup.rotation.z = 0;
+    rig.headFaceMat.emissive.setHex(isStar3Cast ? 0xffd43b : 0xfff3b0);
+    rig.headFaceMat.emissiveIntensity = 0.6 + Math.min(1, castGlow) * (isStar3Cast ? 1.55 : 0.95);
+  } else if (stunned) {
+    rig.headGroup.rotation.z = Math.sin(time * 14 + phaseOffset) * 0.34;
+    rig.headFaceMat.emissive.setHex(0xffe45e);
+    rig.headFaceMat.emissiveIntensity = 0.65;
+  } else {
+    rig.headGroup.rotation.z = Math.sin(time * 2.2 + phaseOffset) * 0.035;
+    rig.headFaceMat.emissive.setHex(0xffffff);
+    rig.headFaceMat.emissiveIntensity = 0.52;
+  }
+
+  // 5. Aplica transformações finais ao corpo + contra-rotaciona cabeça pra foto do meme sempre olhar pra câmera!
+  rig.bodyGroup.position.y = bodyY;
+  rig.bodyGroup.rotation.set(bodyRotX, bodyRotY, bodyRotZ);
+  rig.bodyGroup.scale.set(scaleX, scaleY, scaleZ);
+  rig.headGroup.rotation.y = -facingY;
+
+  if (rig.themeAuraUniforms) {
+    rig.themeAuraUniforms.uTime.value = time;
+  }
+
+  if (rig.capeMesh) {
+    const windSpeed = castGlow > 0.02 ? 12 : walking ? 9 : 3.2;
+    const windAmp = castGlow > 0.02 ? 0.22 : walking ? 0.14 : 0.055;
+    const baseLift = castGlow > 0.02 ? 0.34 : walking ? 0.28 : 0.16;
+    rig.capeMesh.rotation.x = baseLift + Math.sin(time * windSpeed + phaseOffset) * windAmp;
+  }
+
+  if (rig.accentMesh) {
+    const spinning = castGlow > 0.02 ? 12 : attackProgress > 0 ? 7 : 2.2;
+    rig.accentMesh.rotation.y = time * spinning + phaseOffset;
+    const pulse = castGlow > 0.02 ? (isStar3Cast ? 1.75 : 1.45) : attackProgress > 0 ? 1.25 : 1.0 + Math.sin(time * 4 + phaseOffset) * 0.07;
+    rig.accentMesh.scale.setScalar(pulse);
+  }
+}

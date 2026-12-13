@@ -3,13 +3,13 @@
 // O brilho do verso entrega a raridade antes de virar: Raro tem brilho âmbar; Lendário explode numa aura dourada intensa.
 
 import { useEffect, useRef, type CSSProperties, type PointerEvent } from 'react';
-import { CLASSES, displayStats, tierOf, TIER_NAME, type Tier } from '../engine/classes';
-import type { Character } from '../engine/characters';
+import { CLASSES, displayStats, tierOf, TIER_NAME, type Tier } from '../core/classes';
+import type { Character } from '../core/characters';
 import { ClassTag, initials } from './field';
 import { imageFor } from './images';
 import { Photo } from './photo';
 import { play } from './sound';
-import '../styles/lotcard.css';
+import './lotcard.css';
 
 type Fx = 'comum' | 'raro' | 'lendario';
 const fxOf = (t: Tier): Fx => (t === 'tirica' ? 'comum' : t);

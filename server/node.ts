@@ -34,8 +34,8 @@ import {
   type ServerMessage,
   type StatusResposta,
 } from '../src/shared/protocol';
-import { Room, TEMPOS, type RoomState } from '../src/server/room';
-import { POOL } from '../src/engine/characters';
+import { Room, TEMPOS, type RoomState } from '../src/features/room/server/room';
+import { POOL } from '../src/core/characters';
 import { apiPersonagens } from './api-personagens';
 import { json, readBody } from './http';
 import { Personagens } from './personagens';

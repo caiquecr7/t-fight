@@ -1,13 +1,13 @@
 // Contrato entre o navegador e a sala no servidor. O servidor manda em tudo (relógio, saldo,
 // lances, lutas); o navegador só manda comandos e mostra a última `RoomView` que recebeu.
 
-import type { AuctionState, Modo } from '../engine/auction';
-import type { CartasView, Opcao } from '../engine/cartas';
-import type { BattleEvent, Fighter, Stance, TeamInput } from '../engine/battle';
-import type { Fixture } from '../engine/championship';
-import type { TeamSize } from '../engine/formations';
-import type { Champ } from '../game';
-import type { TftOnlineCommand, TftOnlineView } from '../tft/onlineRoom';
+import type { AuctionState, Modo } from '../legacy/engine/auction';
+import type { CartasView, Opcao } from '../legacy/engine/cartas';
+import type { BattleEvent, Fighter, Stance, TeamInput } from '../legacy/engine/battle';
+import type { Fixture } from '../legacy/engine/championship';
+import type { TeamSize } from '../legacy/engine/formations';
+import type { Champ } from '../legacy/game';
+import type { TftOnlineCommand, TftOnlineView } from '../features/tft/online/onlineRoom';
 
 export type Fase = 'espera' | 'formacao' | 'leilao' | 'cartas' | 'campeonato' | 'tft' | 'fim';
 

@@ -1,6 +1,6 @@
 // Lista os personagens sem imagem em src/assets/personagens. Uso: npm run imagens
 import { readdirSync } from 'node:fs';
-import { POOL } from '../src/engine/characters';
+import { POOL } from '../src/core/characters';
 
 const have = new Set(readdirSync('src/assets/personagens').map((f) => f.replace(/\.[^.]+$/, '').toLowerCase()));
 const missing = POOL.filter((c) => !have.has(c.id));

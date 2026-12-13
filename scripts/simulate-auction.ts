@@ -1,10 +1,10 @@
 // Simula leilões só com bots, em tempo falso, para medir duração e gastos.
 // Uso: npm run simulate:auction
 
-import { createAuction, passLot, placeBid, tick, type TeamSize } from '../src/engine/auction';
-import { botDecide, botFormation, botValuation } from '../src/engine/bots';
-import { POOL } from '../src/engine/characters';
-import { mulberry32, shuffle } from '../src/engine/rng';
+import { createAuction, passLot, placeBid, tick, type TeamSize } from '../src/legacy/engine/auction';
+import { botDecide, botFormation, botValuation } from '../src/legacy/engine/bots';
+import { POOL } from '../src/core/characters';
+import { mulberry32, shuffle } from '../src/core/rng';
 
 const TICK = 200;
 

@@ -1,7 +1,7 @@
 // Contrato das sugestões de personagens (navegador ⇄ servidor Node) e as contas da pirâmide.
 
-import { CLASS_IDS, PIRAMIDE, TIER_RANGE, TIERS, tierOf, type ClassId, type Tier } from '../engine/classes';
-import type { Character } from '../engine/characters';
+import { CLASS_IDS, PIRAMIDE, TIER_RANGE, TIERS, tierOf, type ClassId, type Tier } from '../core/classes';
+import type { Character } from '../core/characters';
 
 export const SUGESTAO = {
   nome: 40,

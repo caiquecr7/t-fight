@@ -1,6 +1,6 @@
 // Helpers visuais compartilhados pelas cartas (iniciais de fallback e selo de classe no LotCard).
 
-import { CLASSES, type ClassId } from '../engine/classes';
+import { CLASSES, type ClassId } from '../core/classes';
 
 export function initials(nome: string): string {
   const words = nome.split(/\s+/).filter((w) => /\p{L}/u.test(w[0] ?? ''));

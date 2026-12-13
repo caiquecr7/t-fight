@@ -2,10 +2,10 @@
 // Uso: npx tsx scripts/search-formations.ts 5   (ou 3)
 // Mede cada composição contra times aleatórios e lista as que ficam perto de 50%.
 
-import { simulateBattle, type Line, type TeamInput } from '../src/engine/battle';
-import { CLASS_IDS, type ClassId } from '../src/engine/classes';
-import type { Character } from '../src/engine/characters';
-import { mulberry32, pick, randInt } from '../src/engine/rng';
+import { simulateBattle, type Line, type TeamInput } from '../src/legacy/engine/battle';
+import { CLASS_IDS, type ClassId } from '../src/core/classes';
+import type { Character } from '../src/core/characters';
+import { mulberry32, pick, randInt } from '../src/core/rng';
 
 const size = Number(process.argv[2]) === 3 ? 3 : 5;
 const GAMES = Number(process.argv[3]) || 600;

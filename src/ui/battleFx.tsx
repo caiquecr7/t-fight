@@ -1,6 +1,6 @@
 // Micro-ícone geométrico de cada classe usado nas cartas da loja, banco, sinergias e leilão.
 
-import type { ClassId } from '../engine/classes';
+import type { ClassId } from '../core/classes';
 
 export function ClassIcon({ classe }: { classe: ClassId }) {
   switch (classe) {

@@ -4,12 +4,12 @@
 //      npm run simulate -- 20000 formacoes   (só formações, com postura equilibrada)
 //      npm run simulate -- 20000 posturas    (só formação x postura)
 
-import { AMPLITUDE_MAX, OVR_RANGE, amplitudes, mostLopsided, outOfMeta, runBalance } from '../src/engine/balance';
-import { defaultLines, simulateBattle, type Stance, type TeamInput } from '../src/engine/battle';
-import { CLASS_IDS, CLASSES, type ClassId } from '../src/engine/classes';
-import type { Character } from '../src/engine/characters';
-import { FORMATIONS, formationsFor, lineupFrom, type Formation } from '../src/engine/formations';
-import { mulberry32, pick, randInt, type Rng } from '../src/engine/rng';
+import { AMPLITUDE_MAX, OVR_RANGE, amplitudes, mostLopsided, outOfMeta, runBalance } from '../src/legacy/engine/balance';
+import { defaultLines, simulateBattle, type Stance, type TeamInput } from '../src/legacy/engine/battle';
+import { CLASS_IDS, CLASSES, type ClassId } from '../src/core/classes';
+import type { Character } from '../src/core/characters';
+import { FORMATIONS, formationsFor, lineupFrom, type Formation } from '../src/legacy/engine/formations';
+import { mulberry32, pick, randInt, type Rng } from '../src/core/rng';
 
 const N = Number(process.argv[2]) || 20000;
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`.padStart(6);

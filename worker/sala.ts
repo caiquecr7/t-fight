@@ -2,7 +2,7 @@
 // anda o relógio dela e conversa com os navegadores por WebSocket.
 
 import { DurableObject } from 'cloudflare:workers';
-import { Room, type RoomState } from '../src/server/room';
+import { Room, type RoomState } from '../src/features/room/server/room';
 import {
   CLOSE_CODES,
   type ClientMessage,
