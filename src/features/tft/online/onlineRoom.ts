@@ -856,10 +856,11 @@ function runTftOnlineCommandInner(
     }
 
     case 'tftEquiparItem': {
-      if (s.subfase !== 'prep') return fail('Só dá para equipar itens na preparação.');
+      if (s.subfase !== 'prep' && s.subfase !== 'combat') return fail('Só dá para equipar itens na preparação ou na luta.');
       const idx = Math.trunc(Number(cmd.itemIdx));
       const item = p.items[idx];
       if (!item) return fail('Item não encontrado no inventário.');
+      // Em luta o resultado já foi simulado no servidor (cópia do tabuleiro): o item fica na carta e vale a partir da próxima luta
       const target = p.board.find((x) => x.uid === cmd.uid) ?? p.bench.find((b) => b.uid === cmd.uid);
       if (!target) return fail('Carta não encontrada.');
       const res = equipItem(target.items ?? [], item);
@@ -870,7 +871,7 @@ function runTftOnlineCommandInner(
     }
 
     case 'tftCombinarItens': {
-      if (s.subfase !== 'prep') return fail('Só dá para combinar itens na preparação.');
+      if (s.subfase !== 'prep' && s.subfase !== 'combat') return fail('Só dá para combinar itens na preparação ou na luta.');
       const ia = Math.trunc(Number(cmd.a));
       const ib = Math.trunc(Number(cmd.b));
       if (ia === ib || !p.items[ia] || !p.items[ib]) return fail('Item não encontrado no inventário.');

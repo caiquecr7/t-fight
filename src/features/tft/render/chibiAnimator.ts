@@ -1,5 +1,6 @@
 // Máquina de animação 3D dos bonequinhos Chibi (idle, corrida, ataques por classe, ults e reações).
 
+import type { SkillAnim } from '../battle/baseSkills';
 import type { ChibiRig } from './chibi';
 
 export interface ChibiAnimState {
@@ -14,6 +15,8 @@ export interface ChibiAnimState {
   castProgress?: number;
   /** True quando o herói está disparando um Super Poder ★★★! */
   isStar3Cast?: boolean;
+  /** Pose de corpo da Habilidade Base em andamento (soco, mortal, arremesso...). Sem valor = pose padrão da classe. */
+  skillAnim?: SkillAnim;
   hitFlash: number;
   stunned?: boolean;
   hasted?: boolean;
@@ -36,6 +39,7 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
     castGlow,
     castProgress = 0,
     isStar3Cast = false,
+    skillAnim,
     hitFlash,
     stunned = false,
     hasted = false,
@@ -226,7 +230,100 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
     const arc = Math.sin(p * Math.PI);
     const boost = isStar3Cast ? 1.38 : 1.0;
 
-    if (rig.classe === 'guerreiro') {
+    if (skillAnim && !isStar3Cast) {
+      // Poses exclusivas das Habilidades Base: soco, mortal, arremesso, giro, investida e invocação
+      const w = easeOutCubic(Math.min(1, p / 0.4));
+      const strike = p > 0.4 ? Math.sin(Math.min(1, (p - 0.4) / 0.3) * Math.PI) : 0;
+      if (skillAnim === 'soco') {
+        if (p < 0.4) {
+          bodyRotY = -0.55 * w;
+          bodyRotX = -0.1 * w;
+          rig.rightArm.rotation.set(0.9 * w, 0, 0.25);
+          rig.rightElbow.rotation.x = -1.1 * w;
+          rig.leftArm.rotation.set(-0.9 * w, 0.3, 0.4);
+          rig.leftElbow.rotation.x = -0.8 * w;
+          rig.leftLeg.rotation.x = -0.25 * w;
+          rig.leftKnee.rotation.x = 0.55 * w;
+          rig.rightKnee.rotation.x = 0.35 * w;
+          bodyY = -0.06 * w;
+        } else {
+          const k = Math.min(1, (p - 0.4) / 0.2);
+          bodyRotY = -0.55 + k * 0.95;
+          bodyRotX = 0.42 * k * (1 - Math.max(0, p - 0.7) / 0.3);
+          rig.rightArm.rotation.set(0.9 - 2.45 * k, 0, 0.1);
+          rig.rightElbow.rotation.x = -0.05;
+          rig.leftArm.rotation.set(-0.5, 0.3, 0.5);
+          rig.leftElbow.rotation.x = -0.9;
+          rig.leftLeg.rotation.x = -0.45 * k;
+          rig.rightLeg.rotation.x = 0.3 * k;
+          rig.leftKnee.rotation.x = 0.6;
+          bodyY = 0.1 * strike;
+          scaleX = 1 + strike * 0.18;
+          scaleY = 1 - strike * 0.12;
+        }
+      } else if (skillAnim === 'mortal') {
+        bodyY = arc * 0.25;
+        bodyRotX = easeOutCubic(p) * Math.PI * 2;
+        rig.leftLeg.rotation.x = -0.9 * arc;
+        rig.rightLeg.rotation.x = -0.6 * arc;
+        rig.leftKnee.rotation.x = 1.5 * arc;
+        rig.rightKnee.rotation.x = 1.3 * arc;
+        if (p > 0.78) {
+          rig.rightArm.rotation.set(-1.75, 0, 0.1);
+          rig.rightElbow.rotation.x = -0.05;
+          rig.leftArm.rotation.set(-0.6, 0, -0.5);
+        } else {
+          rig.rightArm.rotation.set(-1.0, 0, 0.5);
+          rig.leftArm.rotation.set(-1.0, 0, -0.5);
+          rig.rightElbow.rotation.x = -1.2;
+          rig.leftElbow.rotation.x = -1.2;
+        }
+      } else if (skillAnim === 'arremesso') {
+        if (p < 0.4) {
+          bodyRotX = -0.18 * w;
+          bodyRotY = -0.3 * w;
+          rig.rightArm.rotation.set(-2.7 * w, 0, -0.25);
+          rig.rightElbow.rotation.x = -0.9 * w;
+          rig.leftArm.rotation.set(-1.0 * w, 0.2, 0.5);
+        } else {
+          const k = Math.min(1, (p - 0.4) / 0.25);
+          bodyRotX = -0.18 + 0.45 * k;
+          bodyRotY = -0.3 + 0.55 * k;
+          rig.rightArm.rotation.set(-2.7 + 1.35 * k, 0, -0.25);
+          rig.rightElbow.rotation.x = -0.9 * (1 - k);
+          rig.leftArm.rotation.set(-1.0 + 0.5 * k, 0.2, 0.5);
+          bodyY = 0.06 * strike;
+        }
+      } else if (skillAnim === 'giro') {
+        bodyY = arc * 0.14;
+        bodyRotY = easeOutCubic(p) * Math.PI * 4;
+        rig.rightArm.rotation.set(-0.2, 0, 1.45);
+        rig.leftArm.rotation.set(-0.2, 0, -1.45);
+        rig.leftLeg.rotation.x = -0.3 * arc;
+        rig.rightKnee.rotation.x = 0.5 * arc;
+      } else if (skillAnim === 'investida') {
+        bodyRotX = 0.55;
+        bodyY = arc * 0.1;
+        rig.rightArm.rotation.set(0.9, 0, 0.2);
+        rig.leftArm.rotation.set(0.9, 0, -0.2);
+        rig.leftLeg.rotation.x = Math.sin(time * 26) * 0.9;
+        rig.rightLeg.rotation.x = -Math.sin(time * 26) * 0.9;
+        rig.leftKnee.rotation.x = 0.6;
+        rig.rightKnee.rotation.x = 0.6;
+      } else {
+        // invocar: agacha com as mãos no chão e se ergue quando a magia brota
+        bodyRotX = 0.5 * (1 - strike * 0.6);
+        bodyY = -0.1 + strike * 0.2;
+        rig.rightArm.rotation.set(-0.5, 0, 0.35);
+        rig.leftArm.rotation.set(-0.5, 0, -0.35);
+        rig.rightElbow.rotation.x = -0.4;
+        rig.leftElbow.rotation.x = -0.4;
+        rig.leftLeg.rotation.x = -0.4;
+        rig.rightLeg.rotation.x = -0.4;
+        rig.leftKnee.rotation.x = 0.8;
+        rig.rightKnee.rotation.x = 0.8;
+      }
+    } else if (rig.classe === 'guerreiro') {
       // Salto alto + ciclone 360° (720° no ★★★!) com o espadão estendido cortando em volta!
       bodyY = arc * 1.15 * boost;
       const spins = isStar3Cast ? Math.PI * 4 : Math.PI * 2;

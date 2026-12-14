@@ -3,19 +3,21 @@
 // igual em todos os clientes online). Cartas listadas em BASE_SKILL_OVERRIDES usam a skill própria.
 // O ★★★ continua usando os Super Poderes (powers.ts / ultimates.ts).
 
-import type { Character } from '../../../core/characters';
+import { POOL, type Character } from '../../../core/characters';
 import type { ClassId } from '../../../core/classes';
 import { hashSeed } from '../../../core/rng';
 import { hexDistance, hexKey, hexNeighbors, hexToWorld, type HexCoord } from './hex';
-import { addShield, applyDamage, applyHeal, applyStun, occupiedSet, type CombatUnit, type TftBattleState } from './types';
+import { addShield, applyBurn, applyDamage, applyHeal, applyPoison, applyStun, occupiedSet, type CombatUnit, type TftBattleState } from './types';
 
 export type BaseSkillId =
   // Mago
   | 'hb-mago-esfera'
   | 'hb-mago-gelo'
   | 'hb-mago-raio'
-  | 'hb-mago-nevoa'
-  | 'hb-mago-barreira'
+  | 'hb-mago-fogo'
+  | 'hb-mago-rubro'
+  | 'hb-mago-veneno'
+  | 'hb-mago-misseis'
   | 'hb-mago-passo'
   // Guerreiro
   | 'hb-gue-golpe'
@@ -24,6 +26,8 @@ export type BaseSkillId =
   | 'hb-gue-quebra'
   | 'hb-gue-investida'
   | 'hb-gue-sangria'
+  | 'hb-gue-soco'
+  | 'hb-gue-machado'
   // Tanque
   | 'hb-tan-bastiao'
   | 'hb-tan-provocar'
@@ -31,6 +35,8 @@ export type BaseSkillId =
   | 'hb-tan-guarda'
   | 'hb-tan-cabecada'
   | 'hb-tan-represalia'
+  | 'hb-tan-escudada'
+  | 'hb-tan-martelo'
   // Assassino
   | 'hb-ass-execucao'
   | 'hb-ass-lamina'
@@ -38,13 +44,17 @@ export type BaseSkillId =
   | 'hb-ass-dardo'
   | 'hb-ass-danca'
   | 'hb-ass-passo'
+  | 'hb-ass-mortal'
+  | 'hb-ass-adaga'
   // Curandeiro
   | 'hb-cur-luz'
   | 'hb-cur-onda'
   | 'hb-cur-veu'
   | 'hb-cur-raio'
   | 'hb-cur-grilhao'
-  | 'hb-cur-passo';
+  | 'hb-cur-passo'
+  | 'hb-cur-chuva'
+  | 'hb-cur-prece';
 
 export const SKILL_ROLE_ICON: Record<SkillRole, string> = {
   alvo: '🎯',
@@ -71,8 +81,10 @@ export const BASE_SKILLS: Record<BaseSkillId, BaseSkillDef> = {
   'hb-mago-esfera': S('hb-mago-esfera', 'mago', 'Esfera Arcana', 'area', 'Esfera que explode em área: 195% do ataque mágico no alvo e 133% nos vizinhos.'),
   'hb-mago-gelo': S('hb-mago-gelo', 'mago', 'Lança de Gelo', 'controle', '230% do ataque mágico em um alvo e o deixa lento por 3s.'),
   'hb-mago-raio': S('hb-mago-raio', 'mago', 'Raio Encadeado', 'alvo', 'Raio que salta por 3 inimigos: 130%, 110% e 90% do ataque mágico.'),
-  'hb-mago-nevoa': S('hb-mago-nevoa', 'mago', 'Névoa Congelante', 'controle', 'Atordoa o alvo e deixa os vizinhos lentos.'),
-  'hb-mago-barreira': S('hb-mago-barreira', 'mago', 'Barreira Arcana', 'buff', 'Escudo para si e 2 aliados próximos (60 + 180% do ataque) e +12 de mana.'),
+  'hb-mago-fogo': S('hb-mago-fogo', 'mago', 'Bola de Fogo', 'alvo', 'Bola de fogo que explode ao contato: 120% do ataque mágico no alvo e 60% nos vizinhos, e queima por 4s (50% e 30% do ataque por segundo; −30% de cura).'),
+  'hb-mago-veneno': S('hb-mago-veneno', 'mago', 'Planta Venenosa', 'controle', 'Uma planta brota no alvo: 80% do ataque mágico e veneno por 5s (50% do ataque por segundo; 30% nos vizinhos).'),
+  'hb-mago-rubro': S('hb-mago-rubro', 'mago', 'Relâmpago Rubro', 'alvo', 'Raios vermelhos caem nos 3 inimigos mais feridos: 125% do ataque mágico em cada.'),
+  'hb-mago-misseis': S('hb-mago-misseis', 'mago', 'Mísseis Arcanos', 'alvo', 'Dispara 4 mísseis em inimigos aleatórios: 85% do ataque mágico cada.'),
   'hb-mago-passo': S('hb-mago-passo', 'mago', 'Passo Etéreo', 'mobilidade', 'Teleporta para longe dos inimigos e dispara 170% do ataque mágico (+15 de mana).'),
 
   'hb-gue-golpe': S('hb-gue-golpe', 'guerreiro', 'Golpe Devastador', 'alvo', 'Golpe dourado de 225% do ataque no alvo, com mais chance de crítico.'),
@@ -80,6 +92,8 @@ export const BASE_SKILLS: Record<BaseSkillId, BaseSkillDef> = {
   'hb-gue-grito': S('hb-gue-grito', 'guerreiro', 'Grito de Guerra', 'buff', 'Aliados a até 2 casas ganham +35% de velocidade de ataque por 4s e ele golpeia o alvo.'),
   'hb-gue-quebra': S('hb-gue-quebra', 'guerreiro', 'Quebra-Escudo', 'controle', '170% do ataque, destrói 60% do escudo do alvo e o atordoa por 1s.'),
   'hb-gue-investida': S('hb-gue-investida', 'guerreiro', 'Investida', 'mobilidade', 'Salta no inimigo de maior ataque e o golpeia com 200% do ataque.'),
+  'hb-gue-soco': S('hb-gue-soco', 'guerreiro', 'Soco Titânico', 'controle', 'Soco brutal: 240% do ataque e 0,6s de atordoamento no alvo, e 80% nos vizinhos.'),
+  'hb-gue-machado': S('hb-gue-machado', 'guerreiro', 'Machado Bumerangue', 'alvo', 'Arremessa o machado: 160% do ataque no alvo e 110% no inimigo mais próximo dele na volta.'),
   'hb-gue-sangria': S('hb-gue-sangria', 'guerreiro', 'Corte Sangrento', 'alvo', '150% do ataque e sangramento por 4s (55% do ataque por segundo).'),
 
   'hb-tan-bastiao': S('hb-tan-bastiao', 'tanque', 'Bastião', 'buff', 'Escudo de 30% do PV máx. e onda de choque (125% do ataque) nos adjacentes.'),
@@ -87,6 +101,8 @@ export const BASE_SKILLS: Record<BaseSkillId, BaseSkillDef> = {
   'hb-tan-abalo': S('hb-tan-abalo', 'tanque', 'Abalo Sísmico', 'area', '100% do ataque e 0,9s de atordoamento nos adjacentes; inimigos a 2 casas ficam lentos.'),
   'hb-tan-guarda': S('hb-tan-guarda', 'tanque', 'Guarda Fraterna', 'buff', 'Escudo (20% do PV dele, 12% nos aliados) e 20% de espinhos por 4s para quem está a até 2 casas.'),
   'hb-tan-cabecada': S('hb-tan-cabecada', 'tanque', 'Cabeçada', 'mobilidade', 'Investe no inimigo de maior ataque: 180% do ataque e 1s de atordoamento.'),
+  'hb-tan-escudada': S('hb-tan-escudada', 'tanque', 'Escudo Arremessado', 'controle', 'Arremessa o escudo: 130% do ataque e 0,6s de atordoamento no alvo, 100% no próximo, e ganha escudo de 12% do PV.'),
+  'hb-tan-martelo': S('hb-tan-martelo', 'tanque', 'Martelo do Trovão', 'area', 'Martelada com raio: 200% do ataque e 0,8s de atordoamento no alvo, 70% nos vizinhos.'),
   'hb-tan-represalia': S('hb-tan-represalia', 'tanque', 'Represália', 'alvo', 'Ganha 45% de espinhos por 4s e golpeia o alvo com 160% do ataque.'),
 
   'hb-ass-execucao': S('hb-ass-execucao', 'assassino', 'Execução Sombria', 'mobilidade', 'Salta no inimigo mais ferido com crítico garantido de 155% do ataque.'),
@@ -94,6 +110,8 @@ export const BASE_SKILLS: Record<BaseSkillId, BaseSkillDef> = {
   'hb-ass-fumaca': S('hb-ass-fumaca', 'assassino', 'Bomba de Fumaça', 'controle', '90% do ataque e lentidão por 3s nos adjacentes; ganha +40% de velocidade por 3s.'),
   'hb-ass-dardo': S('hb-ass-dardo', 'assassino', 'Dardo Venenoso', 'alvo', '125% do ataque e veneno por 4s (80% do ataque por segundo).'),
   'hb-ass-danca': S('hb-ass-danca', 'assassino', 'Dança das Lâminas', 'area', '140% do ataque em todos os inimigos adjacentes.'),
+  'hb-ass-mortal': S('hb-ass-mortal', 'assassino', 'Mortal Letal', 'mobilidade', 'Salta com um mortal sobre o inimigo mais distante e crava a faca: 190% do ataque, crítico muito provável.'),
+  'hb-ass-adaga': S('hb-ass-adaga', 'assassino', 'Adaga Bumerangue', 'alvo', 'Arremessa a adaga: 140% do ataque no alvo e 100% no inimigo mais próximo dele na volta.'),
   'hb-ass-passo': S('hb-ass-passo', 'assassino', 'Passo das Sombras', 'mobilidade', 'Salta no inimigo de maior ataque (180% do ataque, crítico mais provável) e ganha +30% de velocidade por 3s.'),
 
   'hb-cur-luz': S('hb-cur-luz', 'curandeiro', 'Luz Sagrada', 'sustain', 'Cura muito o aliado mais ferido e concede escudo.'),
@@ -101,25 +119,69 @@ export const BASE_SKILLS: Record<BaseSkillId, BaseSkillDef> = {
   'hb-cur-veu': S('hb-cur-veu', 'curandeiro', 'Véu Protetor', 'buff', 'Escudo forte e uma cura leve nos 2 aliados mais feridos.'),
   'hb-cur-raio': S('hb-cur-raio', 'curandeiro', 'Raio Sagrado', 'alvo', '260% do ataque mágico no inimigo e cura 40% da cura base no aliado mais ferido.'),
   'hb-cur-grilhao': S('hb-cur-grilhao', 'curandeiro', 'Grilhões de Luz', 'controle', '70% do ataque mágico em área, atordoa o alvo por 1s e deixa os vizinhos lentos por 3s.'),
+  'hb-cur-chuva': S('hb-cur-chuva', 'curandeiro', 'Chuva Curativa', 'sustain', 'Chuva de luz: aliados a até 3 casas regeneram vida por 4s.'),
+  'hb-cur-prece': S('hb-cur-prece', 'curandeiro', 'Prece Purificadora', 'buff', 'Remove veneno, queimadura e atordoamento dos aliados a até 2 casas, cura um pouco e dá escudo.'),
   'hb-cur-passo': S('hb-cur-passo', 'curandeiro', 'Passo de Luz', 'mobilidade', 'Teleporta para longe dos inimigos e cura o aliado mais ferido (90% da cura base).'),
 };
 
 /** Pool de skills de cada classe (a ordem é parte da regra determinística: não reordene). */
+/** Pose de corpo do boneco durante a conjuração (o chibiAnimator trata cada uma). Sem entrada = pose padrão da classe. */
+export type SkillAnim = 'soco' | 'mortal' | 'arremesso' | 'giro' | 'investida' | 'invocar';
+
+/** Pose e duração da conjuração por skill (padrão: pose da classe, 0,72s). */
+const SKILL_POSE: Partial<Record<BaseSkillId, { anim: SkillAnim; dur?: number }>> = {
+  'hb-mago-veneno': { anim: 'invocar', dur: 0.8 },
+  'hb-gue-soco': { anim: 'soco', dur: 0.8 },
+  'hb-gue-machado': { anim: 'arremesso', dur: 0.8 },
+  'hb-gue-giro': { anim: 'giro', dur: 0.7 },
+  'hb-gue-investida': { anim: 'investida', dur: 0.5 },
+  'hb-tan-cabecada': { anim: 'investida', dur: 0.5 },
+  'hb-tan-escudada': { anim: 'arremesso', dur: 0.8 },
+  'hb-ass-execucao': { anim: 'mortal', dur: 0.55 },
+  'hb-ass-mortal': { anim: 'mortal', dur: 0.55 },
+  'hb-ass-adaga': { anim: 'arremesso', dur: 0.7 },
+  'hb-ass-danca': { anim: 'giro', dur: 0.7 },
+};
+
+export const skillAnimOf = (id: BaseSkillId): SkillAnim | undefined => SKILL_POSE[id]?.anim;
+
 export const BASE_SKILLS_BY_CLASS: Record<ClassId, BaseSkillId[]> = {
-  mago: ['hb-mago-esfera', 'hb-mago-gelo', 'hb-mago-raio', 'hb-mago-nevoa', 'hb-mago-barreira', 'hb-mago-passo'],
-  guerreiro: ['hb-gue-golpe', 'hb-gue-giro', 'hb-gue-grito', 'hb-gue-quebra', 'hb-gue-investida', 'hb-gue-sangria'],
-  tanque: ['hb-tan-bastiao', 'hb-tan-provocar', 'hb-tan-abalo', 'hb-tan-guarda', 'hb-tan-cabecada', 'hb-tan-represalia'],
-  assassino: ['hb-ass-execucao', 'hb-ass-lamina', 'hb-ass-fumaca', 'hb-ass-dardo', 'hb-ass-danca', 'hb-ass-passo'],
-  curandeiro: ['hb-cur-luz', 'hb-cur-onda', 'hb-cur-veu', 'hb-cur-raio', 'hb-cur-grilhao', 'hb-cur-passo'],
+  mago: ['hb-mago-esfera', 'hb-mago-gelo', 'hb-mago-raio', 'hb-mago-rubro', 'hb-mago-fogo', 'hb-mago-veneno', 'hb-mago-misseis', 'hb-mago-passo'],
+  guerreiro: ['hb-gue-golpe', 'hb-gue-giro', 'hb-gue-grito', 'hb-gue-quebra', 'hb-gue-investida', 'hb-gue-sangria', 'hb-gue-soco', 'hb-gue-machado'],
+  tanque: ['hb-tan-bastiao', 'hb-tan-provocar', 'hb-tan-abalo', 'hb-tan-guarda', 'hb-tan-cabecada', 'hb-tan-represalia', 'hb-tan-escudada', 'hb-tan-martelo'],
+  assassino: ['hb-ass-execucao', 'hb-ass-lamina', 'hb-ass-fumaca', 'hb-ass-dardo', 'hb-ass-danca', 'hb-ass-passo', 'hb-ass-mortal', 'hb-ass-adaga'],
+  curandeiro: ['hb-cur-luz', 'hb-cur-onda', 'hb-cur-veu', 'hb-cur-raio', 'hb-cur-grilhao', 'hb-cur-passo', 'hb-cur-chuva', 'hb-cur-prece'],
 };
 
 /** Cartas com skill própria (id da carta → skill). Vazio por enquanto: quem estiver aqui não sorteia do pool. */
 export const BASE_SKILL_OVERRIDES: Record<string, BaseSkillId> = {};
 
-/** Skill base da carta: própria (override) ou sorteada do pool da classe pelo id, sempre a mesma. */
+/**
+ * Distribuição equilibrada: dentro de cada classe, as cartas do catálogo (POOL) em ordem de id recebem as skills do
+ * pool em rodízio. Assim cada skill fica com quantidades iguais (±1) e cartas vizinhas nunca repetem a skill.
+ * Determinística: depende só do catálogo do código, igual em todos os clientes online.
+ */
+let skillByCardId: Map<string, BaseSkillId> | null = null;
+function buildSkillMap(): Map<string, BaseSkillId> {
+  const map = new Map<string, BaseSkillId>();
+  (Object.keys(BASE_SKILLS_BY_CLASS) as ClassId[]).forEach((classe) => {
+    const pool = BASE_SKILLS_BY_CLASS[classe];
+    POOL.filter((c) => c.classe === classe)
+      .map((c) => c.id)
+      .sort()
+      .forEach((id, i) => map.set(id, pool[i % pool.length]));
+  });
+  return map;
+}
+
+/** Skill base da carta: própria (override), do rodízio equilibrado do catálogo ou, para cartas fora dele, sorteada pelo id. */
 export function baseSkillFor(char: Pick<Character, 'id' | 'classe'>): BaseSkillId {
   const own = BASE_SKILL_OVERRIDES[char.id];
   if (own) return own;
+  skillByCardId ??= buildSkillMap();
+  const fixed = skillByCardId.get(char.id);
+  // Carta fora do catálogo (extra do servidor) ou que mudou de classe: cai no sorteio pelo id
+  if (fixed && BASE_SKILLS[fixed].classe === char.classe) return fixed;
   const pool = BASE_SKILLS_BY_CLASS[char.classe];
   return pool[hashSeed(`tft-skill:${char.id}`) % pool.length];
 }
@@ -166,6 +228,11 @@ export function castBaseSkill(
     state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: t.uid, crit, heavy, dmg });
     hit(t);
   };
+  /** Dano físico sem animação de corpo-a-corpo (arremessos). */
+  const strike = (t: CombatUnit, mult: number, crit = false) => {
+    hit(t);
+    return applyDamage(state, t, u.atk * mult * (crit ? u.critMult : 1), { crit, attacker: u });
+  };
   const magic = (t: CombatUnit, mult: number, crit = false) => {
     hit(t);
     return applyDamage(state, t, u.atk * mult * u.spellPower * (crit ? u.critMult : 1), { crit, magic: true, attacker: u });
@@ -186,8 +253,8 @@ export function castBaseSkill(
     a.thornsRatio = Math.max(a.thornsRatio, ratio);
     a.thornsTimer = Math.max(a.thornsTimer, sec);
   };
-  /** Salta para um hexágono livre ao lado da presa. */
-  const dashNextTo = (prey: CombatUnit) => {
+  /** Salta (animado, com arco) para um hexágono livre ao lado da presa. O motor interpola x/z durante moveDuration. */
+  const dashNextTo = (prey: CombatUnit, sec = 0.45) => {
     if (dist(u, prey) <= 1) return;
     const blocked = occupiedSet(state.units, u.uid);
     const adj = hexNeighbors(prey.hex).filter((h) => !blocked.has(hexKey(h)));
@@ -195,8 +262,12 @@ export function castBaseSkill(
     const dest = adj.slice().sort((a, b) => hexDistance(u.hex, a) - hexDistance(u.hex, b))[0];
     const toW = hexToWorld(dest);
     u.hex = dest;
-    u.x = toW.x;
-    u.z = toW.z;
+    u.moveFrom = { x: ux, z: uz };
+    u.moveTo = { x: toW.x, z: toW.z };
+    u.moveProgress = 0;
+    u.moveDuration = sec;
+    u.leapHeight = 1.9;
+    u.facing = Math.atan2(toW.x - ux, toW.z - uz);
     state.events.push({ kind: 'leap', uid: u.uid, fromX: ux, fromZ: uz, toX: toW.x, toZ: toW.z });
   };
   /** Teleporta para um hexágono livre (até 2 casas) que fique longe dos inimigos mas ainda no alcance do alvo. */
@@ -228,6 +299,8 @@ export function castBaseSkill(
     state.events.push({ kind: 'leap', uid: u.uid, fromX: ux, fromZ: uz, toX: toW.x, toZ: toW.z });
   };
   const topAtk = () => enemies.slice().sort((a, b) => b.atk - a.atk || dist(u, a) - dist(u, b))[0];
+  const farthest = () => enemies.slice().sort((a, b) => dist(u, b) - dist(u, a) || b.atk - a.atk)[0];
+  const second = (t: CombatUnit) => near(enemies.filter((e) => e.uid !== t.uid), 1, t.hex)[0];
   const wounded = (n: number) => allies.slice().sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp).slice(0, n);
 
   switch (u.skillId) {
@@ -261,22 +334,49 @@ export function castBaseSkill(
       });
       break;
     }
-    case 'hb-mago-nevoa': {
+    case 'hb-mago-rubro': {
+      const picks = enemies.slice().sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp).slice(0, 3);
+      picks.forEach((e, i) => {
+        state.events.push({ kind: 'lightning', x: e.x, z: e.z, color: 0xff2d3d });
+        magic(e, 1.25, i === 0 && state.rng() < u.critChance);
+      });
+      break;
+    }
+    case 'hb-mago-fogo': {
+      // A bola de fogo é desenhada pelo baseFx (voa e explode em área ao contato)
       if (!target) break;
+      const crit = state.rng() < u.critChance;
       for (const e of enemies) {
         const d = hexDistance(target.hex, e.hex);
-        if (d > 1) continue;
-        magic(e, 1.1);
-        if (d === 0) applyStun(state, e, 1.0);
-        else e.slowTimer = Math.max(e.slowTimer, 2.5);
+        if (d === 0) {
+          magic(e, 1.2, crit);
+          applyBurn(e, 4, Math.round(u.atk * 0.5 * u.spellPower));
+        } else if (d === 1) {
+          magic(e, 0.6);
+          applyBurn(e, 4, Math.round(u.atk * 0.3 * u.spellPower));
+        }
       }
       break;
     }
-    case 'hb-mago-barreira': {
-      const group = [u, ...near(allies.filter((a) => a.uid !== u.uid), 2)];
-      for (const a of group) {
-        shieldPop(a, (60 + u.atk * 1.8) * u.spellPower);
-        a.mana = Math.min(a.maxMana, a.mana + 12);
+    case 'hb-mago-veneno': {
+      if (!target) break;
+      magic(target, 0.8);
+      for (const e of enemies) {
+        const d = hexDistance(target.hex, e.hex);
+        if (d === 0) applyPoison(e, 5, Math.round(u.atk * 0.5 * u.spellPower));
+        else if (d === 1) {
+          applyPoison(e, 5, Math.round(u.atk * 0.3 * u.spellPower));
+          hit(e);
+        }
+      }
+      break;
+    }
+    case 'hb-mago-misseis': {
+      for (let i = 0; i < 4; i++) {
+        const e = enemies[Math.floor(state.rng() * enemies.length)];
+        if (!e || !e.alive) continue;
+        state.events.push({ kind: 'projectile', fromX: u.x, fromZ: u.z, toX: e.x, toZ: e.z, color: 0xe879f9, isCrit: false, isMagic: true });
+        magic(e, 0.85);
       }
       break;
     }
@@ -326,12 +426,29 @@ export function castBaseSkill(
       melee(prey, 2.0, true, state.rng() < u.critChance);
       break;
     }
+    case 'hb-gue-soco': {
+      if (!target) break;
+      lungeAt(target);
+      melee(target, 2.4, true, state.rng() < u.critChance + 0.1);
+      applyStun(state, target, 0.6);
+      for (const e of enemies) {
+        if (e.uid !== target.uid && hexDistance(target.hex, e.hex) <= 1) strike(e, 0.8);
+      }
+      break;
+    }
+    case 'hb-gue-machado': {
+      if (!target) break;
+      lungeAt(target);
+      strike(target, 1.6, state.rng() < u.critChance);
+      const back = second(target);
+      if (back) strike(back, 1.1);
+      break;
+    }
     case 'hb-gue-sangria': {
       if (!target) break;
       lungeAt(target);
       melee(target, 1.5, true, state.rng() < u.critChance);
-      target.poisonTimer = Math.max(target.poisonTimer, 4);
-      target.poisonDps = Math.max(target.poisonDps, Math.round(u.atk * 0.55));
+      applyPoison(target, 4, Math.round(u.atk * 0.55), true);
       break;
     }
 
@@ -387,6 +504,29 @@ export function castBaseSkill(
       applyStun(state, prey, 1.0);
       break;
     }
+    case 'hb-tan-escudada': {
+      if (!target) break;
+      lungeAt(target);
+      strike(target, 1.3);
+      applyStun(state, target, 0.6);
+      const back = second(target);
+      if (back) strike(back, 1.0);
+      shieldPop(u, u.maxHp * 0.12);
+      break;
+    }
+    case 'hb-tan-martelo': {
+      if (!target) break;
+      lungeAt(target);
+      melee(target, 2.0, true, false);
+      applyStun(state, target, 0.8);
+      for (const e of enemies) {
+        if (e.uid !== target.uid && hexDistance(target.hex, e.hex) <= 1) {
+          applyDamage(state, e, u.atk * 0.7, { crit: false, magic: true, attacker: u });
+          hit(e);
+        }
+      }
+      break;
+    }
     case 'hb-tan-represalia': {
       thorns(u, 0.45, 4);
       pts.push([u.x, u.z]);
@@ -427,13 +567,28 @@ export function castBaseSkill(
       if (!target) break;
       lungeAt(target);
       melee(target, 1.25, false, state.rng() < u.critChance);
-      target.poisonTimer = Math.max(target.poisonTimer, 4);
-      target.poisonDps = Math.max(target.poisonDps, Math.round(u.atk * 0.8));
+      applyPoison(target, 4, Math.round(u.atk * 0.8));
       break;
     }
     case 'hb-ass-danca': {
       if (target) lungeAt(target);
       for (const e of enemies) if (dist(u, e) <= 1) melee(e, 1.4, false, state.rng() < u.critChance);
+      break;
+    }
+    case 'hb-ass-mortal': {
+      const prey = farthest();
+      if (!prey) break;
+      dashNextTo(prey, 0.55);
+      lungeAt(prey);
+      melee(prey, 1.9, true, state.rng() < u.critChance + 0.3);
+      break;
+    }
+    case 'hb-ass-adaga': {
+      if (!target) break;
+      lungeAt(target);
+      strike(target, 1.4, state.rng() < u.critChance);
+      const back = second(target);
+      if (back) strike(back, 1.0);
       break;
     }
     case 'hb-ass-passo': {
@@ -492,6 +647,29 @@ export function castBaseSkill(
       }
       break;
     }
+    case 'hb-cur-chuva': {
+      for (const a of allies) {
+        if (dist(u, a) > 3) continue;
+        a.regenTimer = Math.max(a.regenTimer, 4);
+        a.regenHps = Math.max(a.regenHps, Math.round(healAmt * 0.12));
+        pts.push([a.x, a.z]);
+      }
+      break;
+    }
+    case 'hb-cur-prece': {
+      for (const a of allies) {
+        if (dist(u, a) > 2) continue;
+        a.poisonTimer = 0;
+        a.poisonDps = 0;
+        a.poisonBleed = false;
+        a.burnTimer = 0;
+        a.burnDps = 0;
+        a.stunTimer = 0;
+        applyHeal(state, u, a, Math.round(healAmt * 0.3), Math.round(healAmt * 0.25));
+        pts.push([a.x, a.z]);
+      }
+      break;
+    }
     case 'hb-cur-passo': {
       blinkAway(target);
       const w = wounded(1)[0];
@@ -501,6 +679,12 @@ export function castBaseSkill(
       }
       break;
     }
+  }
+
+  const pose = SKILL_POSE[u.skillId];
+  if (pose?.dur) {
+    u.castDuration = pose.dur;
+    u.castGlow = pose.dur;
   }
 
   // Nome da skill flutuando sobre o conjurador + coreografia leve (render/baseFx.ts)

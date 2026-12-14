@@ -28,10 +28,11 @@ import {
   type HexCoord,
 } from '../battle/hex';
 import { SUPER_POWERS } from '../battle/powers';
+import { skillAnimOf } from '../battle/baseSkills';
 import { playBaseFx } from './baseFx';
 import { playSuperFx } from './superFx';
-import { combineItems, ITEMS, type ItemId } from '../battle/items';
-import { attachStarOutline, createHexShieldMesh, VfxManager, type HexShieldVisual, type KiAuraVisual } from './vfx';
+import { ITEMS, type ItemId } from '../battle/items';
+import { attachShieldOutline, attachStarOutline, createHexShieldMesh, VfxManager, type HexShieldVisual, type KiAuraVisual, type ShieldOutlineVisual } from './vfx';
 
 interface TotemVisual {
   uid: string;
@@ -48,6 +49,9 @@ interface TotemVisual {
   baseRingMat: THREE.MeshBasicMaterial;
   shield: HexShieldVisual;
   kiAura: KiAuraVisual | null;
+  /** Contorno verde na silhueta (escudo de aliado/curandeiro); Tanque usa só o aro */
+  shieldOutline: ShieldOutlineVisual | null;
+  prevShield: number;
   /** Elemento DOM projetado (HP + Mana + Estrelas) */
   barEl: HTMLDivElement;
   hpFillEl: HTMLDivElement;
@@ -63,6 +67,10 @@ interface FloatingPopup {
   worldPos: THREE.Vector3;
   elapsed: number;
   dur: number;
+  /** Chave de agrupamento (estilo + alvo): números do mesmo alvo em sequência viram um só */
+  key?: string;
+  total?: number;
+  prefix?: string;
 }
 
 // Geometrias e materiais estáticos compartilhados entre todos os totens (ZERO vazamento de VRAM!)
@@ -158,12 +166,8 @@ export interface ArenaCallbacks {
   onBattleEnd: (winner: TeamSide) => void;
   onBattleTick?: (elapsed: number, alive0: number, alive1: number) => void;
   onOvertime?: (tier: 1 | 2, bonusPct: number, atSec: number) => void;
-  /** Passou o mouse num item (flutuante ou na barra de uma carta); null = saiu. */
+  /** Passou o mouse num item equipado na barra de uma carta; null = saiu. */
   onItemHover?: (id: ItemId | null, clientX: number, clientY: number) => void;
-  /** Soltou um item flutuante em (x, y) da tela: quem chama descobre a carta (campo/banco) e equipa. */
-  onItemDrop?: (itemIdx: number, clientX: number, clientY: number) => void;
-  /** Soltou um item flutuante em cima de outro: tenta combinar. */
-  onItemCombine?: (a: number, b: number) => void;
 }
 
 /** Ícone 2D (emoji sobre degradê) de um item, em HTML puro para as barras e sprites projetados. */
@@ -249,6 +253,8 @@ export class Arena3D {
   private hitStopLeft = 0;
   /** Agenda de efeitos atrasados das coreografias de Super Poder. */
   private fxTimers: Array<{ t: number; fn: () => void }> = [];
+  /** Acumulador por unidade para as baforadas dos status persistentes (queimadura, veneno, sangramento). */
+  private statusFxAcc = new Map<string, number>();
   private baseCamPos = new THREE.Vector3(0, 16.5, 22.5);
   private baseCamLook = new THREE.Vector3(0, 0, 2.0);
 
@@ -260,7 +266,6 @@ export class Arena3D {
     this.overlayLayer.dataset.mode = 'prep';
     this.callbacks = callbacks;
     this.galleryMode = Boolean(options.gallery);
-    if (!this.galleryMode) this.initNeonFx();
     this.skinOverrides = options.skinOverrides ?? {};
     this.backgroundUrl = options.backgroundUrl ?? ARENA_PALETTE.imageUrl;
 
@@ -539,27 +544,37 @@ export class Arena3D {
     group.add(hitbox);
 
     // Domo de Escudo Hextech com Shader GLSL (Fresnel + colmeia hexagonal + flash dourado ao tomar dano)
-    const shield = createHexShieldMesh();
+    // Tanque = aro fino (os demais usam o contorno verde de silhueta)
+    const shield = createHexShieldMesh('ring', 0x7dd3fc);
     group.add(shield.mesh);
 
     // Contorno luminoso fluido na silhueta (★ prata fino | ★★ azul Instinto Superior | ★★★ arco-íris prismático!)
     const kiAura = stars >= 1 ? attachStarOutline(rig.root, stars as 1 | 2 | 3) : null;
+
+    // Escudo de não-Tanques: contorno verde fino que abraça o corpo (Tanque usa só o aro acima)
+    const shieldOutline = char.classe === 'tanque' ? null : attachShieldOutline(rig.root, 0x4ade80);
 
     this.scene.add(group);
 
     // Barra DOM projetada (Ícone colorido da Classe + Estrelas + Nome + HP + Escudo + Mana)
     const barEl = document.createElement('div');
     barEl.className = `tft-unitbar tft-unitbar--${team === 0 ? 'ally' : 'enemy'}`;
-    const starsHtml = stars > 0 ? `<span class="tft-unitbar__stars" data-stars="${stars}">${'★'.repeat(stars)}</span>` : '';
+    // Emblema de nível colado à esquerda da vida (estilo TFT): bronze 1 chevron, prata 2, ouro 3
+    const chev = Array.from({ length: stars }, (_, i) => `<path d="M2 ${10 - i * 3.4} L6 ${7.4 - i * 3.4} L10 ${10 - i * 3.4}"/>`).join('');
+    const starsHtml = stars > 0
+      ? `<span class="tft-unitbar__lvl" data-stars="${stars}" title="${stars}★"><svg viewBox="0 0 12 14" aria-hidden="true"><path class="tft-unitbar__lvl-bg" d="M1 1 H11 V9 L6 13 L1 9 Z"/>${chev}</svg></span>`
+      : '';
     barEl.innerHTML = `
       <div class="tft-unitbar__top">
         <span class="tft-unitbar__cls" data-classe="${char.classe}" title="${CLASSES[char.classe].nome}">${CLASS_SVG[char.classe]}</span>
-        ${starsHtml}
         <span class="tft-unitbar__name">${char.nome}</span>
       </div>
-      <div class="tft-unitbar__hp">
-        <div class="tft-unitbar__hp-fill"></div>
-        <div class="tft-unitbar__shield-fill"></div>
+      <div class="tft-unitbar__hprow">
+        ${starsHtml}
+        <div class="tft-unitbar__hp">
+          <div class="tft-unitbar__hp-fill"></div>
+          <div class="tft-unitbar__shield-fill"></div>
+        </div>
       </div>
       <div class="tft-unitbar__mana">
         <div class="tft-unitbar__mana-fill"></div>
@@ -589,6 +604,8 @@ export class Arena3D {
       baseRingMat,
       shield,
       kiAura,
+      shieldOutline,
+      prevShield: 0,
       barEl,
       hpFillEl: barEl.querySelector('.tft-unitbar__hp-fill') as HTMLDivElement,
       shieldFillEl: barEl.querySelector('.tft-unitbar__shield-fill') as HTMLDivElement,
@@ -608,361 +625,6 @@ export class Arena3D {
     t.itemsEl.style.display = list.length > 0 ? 'flex' : 'none';
   }
 
-  // ---------- Itens flutuantes (sprites 2D projetados na faixa neon à esquerda da arena) ----------
-  private floatEls: HTMLDivElement[] = [];
-  private floatItems: ItemId[] = [];
-  private floatKey = '';
-  private floatEnabled = false;
-  private floatDrag: { idx: number; ghost: HTMLDivElement } | null = null;
-  private floatSafeTick = 0;
-  /** Posição livre de cada item dentro da faixa neon, em coordenadas (u, v) de 0 a 1 (u = largura, v = comprimento). */
-  private floatPos: Array<{ u: number; v: number }> = [];
-  /** Memória das posições por id de item (sobrevive a equipar/combinar e a recarregar a página). */
-  private floatMemory: Array<{ id: ItemId; u: number; v: number }> = (() => {
-    try {
-      const raw = JSON.parse(window.localStorage.getItem('tft-item-pos-4') ?? '[]');
-      return Array.isArray(raw) ? raw.filter((r) => r && ITEMS[r.id as ItemId] && Number.isFinite(r.u) && Number.isFinite(r.v)) : [];
-    } catch {
-      return [];
-    }
-  })();
-
-  /**
-   * Cantos do painel de vidro ciano à direita do campo (abaixo dos Confrontos), em fração da ARTE de fundo (1344x756):
-   * topo-esq, topo-dir, base-esq, base-dir. Como o fundo usa `cover`, a conversão para pixels acompanha o zoom/corte da tela.
-   */
-  private static readonly STRIP = {
-    tl: [0.767, 0.3826],
-    tr: [0.8656, 0.3782],
-    bl: [0.7887, 0.465],
-    br: [0.874, 0.4615],
-  } as const;
-
-  /** Contorno exato da área dos itens (desenhado pela pessoa sobre o vidro), com o degrau no topo; mesma ancoragem na arte. */
-  private static readonly ZONE_POLY: ReadonlyArray<readonly [number, number]> = [
-    [0.767, 0.3826],
-    [0.8099, 0.3764],
-    [0.8148, 0.3869],
-    [0.8409, 0.3904],
-    [0.8459, 0.379],
-    [0.8656, 0.3782],
-    [0.874, 0.4615],
-    [0.7887, 0.465],
-  ];
-
-  /** Fração da arte de fundo → pixels do contêiner (mesma conta do `background-size: cover` centralizado). */
-  private imgToPx(fx: number, fy: number): { x: number; y: number } {
-    const w = this.container.clientWidth;
-    const h = this.container.clientHeight;
-    const s = Math.max(w / 1344, h / 756);
-    return { x: (w - 1344 * s) / 2 + fx * 1344 * s, y: (h - 756 * s) / 2 + fy * 756 * s };
-  }
-
-  /** (u, v) da faixa → pixels do contêiner (interpolação bilinear entre os 4 cantos). */
-  private stripToPx(u: number, v: number): { x: number; y: number } {
-    const S = Arena3D.STRIP;
-    const lx = (1 - u) * S.tl[0] + u * S.tr[0];
-    const ly = (1 - u) * S.tl[1] + u * S.tr[1];
-    const rx = (1 - u) * S.bl[0] + u * S.br[0];
-    const ry = (1 - u) * S.bl[1] + u * S.br[1];
-    return this.imgToPx(lx * (1 - v) + rx * v, ly * (1 - v) + ry * v);
-  }
-
-  /** Pixels da tela → (u, v) da faixa (Newton), ou null se o ponto estiver fora da faixa. */
-  private pxToStrip(clientX: number, clientY: number): { u: number; v: number } | null {
-    const rect = this.container.getBoundingClientRect();
-    const px = clientX - rect.left;
-    const py = clientY - rect.top;
-    let u = 0.5;
-    let v = 0.5;
-    for (let k = 0; k < 12; k++) {
-      const p = this.stripToPx(u, v);
-      const du = this.stripToPx(u + 0.01, v);
-      const dv = this.stripToPx(u, v + 0.01);
-      const a = (du.x - p.x) / 0.01;
-      const b = (dv.x - p.x) / 0.01;
-      const c = (du.y - p.y) / 0.01;
-      const d = (dv.y - p.y) / 0.01;
-      const det = a * d - b * c;
-      if (Math.abs(det) < 1e-6) return null;
-      const ex = px - p.x;
-      const ey = py - p.y;
-      u += (ex * d - ey * b) / det;
-      v += (a * ey - c * ex) / det;
-    }
-    if (u < -0.02 || u > 1.02 || v < -0.02 || v > 1.02) return null;
-    return { u: Math.min(0.92, Math.max(0.08, u)), v: Math.min(0.8, Math.max(0.26, v)) };
-  }
-
-  /** Retângulos (tela) dos HUDs que podem cobrir a área dos itens: Confrontos, barra do topo e banco/loja. */
-  private hudRects(): DOMRect[] {
-    return Array.from(document.querySelectorAll('.tft-standings, .tft-topbar, .tft-bottom-hud'))
-      .map((e) => e.getBoundingClientRect())
-      .filter((r) => r.width > 0 && r.height > 0);
-  }
-
-  /** O ponto (u, v) da faixa fica escondido atrás de algum HUD (ou fora da tela)? Usa folga para o sprite inteiro. */
-  private spotCovered(u: number, v: number, rects: ReadonlyArray<DOMRect>, margin = 20): boolean {
-    const c = this.container.getBoundingClientRect();
-    const p = this.stripToPx(u, v);
-    const x = c.left + p.x;
-    const y = c.top + p.y;
-    if (x < c.left + margin || x > c.right - margin || y < c.top + margin || y > c.bottom - margin) return true;
-    return rects.some((r) => x > r.left - margin && x < r.right + margin && y > r.top - margin && y < r.bottom + margin);
-  }
-
-  /** Ponto livre de HUD mais próximo de (u, v); null se a área inteira estiver coberta. */
-  private nearestSafeSpot(u: number, v: number, rects: ReadonlyArray<DOMRect>): { u: number; v: number } | null {
-    let best: { u: number; v: number } | null = null;
-    let bestD = Infinity;
-    for (let cu = 0.08; cu <= 0.921; cu += 0.06) {
-      for (let cv = 0.28; cv <= 0.801; cv += 0.26) {
-        if (this.spotCovered(cu, cv, rects)) continue;
-        const d = Math.hypot((cu - u) * 190, (cv - v) * 85);
-        if (d < bestD) {
-          bestD = d;
-          best = { u: cu, v: cv };
-        }
-      }
-    }
-    return best;
-  }
-
-  /** Acha um lugar livre (sem sobrepor outros itens e fora de qualquer HUD) para um item novo. */
-  private freeStripSpot(taken: ReadonlyArray<{ u: number; v: number }>): { u: number; v: number } {
-    let best = { u: 0.5, v: 0.5 };
-    let bestDist = -1;
-    const rects = this.hudRects();
-    for (let k = 0; k < 40; k++) {
-      const cand = { u: 0.12 + ((k * 0.137) % 0.76), v: 0.3 + ((k * 0.37) % 0.48) };
-      if (this.spotCovered(cand.u, cand.v, rects)) continue;
-      let minD = Infinity;
-      // Distância aproximada em pixels (área dos itens ≈ 190px de largura x 64px de altura), independente do tamanho atual da tela
-      for (const t of taken) minD = Math.min(minD, Math.hypot((cand.u - t.u) * 190, (cand.v - t.v) * 85));
-      if (minD >= 36) return cand;
-      if (minD > bestDist) {
-        bestDist = minD;
-        best = cand;
-      }
-    }
-    return best;
-  }
-
-  private saveFloatMemory() {
-    this.floatMemory = this.floatItems.map((id, i) => ({ id, u: this.floatPos[i].u, v: this.floatPos[i].v }));
-    try {
-      window.localStorage.setItem('tft-item-pos-4', JSON.stringify(this.floatMemory));
-    } catch {
-      /* sem armazenamento: segue só em memória */
-    }
-  }
-
-  private neonFxEl: HTMLDivElement | null = null;
-  private neonZoneEl: SVGSVGElement | null = null;
-  private neonZonePoly: SVGPolygonElement | null = null;
-  private neonHaloPoly: SVGPolygonElement | null = null;
-  private neonSparks: Array<{ el: HTMLSpanElement; u: number; v: number }> = [];
-
-  /** Highlight pulsante da área dos itens + faíscas azuis subindo do chão de vidro (discreto, só CSS/SVG). */
-  private initNeonFx() {
-    const fx = document.createElement('div');
-    fx.className = 'tft-neon-fx';
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('class', 'tft-neon-zone');
-    const halo = document.createElementNS(ns, 'polygon');
-    halo.setAttribute('class', 'tft-neon-halo');
-    svg.appendChild(halo);
-    const poly = document.createElementNS(ns, 'polygon');
-    svg.appendChild(poly);
-    this.neonHaloPoly = halo;
-    fx.appendChild(svg);
-    for (let i = 0; i < 28; i++) {
-      const s = document.createElement('span');
-      s.className = 'tft-neon-spark';
-      s.style.setProperty('--rise', `${50 + Math.random() * 70}px`);
-      s.style.animationDuration = `${3.2 + Math.random() * 2.6}s`;
-      s.style.animationDelay = `${-Math.random() * 5}s`;
-      fx.appendChild(s);
-      this.neonSparks.push({ el: s, u: 0.1 + Math.random() * 0.8, v: 0.3 + Math.random() * 0.65 });
-    }
-    this.overlayLayer.insertBefore(fx, this.overlayLayer.firstChild);
-    this.neonFxEl = fx;
-    this.neonZoneEl = svg;
-    this.neonZonePoly = poly;
-    this.layoutNeonFx();
-  }
-
-  /** Recalcula (em pixels) o contorno do highlight e a posição das faíscas; chamado ao redimensionar. */
-  private layoutNeonFx() {
-    if (!this.neonZonePoly || this.container.clientWidth === 0) return;
-    const base = Arena3D.ZONE_POLY.map(([fx, fy]) => this.imgToPx(fx, fy));
-    const cx = base.reduce((s, p) => s + p.x, 0) / base.length;
-    const cy = base.reduce((s, p) => s + p.y, 0) / base.length;
-    const grow = (sx: number, sy: number) => base.map((p) => ({ x: cx + (p.x - cx) * sx, y: cy + (p.y - cy) * sy }));
-    const pts = grow(1.03, 1.06);
-    // Publica o topo real da área dos itens: a lista de Confrontos usa isso para nunca chegar até ela (ver `.tft-standings`)
-    const cTop = this.container.getBoundingClientRect().top;
-    const hTop = Math.min(...pts.map((p) => p.y)) + cTop - 14;
-    document.documentElement.style.setProperty('--tft-items-top', `${Math.round(hTop)}px`);
-    this.neonZonePoly.setAttribute('points', pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
-    if (this.neonHaloPoly) {
-      // Halo mais largo e alto que a área, desfocado por CSS: dá o "campo brilhando" em volta da faixa
-      const hp = grow(1.14, 1.7);
-      this.neonHaloPoly.setAttribute('points', hp.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
-    }
-    for (const s of this.neonSparks) {
-      const p = this.stripToPx(s.u, s.v);
-      s.el.style.left = `${p.x.toFixed(1)}px`;
-      s.el.style.top = `${p.y.toFixed(1)}px`;
-    }
-  }
-
-  /** Define os itens do inventário que flutuam na lateral esquerda; arrastar solta em carta (equipa) ou em outro item (combina). */
-  public setFloatingItems(items: ReadonlyArray<ItemId>, enabled: boolean) {
-    const key = `${items.join(',')}|${enabled ? 1 : 0}`;
-    if (key === this.floatKey) return;
-    this.floatKey = key;
-    this.floatItems = items.slice();
-    this.floatEnabled = enabled;
-    // Mantém a posição de cada item (casando por id); novos entram num lugar livre sem sobrepor
-    const pool = this.floatMemory.map((m) => ({ ...m, used: false }));
-    const placed: Array<{ u: number; v: number }> = [];
-    this.floatPos = items.map((id) => {
-      const hit = pool.find((m) => !m.used && m.id === id);
-      if (hit) {
-        hit.used = true;
-        placed.push({ u: hit.u, v: hit.v });
-        return { u: hit.u, v: hit.v };
-      }
-      return { u: -1, v: -1 };
-    });
-    this.floatPos = this.floatPos.map((p) => {
-      if (p.u >= 0) return p;
-      const spot = this.freeStripSpot(placed);
-      placed.push(spot);
-      return spot;
-    });
-    this.saveFloatMemory();
-    for (const el of this.floatEls) el.remove();
-    this.floatEls = items.map((id, idx) => {
-      const el = document.createElement('div');
-      el.className = 'tft-float-item';
-      el.dataset.itemIdx = String(idx);
-      el.dataset.kind = ITEMS[id].kind;
-      if (!enabled) el.dataset.locked = '1';
-      el.innerHTML = itemIconHtml(id, 32);
-      el.addEventListener('mouseenter', (e) => {
-        if (!this.floatDrag) this.callbacks.onItemHover?.(id, e.clientX, e.clientY);
-      });
-      el.addEventListener('mouseleave', () => this.callbacks.onItemHover?.(null, 0, 0));
-      el.addEventListener('pointerdown', (e) => this.startItemDrag(idx, e));
-      this.overlayLayer.appendChild(el);
-      return el;
-    });
-  }
-
-  private startItemDrag(idx: number, e: PointerEvent) {
-    if (!this.floatEnabled || e.button !== 0 || this.floatDrag) return;
-    e.preventDefault();
-    this.callbacks.onItemHover?.(null, 0, 0);
-    const id = this.floatItems[idx];
-    const ghost = document.createElement('div');
-    ghost.className = 'tft-item-ghost';
-    ghost.innerHTML = itemIconHtml(id, 46);
-    ghost.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%)`;
-    document.body.appendChild(ghost);
-    this.floatDrag = { idx, ghost };
-    this.externalHighlight = true;
-    this.neonZoneEl?.setAttribute('data-drag', '1');
-    this.floatEls.forEach((el, i) => {
-      el.dataset.dragging = i === idx ? '1' : '';
-      el.dataset.combina = i !== idx && combineItems(id, this.floatItems[i]) ? '1' : '';
-    });
-
-    const onMove = (ev: PointerEvent) => {
-      ghost.style.transform = `translate3d(${ev.clientX}px, ${ev.clientY}px, 0) translate(-50%, -50%)`;
-      this.setHoveredClientPoint(ev.clientX, ev.clientY);
-    };
-    const finish = (ev: PointerEvent | null) => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onCancel);
-      ghost.remove();
-      this.floatDrag = null;
-      this.externalHighlight = false;
-      this.neonZoneEl?.removeAttribute('data-drag');
-      this.setHoveredClientPoint(null, null);
-      this.floatEls.forEach((el) => {
-        el.dataset.dragging = '';
-        el.dataset.combina = '';
-      });
-      if (!ev) return;
-      // 0) soltou dentro da faixa neon: o item fica exatamente onde foi solto (posição livre)
-      const overItem = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('.tft-float-item');
-      let strip = overItem ? null : this.pxToStrip(ev.clientX, ev.clientY);
-      if (strip) {
-        // Se o ponto estiver atrás de algum HUD, empurra para o lugar seguro mais próximo (ou mantém onde estava)
-        const rects = this.hudRects();
-        if (this.spotCovered(strip.u, strip.v, rects)) strip = this.nearestSafeSpot(strip.u, strip.v, rects);
-        if (strip) {
-          this.floatPos[idx] = strip;
-          this.saveFloatMemory();
-        }
-        return;
-      }
-      // 1) soltou em cima de outro item flutuante: combina
-      const other = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('.tft-float-item');
-      if (other) {
-        const o = Number(other.dataset.itemIdx);
-        if (Number.isInteger(o) && o !== idx) this.callbacks.onItemCombine?.(idx, o);
-        return;
-      }
-      // 2) soltou numa carta (campo ou banco): equipa
-      this.callbacks.onItemDrop?.(idx, ev.clientX, ev.clientY);
-    };
-    const onUp = (ev: PointerEvent) => finish(ev);
-    const onCancel = () => finish(null);
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onCancel);
-  }
-
-  /** Posiciona os sprites ao longo da faixa neon (diagonal à esquerda do campo) com leve sobe-e-desce. */
-  private updateFloatingItems() {
-    const n = this.floatEls.length;
-    if (n === 0) return;
-    const w = this.container.clientWidth;
-    const h = this.container.clientHeight;
-    void w;
-    void h;
-    // A cada ~0,5s confere se algum HUD (Confrontos com 12 jogadores, tela menor…) passou a cobrir um item e o reposiciona
-    if (++this.floatSafeTick % 30 === 0 && !this.floatDrag) {
-      const rects = this.hudRects();
-      let moved = false;
-      for (let i = 0; i < n; i++) {
-        const pos = this.floatPos[i];
-        if (pos && this.spotCovered(pos.u, pos.v, rects)) {
-          const safe = this.nearestSafeSpot(pos.u, pos.v, rects);
-          if (safe) {
-            this.floatPos[i] = safe;
-            moved = true;
-          }
-        }
-      }
-      if (moved) this.saveFloatMemory();
-    }
-    for (let i = 0; i < n; i++) {
-      const pos = this.floatPos[i];
-      if (!pos) continue;
-      const bob = Math.sin(this.clockElapsed * 2.2 + i * 0.9) * 4;
-      const p = this.stripToPx(pos.u, pos.v);
-      const x = p.x;
-      const y = p.y + bob;
-      this.floatEls[i].style.transform = `translate(-50%, -50%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-    }
-  }
-
   private disposeTotem(t: TotemVisual) {
     this.scene.remove(t.group);
     t.baseRingMat.dispose();
@@ -971,6 +633,7 @@ export class Arena3D {
     for (const mat of t.rig.disposableMaterials) mat.dispose();
     t.shield.mat.dispose();
     t.kiAura?.dispose();
+    t.shieldOutline?.dispose();
     t.barEl.remove();
   }
 
@@ -1050,6 +713,7 @@ export class Arena3D {
         const baseScale = p.stars === 3 ? 1.28 : p.stars === 2 ? 1.18 : p.stars === 1 ? 1.08 : 0.98;
         existing.group.scale.setScalar(baseScale);
         existing.shield.mesh.visible = false;
+        existing.shieldOutline?.setVisible(false);
         existing.hpFillEl.style.width = '100%';
         existing.shieldFillEl.style.width = '0%';
         existing.manaFillEl.style.width = '20%';
@@ -1105,7 +769,8 @@ export class Arena3D {
         existing.group.scale.setScalar(baseScale);
         existing.group.position.set(vx(u.x), 0, vz(u.z));
         existing.currentFacing = vf(u.facing);
-        existing.shield.mesh.visible = u.shield > 0;
+        existing.shield.mesh.visible = u.shield > 0 && !existing.shieldOutline;
+        existing.shieldOutline?.setVisible(u.shield > 0);
         this.applyUnitItems(existing, u.items);
       } else {
         const t = this.createTotem(u.uid, u.char, u.stars, vt);
@@ -1133,9 +798,15 @@ export class Arena3D {
     const z = t.homePos.z;
     const color = newStars === 3 ? 0xffd43b : newStars === 2 ? 0x38f2ff : 0x4ade80;
 
-    this.mergeSpins.set(uid, 0.95);
-    this.shakeTime = Math.max(this.shakeTime, newStars === 3 ? 0.36 : 0.24);
-    this.vfx.spawnEvolutionBurst(x, z, color, newStars === 3);
+    // 1) Três peças convergem em espiral; 2) ao se unirem: flash, giro e explosão
+    const CONVERGE = 0.55;
+    this.vfx.spawnConvergence(x, z, color, CONVERGE);
+    this.vfx.spawnDelayed(CONVERGE, () => {
+      if (!this.totems.has(uid)) return;
+      this.mergeSpins.set(uid, 0.95);
+      this.shakeTime = Math.max(this.shakeTime, newStars === 3 ? 0.36 : 0.24);
+      this.vfx.spawnEvolutionBurst(x, z, color, newStars === 3);
+    });
   }
 
   /** Detecta qual boneco está sob o cursor (usando hitbox cilíndrica do corpo inteiro + fallback pelo hexágono em prep). */
@@ -1196,6 +867,20 @@ export class Arena3D {
       if (targetAlly?.homeHex) return { ...targetAlly.homeHex };
     }
     return groundHex;
+  }
+
+  /** Uid do boneco ALIADO sob o ponto da tela (vale também em combate, quando os bonecos andam). */
+  public pickAllyUidAtClient(clientX: number, clientY: number): string | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = -((clientY - rect.top) / rect.height) * 2 + 1;
+    return this.pickTotem(new THREE.Vector2(nx, ny), { alliesOnly: true, allowHexFallback: true })?.uid ?? null;
+  }
+
+  /** Atualiza só os ícones de itens de um boneco (equipar em plena luta, sem mexer na simulação). */
+  public setUnitItems(uid: string, items: ReadonlyArray<ItemId> | undefined) {
+    const t = this.totems.get(uid);
+    if (t) this.applyUnitItems(t, items);
   }
 
   /** Converte coordenadas de tela (ex.: drop vindo do banco React) para o hexágono 3D correspondente. */
@@ -1334,6 +1019,25 @@ export class Arena3D {
   private cleanupPointer = () => {};
 
   private spawnPopup(x: number, z: number, value: number, style: 'normal' | 'crit' | 'magic' | 'heal' | 'shield') {
+    // Legibilidade: soma números do mesmo tipo/alvo que chegam em sequência (em vez de empilhar vários)
+    if (style !== 'crit') {
+      const key = `${style}:${Math.round(x * 1.5)},${Math.round(z * 1.5)}`;
+      const prev = this.popups.find((p) => p.key === key && p.elapsed < 0.4);
+      if (prev && prev.total !== undefined) {
+        prev.total += value;
+        prev.el.textContent = `${prev.prefix}${prev.total}`;
+        prev.elapsed = Math.min(prev.elapsed, 0.15);
+        return;
+      }
+      // Limite de números na tela: descarta o mais antigo quando passa do teto
+      if (this.popups.length >= 14) {
+        const old = this.popups.findIndex((p) => p.key !== undefined);
+        if (old >= 0) {
+          this.popups[old].el.remove();
+          this.popups.splice(old, 1);
+        }
+      }
+    }
     const el = document.createElement('div');
     el.className = `tft-dmg tft-dmg--${style}`;
     if (style === 'crit') {
@@ -1353,11 +1057,13 @@ export class Arena3D {
             : `-${value}`;
     }
     this.overlayLayer.appendChild(el);
+    const prefix = style === 'heal' ? '+' : style === 'shield' ? '🛡 +' : '-';
     this.popups.push({
       el,
       worldPos: new THREE.Vector3(x + (Math.random() - 0.5) * 0.5, style === 'crit' ? 2.45 : 2.3, z),
       elapsed: 0,
       dur: style === 'crit' ? 1.0 : 0.72,
+      ...(style === 'crit' ? {} : { key: `${style}:${Math.round(x * 1.5)},${Math.round(z * 1.5)}`, total: value, prefix }),
     });
   }
 
@@ -1440,9 +1146,8 @@ export class Arena3D {
         break;
       }
       case 'shield-pop':
-        this.vfx.spawnRuneRing(ev.x * flip, ev.z * flip, 0x38e8ff, 1.55, 0.55);
-        this.vfx.spawnSparks(ev.x * flip, 0.9, ev.z * flip, 0x7dd3fc, 10, 3.6);
-        this.vfx.spawnFlashLight(ev.x * flip, 1.2, ev.z * flip, 0x38e8ff, 3.8, 7.0, 0.3);
+        // Discreto: só um anel curto (sem faíscas nem luz forte)
+        this.vfx.spawnRuneRing(ev.x * flip, ev.z * flip, 0x7dd3fc, 1.3, 0.4);
         playSound('carta-rara');
         break;
       case 'shockwave':
@@ -1464,6 +1169,10 @@ export class Arena3D {
           this.vfx.spawnFlashLight(sx, 1.5, sz, 0xffd43b, 5.2, 8.5, 0.38);
           this.shakeTime = Math.max(this.shakeTime, 0.18);
         }
+        // Legibilidade: evita o mesmo texto repetido no mesmo lugar e limita quantos ficam na tela
+        const tagKey = `tag:${ev.text}:${Math.round(sx * 1.5)},${Math.round(sz * 1.5)}`;
+        if (this.popups.some((p) => p.key === tagKey && p.elapsed < 0.9)) break;
+        if (this.popups.filter((p) => p.key?.startsWith('tag:')).length >= 5) break;
         const el = document.createElement('div');
         el.className = 'tft-dmg tft-dmg--status';
         el.style.color = ev.color;
@@ -1473,7 +1182,8 @@ export class Arena3D {
           el,
           worldPos: new THREE.Vector3(sx, 2.75, sz),
           elapsed: 0,
-          dur: 1.05,
+          dur: 0.9,
+          key: tagKey,
         });
         break;
       }
@@ -1639,7 +1349,6 @@ export class Arena3D {
     const rawDt = Math.min(0.12, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.clockElapsed += rawDt;
-    this.updateFloatingItems();
 
     // 1. Avança simulação de combate em passos fixos
     if (this.mode === 'combat' && this.battleState) {
@@ -1803,22 +1512,50 @@ export class Arena3D {
           castGlow: u.castGlow,
           castProgress,
           isStar3Cast: Boolean(u.powerId && u.stars >= 3),
+          skillAnim: u.powerId ? undefined : skillAnimOf(u.skillId),
           hitFlash: u.hitFlash,
           stunned: u.stunTimer > 0,
           hasted: u.hasteTimer > 0,
           facingY: t.currentFacing,
         });
 
+        // Status persistentes: fogo (queimadura), fumaça verde (veneno) e gotas vermelhas (sangramento) saindo do alvo
+        if ((u.burnTimer > 0 || u.poisonTimer > 0) && this.hitStopLeft <= 0) {
+          const acc = (this.statusFxAcc.get(u.uid) ?? 0) + rawDt * this.battleSpeed;
+          if (acc >= 0.16) {
+            const sx = u.x * flip;
+            const sz = u.z * flip;
+            if (u.burnTimer > 0) this.vfx.spawnStatusPuff(sx, sz, 'fogo');
+            if (u.poisonTimer > 0) this.vfx.spawnStatusPuff(sx, sz, u.poisonBleed ? 'sangue' : 'veneno');
+            this.statusFxAcc.set(u.uid, acc - 0.16);
+          } else {
+            this.statusFxAcc.set(u.uid, acc);
+          }
+        }
+
         // Escudo Hextech 3D (Shader Fresnel + colmeia hexagonal + flash dourado ao absorver dano)
-        t.shield.mesh.visible = u.shield > 0;
+        t.shield.mesh.visible = u.shield > 0 && !t.shieldOutline;
+        t.shieldOutline?.setVisible(u.shield > 0);
         if (u.shield > 0) {
           t.shield.uniforms.uTime.value = this.clockElapsed;
+          if (t.shieldOutline) {
+            const so = t.shieldOutline.uniforms;
+            so.uTime.value = this.clockElapsed;
+            so.uAmount.value = Math.min(1, u.shield / Math.max(1, u.maxHp * 0.35));
+            // Pulso de brilho quando ganha escudo, depois fade suave
+            if (u.shield > t.prevShield + 0.5) so.uGlow.value = 1;
+            else so.uGlow.value = Math.max(0, so.uGlow.value - rawDt * 1.3);
+          }
+          // Intensidade acompanha a quantidade de escudo restante (apaga conforme cai)
+          t.shield.uniforms.uAmount.value = Math.min(1, u.shield / Math.max(1, u.maxHp * 0.35));
           if (u.hitFlash > 0) {
-            t.shield.uniforms.uHit.value = Math.max(t.shield.uniforms.uHit.value, u.hitFlash * 2.2);
+            t.shield.uniforms.uHit.value = Math.max(t.shield.uniforms.uHit.value, Math.min(1, u.hitFlash * 1.2));
           } else {
             t.shield.uniforms.uHit.value = Math.max(0, t.shield.uniforms.uHit.value - rawDt * 4.2);
           }
         }
+
+        t.prevShield = u.shield;
 
         // Atualiza barra projetada
         const totalPool = Math.max(u.maxHp, u.hp + u.shield);
@@ -1914,7 +1651,6 @@ export class Arena3D {
     this.camera.fov = this.computeFov(w / h);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    this.layoutNeonFx();
   }
 
   public dispose() {
@@ -1923,10 +1659,6 @@ export class Arena3D {
     this.resizeObserver.disconnect();
     this.clearTotems();
     this.clearVfx();
-    for (const el of this.floatEls) el.remove();
-    this.floatEls = [];
-    this.neonFxEl?.remove();
-    document.documentElement.style.removeProperty('--tft-items-top');
     this.vfx.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

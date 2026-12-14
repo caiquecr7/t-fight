@@ -275,6 +275,8 @@ export interface HexShieldVisual {
   uniforms: {
     uTime: { value: number };
     uHit: { value: number };
+    uAmount: { value: number }; // 0..1 = quanto resta de escudo (apaga conforme cai)
+    uMode: { value: number }; // 0 = bolha suave (curandeiro/outros) | 1 = aro fino (tanque)
     uColor: { value: THREE.Color };
     uHitColor: { value: THREE.Color };
   };
@@ -293,61 +295,56 @@ const SHIELD_VERT = /* glsl */ `
   }
 `;
 
+// Escudo discreto: só a borda (fresnel) + um brilho lento; sem colmeia nem scanlines (pra não poluir a luta).
 const SHIELD_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uHit;
+  uniform float uAmount;
+  uniform float uMode;
   uniform vec3 uColor;
   uniform vec3 uHitColor;
   varying vec3 vNormal;
   varying vec3 vViewDir;
   varying vec3 vLocalPos;
 
-  float hexDist(vec2 p) {
-    p = abs(p);
-    float c = dot(p, vec2(0.5, 0.8660254));
-    return max(c, p.x);
-  }
-
-  float hexGrid(vec2 uv) {
-    vec2 r = vec2(1.0, 1.7320508);
-    vec2 h = r * 0.5;
-    vec2 a = mod(uv, r) - h;
-    vec2 b = mod(uv - h, r) - h;
-    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
-    return smoothstep(0.02, 0.08, 0.5 - hexDist(gv));
-  }
-
   void main() {
     float ndv = abs(dot(normalize(vNormal), normalize(vViewDir)));
-    float fresnel = pow(1.0 - clamp(ndv, 0.0, 1.0), 2.1);
-
-    float angle = atan(vLocalPos.z, vLocalPos.x);
-    vec2 hexUv = vec2(angle * 2.55 + uTime * 0.35, vLocalPos.y * 4.4 - uTime * 0.45);
-    float hexEdge = 1.0 - hexGrid(hexUv);
-    float scan = smoothstep(0.72, 1.0, sin(vLocalPos.y * 5.2 - uTime * 4.2) * 0.5 + 0.5);
-
-    vec3 baseCol = mix(uColor, uHitColor, clamp(uHit, 0.0, 1.0));
-    float intensity = fresnel * 1.15 + hexEdge * (0.28 + fresnel * 0.65) + scan * 0.25 + uHit * 0.55;
-    float alpha = clamp(fresnel * 0.78 + hexEdge * (0.14 + fresnel * 0.35) + scan * 0.14 + uHit * 0.35, 0.0, 0.92);
+    float rim = 1.0 - clamp(ndv, 0.0, 1.0);
     float bottomFade = smoothstep(-0.98, -0.45, vLocalPos.y);
-    gl_FragColor = vec4(baseCol * (1.0 + intensity * 0.65), alpha * bottomFade);
+    // Intensidade reflete a quantidade: cheio = visível, quase vazio = quase apagado
+    float amt = 0.45 + 0.55 * clamp(uAmount, 0.0, 1.0);
+    float pulse = 0.92 + 0.08 * sin(uTime * 1.6);
+    vec3 col = mix(uColor, uHitColor, clamp(uHit, 0.0, 1.0) * 0.6);
+    float a;
+    if (uMode > 0.5) {
+      // Aro fino: linha estreita na silhueta, quase sem preenchimento
+      a = smoothstep(0.66, 0.86, rim) * 0.85 + rim * 0.05;
+    } else {
+      // Bolha suave: película translúcida, borda levemente mais clara
+      a = pow(rim, 2.6) * 0.30 + 0.025 + 0.012 * sin(vLocalPos.y * 3.0 - uTime * 1.2);
+    }
+    a = (a * amt * pulse + uHit * 0.12) * bottomFade;
+    gl_FragColor = vec4(col, clamp(a, 0.0, 0.8));
   }
 `;
 
-export function createHexShieldMesh(): HexShieldVisual {
+/** mode: 'ring' = aro fino (Tanque) | 'soft' = bolha translúcida (Curandeiro e demais). */
+export function createHexShieldMesh(mode: 'ring' | 'soft' = 'soft', color = 0x7dd3fc): HexShieldVisual {
   const uniforms = {
     uTime: { value: 0 },
     uHit: { value: 0 },
-    uColor: { value: new THREE.Color(0x38e8ff) },
-    uHitColor: { value: new THREE.Color(0xffd43b) },
+    uAmount: { value: 1 },
+    uMode: { value: mode === 'ring' ? 1 : 0 },
+    uColor: { value: new THREE.Color(color) },
+    uHitColor: { value: new THREE.Color(0xffffff) },
   };
 
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    blending: THREE.NormalBlending,
     vertexShader: SHIELD_VERT,
     fragmentShader: SHIELD_FRAG,
   });
@@ -355,6 +352,7 @@ export function createHexShieldMesh(): HexShieldVisual {
   const mesh = new THREE.Mesh(SHARED_SHIELD_GEO, mat);
   mesh.position.y = 0.98;
   mesh.visible = false;
+  mesh.renderOrder = -1; // desenha antes do resto: não cobre o rosto do boneco
   return { mesh, mat, uniforms };
 }
 
@@ -403,6 +401,14 @@ const OUTLINE_AURA_VERT = /* glsl */ `
     float rippleAmp = uMode >= 2.5 ? 0.30 : uMode >= 1.5 ? 0.26 : 0.20;
     float dist = uThickness * (0.86 + wave * rippleAmp);
     mvPos.xyz += viewNormal * dist;
+
+    // Línguas de chama (★★/★★★): o contorno estica para cima em ondas, como o ki do Dragon Ball
+    if (uMode >= 1.5) {
+      float tongue = (sin(worldPos.x * 11.0 + worldPos.z * 9.0 - t * 7.5) * 0.5 + 0.5)
+                   * (sin(worldPos.y * 6.0 - t * 5.5 + worldPos.x * 4.0) * 0.5 + 0.5);
+      vec3 upView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+      mvPos.xyz += upView * tongue * uThickness * (uMode >= 2.5 ? 3.2 : 2.2);
+    }
 
     vWorldPos = worldPos.xyz;
     vViewNormal = viewNormal;
@@ -456,11 +462,107 @@ const OUTLINE_AURA_FRAG = /* glsl */ `
       col = mix(vec3(0.72, 0.80, 0.92), vec3(0.98, 0.99, 1.0), energy * 0.65 + innerHot * 0.35);
     }
 
-    float alpha = clamp(outerFeather * (0.58 + innerHot * 0.42) * pulse * uOpacity, 0.0, 0.96);
+    // Chamas: faixas que sobem e se desfazem, deixando a aura semitransparente
+    float flameMask = 1.0;
+    if (uMode >= 1.5) {
+      float fp = vWorldPos.y * 4.6 - t * flowSpeed * 0.95 + 1.6 * sin(vWorldPos.x * 9.0 + vWorldPos.z * 7.0 + t * 1.7);
+      float tongues = sin(fp) * 0.5 + 0.5;
+      flameMask = mix(0.3, 1.0, tongues * tongues);
+    }
+
+    float alpha = clamp(outerFeather * (0.58 + innerHot * 0.42) * pulse * uOpacity * flameMask, 0.0, 0.96);
     if (alpha < 0.02) discard;
     gl_FragColor = vec4(col * (1.0 + innerHot * 0.45), alpha);
   }
 `;
+
+// Contorno de escudo: abraça a silhueta do boneco (verde, fino), com pulso ao receber e fade conforme o escudo cai
+const SHIELD_OUTLINE_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uPhase;
+  uniform float uAmount;
+  uniform float uGlow;
+  uniform vec3 uColor;
+  varying vec3 vWorldPos;
+  varying vec3 vViewNormal;
+  varying vec3 vViewDir;
+  varying float vWave;
+
+  void main() {
+    float ndv = abs(dot(normalize(vViewNormal), normalize(vViewDir)));
+    float feather = smoothstep(0.0, 0.3, ndv);
+    float inner = smoothstep(0.15, 0.55, ndv);
+    float flow = sin(vWorldPos.y * 9.0 - (uTime + uPhase) * 2.2) * 0.5 + 0.5;
+    float amt = 0.45 + 0.55 * clamp(uAmount, 0.0, 1.0);
+    float a = feather * (0.5 + inner * 0.3) * (0.78 + 0.22 * flow) * amt;
+    a += uGlow * feather * 0.5; // pulso ao aplicar o escudo
+    a = clamp(a, 0.0, 0.85);
+    if (a < 0.02) discard;
+    vec3 col = mix(uColor, vec3(1.0), clamp(inner * 0.35 + uGlow * 0.5, 0.0, 0.8));
+    gl_FragColor = vec4(col, a);
+  }
+`;
+
+export interface ShieldOutlineVisual {
+  mat: THREE.ShaderMaterial;
+  uniforms: {
+    uTime: { value: number };
+    uPhase: { value: number };
+    uMode: { value: number };
+    uThickness: { value: number };
+    uAmount: { value: number };
+    uGlow: { value: number };
+    uColor: { value: THREE.Color };
+  };
+  setVisible: (v: boolean) => void;
+  dispose: () => void;
+}
+
+/** Contorno de escudo na silhueta real do boneco (mesma técnica do contorno de estrelas, porém fino e verde). */
+export function attachShieldOutline(rigRoot: THREE.Group, color = 0x4ade80): ShieldOutlineVisual {
+  const uniforms = {
+    uTime: { value: 0 },
+    uPhase: { value: Math.random() * 10 },
+    uMode: { value: 1 },
+    uThickness: { value: 0.05 },
+    uAmount: { value: 1 },
+    uGlow: { value: 0 },
+    uColor: { value: new THREE.Color(color) },
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide,
+    blending: THREE.NormalBlending,
+    vertexShader: OUTLINE_AURA_VERT,
+    fragmentShader: SHIELD_OUTLINE_FRAG,
+  });
+  const targets: THREE.Mesh[] = [];
+  rigRoot.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && shouldOutlineMesh(obj)) targets.push(obj);
+  });
+  const meshes: THREE.Mesh[] = [];
+  for (const mesh of targets) {
+    const o = new THREE.Mesh(mesh.geometry, mat);
+    o.userData.isOutline = true;
+    o.raycast = () => {};
+    o.visible = false;
+    mesh.add(o);
+    meshes.push(o);
+  }
+  return {
+    mat,
+    uniforms,
+    setVisible: (v) => {
+      for (const m of meshes) m.visible = v;
+    },
+    dispose: () => {
+      for (const m of meshes) m.parent?.remove(m);
+      mat.dispose();
+    },
+  };
+}
 
 function shouldOutlineMesh(mesh: THREE.Mesh): boolean {
   if (mesh.userData?.isOutline) return false;
@@ -487,8 +589,8 @@ export function attachStarOutline(rigRoot: THREE.Group, stars: 1 | 2 | 3): KiAur
     uTime: { value: 0 },
     uPhase: { value: Math.random() * 10 },
     uMode: { value: stars },
-    uThickness: { value: stars === 3 ? 0.082 : stars === 2 ? 0.06 : 0.038 },
-    uOpacity: { value: stars === 3 ? 0.95 : stars === 2 ? 0.86 : 0.58 },
+    uThickness: { value: stars === 3 ? 0.115 : stars === 2 ? 0.085 : 0.038 },
+    uOpacity: { value: stars === 3 ? 0.82 : stars === 2 ? 0.66 : 0.58 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -561,6 +663,14 @@ interface PooledFlashLight {
 
 const PARTICLE_POOL_SIZE = 72;
 const FLASH_LIGHT_POOL_SIZE = 2;
+
+/** Velocidade (unidades/s) do bumerangue; baseFx usa boomerangDuration para sincronizar os impactos. */
+export const BOOMERANG_SPEED = 17;
+export function boomerangDuration(path: ReadonlyArray<readonly [number, number]>): number {
+  let total = 0;
+  for (let i = 1; i < path.length; i++) total += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+  return Math.max(0.5, total / BOOMERANG_SPEED);
+}
 
 export class VfxManager {
   private scene: THREE.Scene;
@@ -834,6 +944,156 @@ export class VfxManager {
     }
   }
 
+  /** Fumaça/chama persistente de status (queimadura, veneno, sangramento): uma baforada leve que sobe do alvo. Chamada a cada ~0,15s enquanto o status durar. */
+  public spawnStatusPuff(x: number, z: number, kind: 'fogo' | 'veneno' | 'sangue') {
+    const jx = (Math.random() - 0.5) * 0.5;
+    const jz = (Math.random() - 0.5) * 0.5;
+    if (kind === 'fogo') {
+      const hot = Math.random() < 0.45;
+      this.emitPooledParticle(x + jx, 0.35 + Math.random() * 0.9, z + jz, jx * 0.6, 1.6 + Math.random() * 1.2, jz * 0.6, hot ? 0xffd43b : 0xff5a1f, 0.42 + Math.random() * 0.3, 0.55 + Math.random() * 0.25, -0.6, getGlowTex(), 0.95);
+    } else if (kind === 'veneno') {
+      this.emitPooledParticle(x + jx, 0.4 + Math.random() * 0.9, z + jz, jx * 0.5, 0.7 + Math.random() * 0.6, jz * 0.5, Math.random() < 0.5 ? 0x4ade80 : 0xa3e635, 0.5 + Math.random() * 0.35, 0.9 + Math.random() * 0.4, 0, getGlowTex(), 0.6);
+    } else {
+      this.emitPooledParticle(x + jx, 0.9 + Math.random() * 0.5, z + jz, jx * 0.3, -0.2, jz * 0.3, 0xdc2626, 0.22 + Math.random() * 0.12, 0.6 + Math.random() * 0.2, 4.5, getGlowTex(), 0.95);
+    }
+  }
+
+  /** Planta venenosa que brota do chão, balança, solta esporos e afunda (veneno do Mago). */
+  public spawnPlant(x: number, z: number, color: number, accent: number) {
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    const stemGeo = new THREE.CylinderGeometry(0.05, 0.11, 1, 8);
+    stemGeo.translate(0, 0.5, 0);
+    const stemMat = new THREE.MeshBasicMaterial({ color: 0x2f9e44, transparent: true, opacity: 1 });
+    const stem = new THREE.Mesh(stemGeo, stemMat);
+    const bulbGeo = new THREE.SphereGeometry(0.3, 12, 10);
+    const bulbMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 });
+    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+    const leafGeo = new THREE.SphereGeometry(0.3, 8, 6);
+    leafGeo.scale(1, 0.12, 0.45);
+    const leafMat = new THREE.MeshBasicMaterial({ color: 0x3fb950, transparent: true, opacity: 1 });
+    const leaves: THREE.Mesh[] = [];
+    for (let i = 0; i < 4; i++) {
+      const leaf = new THREE.Mesh(leafGeo, leafMat);
+      leaves.push(leaf);
+      group.add(leaf);
+    }
+    const glowMat = new THREE.SpriteMaterial({ map: getGlowTex(), color: accent, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
+    const glow = new THREE.Sprite(glowMat);
+    group.add(stem, bulb, glow);
+    this.scene.add(group);
+    let spores = 0;
+    this.items.push({
+      elapsed: 0,
+      dur: 1.5,
+      update: (t) => {
+        const grow = Math.min(1, t / 0.22);
+        const ease = 1 - (1 - grow) * (1 - grow) * (1 - grow);
+        const h = 1.7 * ease;
+        const sway = Math.sin(t * 14) * 0.05 * ease;
+        stem.scale.set(1, Math.max(0.01, h), 1);
+        stem.rotation.z = sway;
+        const pulse = t > 0.3 && t < 0.85 ? Math.sin((t - 0.3) * 32) * 0.09 : 0;
+        bulb.position.set(sway * h, h + 0.12, 0);
+        bulb.scale.setScalar(Math.max(0.01, 0.4 + 0.6 * ease + pulse));
+        glow.position.copy(bulb.position);
+        glow.scale.setScalar(Math.max(0.01, 0.9 * ease));
+        leaves.forEach((leaf, i) => {
+          leaf.position.set(0, h * (0.28 + i * 0.17), 0);
+          leaf.rotation.y = (i * Math.PI) / 2 + t * 1.4;
+          leaf.rotation.z = 0.35;
+          leaf.scale.setScalar(Math.max(0.01, ease));
+        });
+        const fade = t > 0.8 ? Math.max(0, 1 - (t - 0.8) / 0.2) : 1;
+        stemMat.opacity = fade;
+        bulbMat.opacity = fade;
+        leafMat.opacity = fade;
+        glowMat.opacity = 0.8 * fade;
+        group.position.y = t > 0.8 ? -(t - 0.8) * 1.2 : 0;
+        const stage = Math.floor((t - 0.25) / 0.14);
+        if (t > 0.25 && t < 0.85 && stage > spores) {
+          spores = stage;
+          this.spawnSparks(x, h + 0.2, z, accent, 5, 2.4, true);
+          this.spawnSparks(x, h + 0.1, z, color, 3, 3.2);
+          this.spawnStatusPuff(x, z, 'veneno');
+        }
+      },
+      cleanup: () => {
+        this.scene.remove(group);
+        stemGeo.dispose();
+        stemMat.dispose();
+        bulbGeo.dispose();
+        bulbMat.dispose();
+        leafGeo.dispose();
+        leafMat.dispose();
+        glowMat.dispose();
+      },
+    });
+  }
+
+  /** Arma/escudo arremessado girando: percorre o caminho [conjurador → alvos → conjurador] e deixa rastro (bumerangue). */
+  public spawnBoomerang(path: ReadonlyArray<readonly [number, number]>, color: number, accent: number) {
+    const segs: number[] = [];
+    let total = 0;
+    for (let i = 1; i < path.length; i++) {
+      const len = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+      segs.push(len);
+      total += len;
+    }
+    const dur = boomerangDuration(path);
+    const mat = new THREE.SpriteMaterial({ map: getSlashTex(), color, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.setScalar(1.5);
+    this.scene.add(sp);
+    this.items.push({
+      elapsed: 0,
+      dur,
+      update: (t) => {
+        let d = t * total;
+        let i = 0;
+        while (i < segs.length - 1 && d > segs[i]) {
+          d -= segs[i];
+          i++;
+        }
+        const f = segs[i] > 0 ? Math.min(1, d / segs[i]) : 1;
+        const x = path[i][0] + (path[i + 1][0] - path[i][0]) * f;
+        const z = path[i][1] + (path[i + 1][1] - path[i][1]) * f;
+        sp.position.set(x, 1.25 + Math.sin(t * Math.PI) * 0.15, z);
+        mat.rotation = t * dur * 26;
+        this.emitPooledParticle(x, 1.2, z, 0, 0.3, 0, accent, 0.28, 0.28, 0, getGlowTex(), 0.8);
+      },
+      cleanup: () => {
+        this.scene.remove(sp);
+        mat.dispose();
+      },
+    });
+  }
+
+  /** Raio irregular horizontal entre dois pontos (partículas pooled em zigue-zague). Usado por raios encadeados. */
+  public spawnBolt(fromX: number, fromZ: number, toX: number, toZ: number, color: number) {
+    const dx = toX - fromX;
+    const dz = toZ - fromZ;
+    const len = Math.hypot(dx, dz) || 1;
+    const px = -dz / len;
+    const pz = dx / len;
+    const n = 9;
+    for (let i = 0; i <= n; i++) {
+      const f = i / n;
+      const jit = i === 0 || i === n ? 0 : (Math.random() - 0.5) * 0.7;
+      const x = fromX + dx * f + px * jit;
+      const z = fromZ + dz * f + pz * jit;
+      const y = 1.25 + (Math.random() - 0.5) * 0.35;
+      this.emitPooledParticle(x, y, z, 0, 0, 0, i % 2 ? 0xffffff : color, 0.34, 0.24 + Math.random() * 0.1, 0, getGlowTex(), 1);
+    }
+  }
+
+  /** Gotas caindo do alto sobre um ponto (chuva curativa). */
+  public spawnRain(x: number, z: number, color: number, count = 6) {
+    for (let i = 0; i < Math.min(count, 10); i++) {
+      this.emitPooledParticle(x + (Math.random() - 0.5) * 1.4, 3 + Math.random() * 1.2, z + (Math.random() - 0.5) * 1.4, 0, -7 - Math.random() * 2, 0, color, 0.2, 0.42, 0, getGlowTex(), 0.9);
+    }
+  }
+
   /** 01 | ATAQUE FÍSICO — Arco de corte em meia-lua usando SHARED_QUAD_GEO! */
   public spawnSlash(x: number, z: number, color: number, heavy = false) {
     const count = heavy ? 2 : 1;
@@ -1089,6 +1349,47 @@ export class VfxManager {
         this.scene.remove(group);
         matCore.dispose();
         matGlow.dispose();
+      },
+    });
+  }
+
+  /** Executa `fn` após `delay` segundos (respeita a velocidade do jogo; sem timers soltos). */
+  public spawnDelayed(delay: number, fn: () => void) {
+    this.items.push({ elapsed: 0, dur: Math.max(0.01, delay), update: () => {}, cleanup: fn });
+  }
+
+  /** Fusão: 3 orbes em espiral convergem para o boneco e se unem num só ponto (antes do flash). */
+  public spawnConvergence(x: number, z: number, color: number, dur = 0.55) {
+    const tex = getGlowTex();
+    const orbs: THREE.Sprite[] = [];
+    const mats: THREE.SpriteMaterial[] = [];
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.SpriteMaterial({ map: tex, color: i === 0 ? 0xffffff : color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(x, 1, z);
+      this.scene.add(sp);
+      orbs.push(sp);
+      mats.push(mat);
+    }
+    const base = Math.random() * Math.PI * 2;
+    this.items.push({
+      elapsed: 0,
+      dur,
+      update: (t) => {
+        const e = t * t; // acelera ao se aproximar
+        const r = 2.4 * (1 - e);
+        for (let i = 0; i < 3; i++) {
+          const a = base + (i * Math.PI * 2) / 3 + t * 5.5;
+          orbs[i].position.set(x + Math.cos(a) * r, 0.5 + 0.7 * e + Math.sin(t * 9 + i) * 0.1, z + Math.sin(a) * r);
+          orbs[i].scale.setScalar(0.7 + e * 0.9);
+          mats[i].opacity = Math.min(1, t * 6) * 0.95;
+        }
+      },
+      cleanup: () => {
+        for (let i = 0; i < 3; i++) {
+          this.scene.remove(orbs[i]);
+          mats[i].dispose();
+        }
       },
     });
   }

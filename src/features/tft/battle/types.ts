@@ -78,14 +78,6 @@ export const SYNERGY_INFO: Record<
   },
 };
 
-export const ULTIMATE_INFO: Record<ClassId, { nome: string; desc: string }> = {
-  tanque: { nome: 'Bastião', desc: 'Ganha escudo de 30% do PV máximo e causa onda de choque nos inimigos adjacentes.' },
-  guerreiro: { nome: 'Golpe Devastador', desc: 'Desfere um golpe dourado de 2,2x o dano de ataque no alvo.' },
-  assassino: { nome: 'Execução Sombria', desc: 'Salta nas costas do inimigo mais ferido com crítico garantido de 1,55x.' },
-  mago: { nome: 'Super Rasengan', desc: 'Lança uma esfera de energia que explode em área (alvo + hexágonos vizinhos).' },
-  curandeiro: { nome: 'Luz Sagrada', desc: 'Envia um feixe verde que cura muito o aliado mais ferido e concede escudo.' },
-};
-
 export function computeSynergies(pieces: ReadonlyArray<{ char: Character }>): SynergyBonus[] {
   const counts = new Map<ClassId, Set<string>>();
   for (const p of pieces) {
@@ -183,6 +175,12 @@ export interface CombatUnit {
   poisonTimer: number;
   poisonDps: number;
   poisonAcc: number;
+  /** Veneno vermelho (sangramento) em vez de verde: só muda o visual. */
+  poisonBleed: boolean;
+  /** Queimadura: dano mágico contínuo (a cada 0,5s) que também reduz em 30% a cura recebida. */
+  burnTimer: number;
+  burnDps: number;
+  burnAcc: number;
   hasteTimer: number;
   hasteBonus: number;
   slowTimer: number;
@@ -221,6 +219,12 @@ export interface TftBattleState {
   leapDone: boolean;
   /** 0 = normal, 1 = Morte Súbita (+40% dano aos 25s), 2 = Morte Súbita II (+80% dano aos 55s) */
   overtimeTier: 0 | 1 | 2;
+  /** Segundo em que a rampa final (dano verdadeiro, dreno de PV, anti-cura total) começa. Padrão 90s; cai para ~45s em impasse. */
+  rampStart: number;
+  /** Velocidade da rampa final (1 = normal; >1 em impasse). */
+  rampBoost: number;
+  /** Amostras (1/s) do PV+escudo total dos dois times, usadas para detectar impasse. */
+  stallLog: Array<{ t: number; total: number }>;
 }
 
 // Vida cresce mais que o ataque por estrela (como no TFT do LoL) para as lutas durarem mais; defesa também escala.
@@ -235,26 +239,42 @@ export const OVERTIME_TIER1_PCT = 25;
 export const OVERTIME_TIER2_PCT = 60;
 export const OVERTIME_RAMP_START = 90;
 
-/** Multiplicador de dano da Morte Súbita: +25% (40s), +60% (60s) e, após 90s, +4% a cada segundo. */
-export function overtimeDamageMult(state: { overtimeTier: 0 | 1 | 2; elapsed: number }): number {
-  if (state.elapsed > OVERTIME_RAMP_START) return 1 + OVERTIME_TIER2_PCT / 100 + (state.elapsed - OVERTIME_RAMP_START) * 0.04;
+/** Estado mínimo lido pelas funções de Morte Súbita (rampStart/rampBoost opcionais). */
+type OvertimeClock = { elapsed: number; rampStart?: number; rampBoost?: number };
+
+/** Anti-cura crescente: a cura/escudo perde 2% de eficácia por segundo a partir de HEAL_DECAY_START (mínimo 10%). */
+export const HEAL_DECAY_START = 30;
+
+/** Segundos "efetivos" de rampa final (0 antes de rampStart; em impasse passa mais rápido). */
+export function overtimeRampTime(state: OvertimeClock): number {
+  const start = state.rampStart ?? OVERTIME_RAMP_START;
+  return Math.max(0, (state.elapsed - start) * (state.rampBoost ?? 1));
+}
+
+/** Multiplicador de dano da Morte Súbita: +25% (40s), +60% (60s) e, na rampa final, +4% a cada segundo efetivo. */
+export function overtimeDamageMult(state: OvertimeClock & { overtimeTier: 0 | 1 | 2 }): number {
+  const ramp = overtimeRampTime(state);
+  if (ramp > 0) return 1 + OVERTIME_TIER2_PCT / 100 + ramp * 0.04;
   return state.overtimeTier === 2 ? 1 + OVERTIME_TIER2_PCT / 100 : state.overtimeTier === 1 ? 1 + OVERTIME_TIER1_PCT / 100 : 1;
 }
 
-/** Multiplicador de cura: normal até 90s, depois cai 2,5% por segundo (mínimo 10%). */
-export function overtimeHealMult(state: { elapsed: number }): number {
-  return state.elapsed > OVERTIME_RAMP_START ? Math.max(0.1, 1 - (state.elapsed - OVERTIME_RAMP_START) * 0.025) : 1;
+/** Multiplicador de cura/escudo/roubo de vida: cai 2%/s desde 30s e, na rampa final, mais 2,5%/s efetivo (mínimo 10%). */
+export function overtimeHealMult(state: OvertimeClock): number {
+  const decay = 1 - Math.max(0, state.elapsed - HEAL_DECAY_START) * 0.02;
+  const ramp = 1 - overtimeRampTime(state) * 0.025;
+  return Math.max(0.1, Math.min(decay, ramp));
 }
 
-/** Fração (0–1) do dano que vira dano verdadeiro (ignora armadura e escudo): sobe de 0 a 1 nos 10s seguintes a OVERTIME_RAMP_START. */
-export function overtimeTrueFrac(state: { elapsed: number }): number {
-  return Math.max(0, Math.min(1, (state.elapsed - OVERTIME_RAMP_START) / 10));
+/** Fração (0–1) do dano que vira dano verdadeiro (ignora armadura e escudo): sobe de 0 a 1 nos 10s efetivos da rampa final. */
+export function overtimeTrueFrac(state: OvertimeClock): number {
+  return Math.max(0, Math.min(1, overtimeRampTime(state) / 10));
 }
 
-/** Perda de PV por segundo (fração do PV máximo) depois de OVERTIME_RAMP_START: 0,4%/s e dobra a cada 10s. Garante que toda luta termina. */
-export function overtimeDrainRate(state: { elapsed: number }): number {
-  if (state.elapsed <= OVERTIME_RAMP_START) return 0;
-  return 0.004 * (1 + (state.elapsed - OVERTIME_RAMP_START) / 10);
+/** Perda de PV por segundo (fração do PV máximo) na rampa final: 0,4%/s e dobra a cada 10s efetivos. Garante que toda luta termina. */
+export function overtimeDrainRate(state: OvertimeClock): number {
+  const ramp = overtimeRampTime(state);
+  if (ramp <= 0) return 0;
+  return 0.004 * (1 + ramp / 10);
 }
 
 /** Teto do escudo total de uma unidade (fração do PV máximo): escudos novos renovam até o teto, nunca acumulam sem limite. */
@@ -275,7 +295,7 @@ export function addShield(state: { elapsed: number }, target: { shield: number; 
 
 /** Morte Súbita total: escudos murcham e todos perdem PV por segundo (% do máximo), cada vez mais rápido. */
 export function applyOvertimeDrain(state: TftBattleState, u: CombatUnit, dt: number) {
-  if (!u.alive || state.elapsed <= OVERTIME_RAMP_START) return;
+  if (!u.alive || overtimeRampTime(state) <= 0) return;
   if (u.shield > 0) u.shield = Math.max(0, u.shield - (u.maxHp * 0.01 + u.shield * 0.25) * dt);
   u.hp = Math.max(0, u.hp - u.maxHp * overtimeDrainRate(state) * dt);
   if (u.hp <= 0) {
@@ -333,7 +353,8 @@ export function applyDamage(
   // Roubo de vida do atacante (ex.: Fúria Berserker + itens como Devorador de Carolinas)
   if (opts.attacker && opts.attacker.alive && (opts.attacker.lifestealTimer > 0 || opts.attacker.itemLifesteal > 0)) {
     const ratio = Math.max(opts.attacker.lifestealTimer > 0 ? opts.attacker.lifestealRatio : 0, opts.attacker.itemLifesteal);
-    const leach = Math.round(dmg * ratio);
+    // Roubo de vida também sofre a anti-cura crescente
+    const leach = Math.round(dmg * ratio * overtimeHealMult(state));
     if (leach > 0) {
       opts.attacker.hp = Math.min(opts.attacker.maxHp, opts.attacker.hp + leach);
     }
@@ -355,6 +376,21 @@ export function applyDamage(
   return dmg;
 }
 
+/** Veneno (ou sangramento): dano contínuo a cada 0,75s. Reaplicar renova a duração e mantém o maior dano por segundo. */
+export function applyPoison(target: CombatUnit, sec: number, dps: number, bleed = false) {
+  if (!target.alive) return;
+  target.poisonTimer = Math.max(target.poisonTimer, sec);
+  target.poisonDps = Math.max(target.poisonDps, dps);
+  target.poisonBleed = bleed;
+}
+
+/** Queimadura: dano contínuo a cada 0,5s e -30% de cura recebida enquanto durar. */
+export function applyBurn(target: CombatUnit, sec: number, dps: number) {
+  if (!target.alive) return;
+  target.burnTimer = Math.max(target.burnTimer, sec);
+  target.burnDps = Math.max(target.burnDps, dps);
+}
+
 export function applyStun(state: TftBattleState, target: CombatUnit, dur: number) {
   if (!target.alive) return;
   target.stunTimer = Math.max(target.stunTimer, dur * (1 - target.stunResist));
@@ -365,7 +401,8 @@ export function applyHeal(state: TftBattleState, from: CombatUnit, target: Comba
   if (!target.alive) return;
   // Cura geral reduzida em 35% para evitar lutas infinitas mantendo os curandeiros relevantes
   // Depois de 90s a cura cai progressivamente (anti-cura da Morte Súbita)
-  const healMult = overtimeHealMult(state);
+  // Queimadura reduz a cura recebida em 30%
+  const healMult = overtimeHealMult(state) * (target.burnTimer > 0 ? 0.7 : 1);
   const finalHeal = Math.max(1, Math.round(amount * 0.65 * healMult));
   const finalShield = Math.round(shieldBonus * 0.65 * healMult);
   target.hp = Math.min(target.maxHp, target.hp + finalHeal);

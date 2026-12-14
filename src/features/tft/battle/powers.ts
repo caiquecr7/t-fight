@@ -77,35 +77,6 @@ export interface SuperPowerDef {
   tag: string;
 }
 
-/** Habilidade base padrão da classe (legado: hoje cada carta usa uma skill do pool, ver baseSkills.ts). */
-export const CLASS_BASE_ULT: Record<ClassId, { icon: string; nome: string; desc: string }> = {
-  mago: {
-    icon: '🌀',
-    nome: 'Esfera Arcana',
-    desc: 'Lança uma bola de energia que explode no alvo e inimigos vizinhos.',
-  },
-  guerreiro: {
-    icon: '⚔️',
-    nome: 'Golpe Pesado',
-    desc: 'Espadada dourada de alto impacto no alvo atual.',
-  },
-  tanque: {
-    icon: '🛡️',
-    nome: 'Escudo Hextech',
-    desc: 'Gera escudo de 38% do PV máx. e onda de choque nos inimigos próximos.',
-  },
-  assassino: {
-    icon: '⚡',
-    nome: 'Golpe Sombrio',
-    desc: 'Salta no inimigo mais ferido com crítico garantido e relâmpago.',
-  },
-  curandeiro: {
-    icon: '💚',
-    nome: 'Luz Curativa',
-    desc: 'Feixe de cura forte + pequeno escudo no aliado mais ferido.',
-  },
-};
-
 export const SUPER_POWERS: Record<PowerId, SuperPowerDef> = {
   // ==================== MAGO (11) ====================
   'mago-rasengan': {

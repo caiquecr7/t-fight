@@ -3,7 +3,7 @@
 import { castBaseSkill } from './baseSkills';
 import { hexDistance, hexKey, hexNeighbors, hexToWorld } from './hex';
 import { SUPER_POWERS } from './powers';
-import { applyDamage, applyHeal, applyStun, occupiedSet, type CombatUnit, type TftBattleState } from './types';
+import { addShield, applyBurn, applyDamage, applyHeal, applyPoison, applyStun, occupiedSet, type CombatUnit, type TftBattleState } from './types';
 
 export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: CombatUnit[], allies: CombatUnit[]) {
   u.mana = 0;
@@ -128,8 +128,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
       for (const e of picks) {
         state.events.push({ kind: 'projectile', fromX: u.x, fromZ: u.z, toX: e.x, toZ: e.z, color: 0xff6b4a, isCrit: true, isMagic: true });
         applyDamage(state, e, u.atk * 1.55 * u.spellPower, { crit: false, magic: true, attacker: u });
-        e.poisonTimer = Math.max(e.poisonTimer, 5.0);
-        e.poisonDps = Math.max(e.poisonDps, Math.round(u.atk * 0.95 * u.spellPower));
+        applyBurn(e, 5.0, Math.round(u.atk * 0.95 * u.spellPower));
       }
       break;
     }
@@ -147,7 +146,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
       const shielded = [u, ...aliveAllies.filter((a) => a.uid !== u.uid).slice(0, 2)];
       for (const a of shielded) {
         const gain = Math.round(a.maxHp * 0.36);
-        a.shield += gain;
+        addShield(state, a, gain);
         state.events.push({ kind: 'shield-pop', x: a.x, z: a.z, uid: a.uid });
       }
       const topEnemy = aliveEnemies.slice().sort((a, b) => b.atk - a.atk)[0];
@@ -222,7 +221,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
     }
     case 'gue-imortal': {
       const gain = Math.round(u.maxHp * 0.55);
-      u.shield += gain;
+      addShield(state, u, gain);
       u.lifestealTimer = Math.max(u.lifestealTimer, 5.0);
       u.lifestealRatio = Math.max(u.lifestealRatio, 0.5);
       state.events.push({ kind: 'shield-pop', x: u.x, z: u.z, uid: u.uid });
@@ -249,8 +248,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
       for (const e of affected) {
         const dmg = applyDamage(state, e, u.atk * 2.1, { crit: true, attacker: u });
         state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: e.uid, crit: true, heavy: true, dmg });
-        e.poisonTimer = Math.max(e.poisonTimer, 5.0);
-        e.poisonDps = Math.max(e.poisonDps, Math.round(u.atk * 1.05));
+        applyPoison(e, 5.0, Math.round(u.atk * 1.05), true);
       }
       break;
     }
@@ -263,7 +261,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
     }
     case 'gue-contra': {
       const gain = Math.round(u.maxHp * 0.45);
-      u.shield += gain;
+      addShield(state, u, gain);
       u.thornsTimer = Math.max(u.thornsTimer, 4.5);
       u.thornsRatio = Math.max(u.thornsRatio, 0.65);
       state.events.push({ kind: 'shield-pop', x: u.x, z: u.z, uid: u.uid });
@@ -278,7 +276,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
     // ==================== TANQUE (11) ====================
     case 'tan-bastiao': {
       const gain = Math.round(u.maxHp * 0.8);
-      u.shield += gain;
+      addShield(state, u, gain);
       state.events.push({ kind: 'shield-pop', x: u.x, z: u.z, uid: u.uid });
       state.events.push({ kind: 'shockwave', x: u.x, z: u.z, color: 0x38bdf8, radius: 3.8 });
       state.events.push({ kind: 'dmg-number', x: u.x, z: u.z, value: gain, style: 'shield' });
@@ -299,7 +297,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
     }
     case 'tan-espinhos': {
       const gain = Math.round(u.maxHp * 0.55);
-      u.shield += gain;
+      addShield(state, u, gain);
       u.thornsTimer = Math.max(u.thornsTimer, 6.0);
       u.thornsRatio = Math.max(u.thornsRatio, 0.85);
       state.events.push({ kind: 'shield-pop', x: u.x, z: u.z, uid: u.uid });
@@ -309,7 +307,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
     case 'tan-muralha': {
       for (const a of aliveAllies) {
         const gain = Math.round(a.maxHp * 0.48);
-        a.shield += gain;
+        addShield(state, a, gain);
         state.events.push({ kind: 'shield-pop', x: a.x, z: a.z, uid: a.uid });
         state.events.push({ kind: 'dmg-number', x: a.x, z: a.z, value: gain, style: 'shield' });
       }
@@ -318,7 +316,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
     case 'tan-regeneracao': {
       const gain = Math.round(u.maxHp * 0.5);
       const healAmt = Math.round(u.maxHp * 0.48);
-      u.shield += gain;
+      addShield(state, u, gain);
       applyHeal(state, u, u, healAmt);
       state.events.push({ kind: 'shield-pop', x: u.x, z: u.z, uid: u.uid });
       break;
@@ -326,7 +324,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
     case 'tan-impacto': {
       if (!target) break;
       lungeAt(target);
-      u.shield += Math.round(u.maxHp * 0.45);
+      addShield(state, u, Math.round(u.maxHp * 0.45));
       const affected = aliveEnemies.filter((e) => hexDistance(target.hex, e.hex) <= 1);
       const raw = u.atk * 1.15 + u.def * 3.3;
       for (const e of affected) {
@@ -337,7 +335,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
       break;
     }
     case 'tan-ira-colosso': {
-      u.shield += Math.round(u.maxHp * 0.45);
+      addShield(state, u, Math.round(u.maxHp * 0.45));
       state.events.push({ kind: 'shockwave', x: u.x, z: u.z, color: 0x38bdf8, radius: 3.6 });
       for (const e of aliveEnemies) {
         if (hexDistance(u.hex, e.hex) <= 2) {
@@ -359,7 +357,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
       break;
     }
     case 'tan-vampiro': {
-      u.shield += Math.round(u.maxHp * 0.3);
+      addShield(state, u, Math.round(u.maxHp * 0.3));
       let totalDrained = 0;
       for (const e of aliveEnemies) {
         if (hexDistance(u.hex, e.hex) <= 2) {
@@ -372,7 +370,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
     case 'tan-grito-guerra': {
       state.events.push({ kind: 'shockwave', x: u.x, z: u.z, color: 0xffd43b, radius: 4.5 });
       for (const a of aliveAllies) {
-        a.shield += Math.round(a.maxHp * 0.35);
+        addShield(state, a, Math.round(a.maxHp * 0.35));
         a.hasteTimer = Math.max(a.hasteTimer, 4.0);
         a.hasteBonus = Math.max(a.hasteBonus, 0.6);
         state.events.push({ kind: 'shield-pop', x: a.x, z: a.z, uid: a.uid });
@@ -380,7 +378,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
       break;
     }
     case 'tan-martelo-trovao': {
-      u.shield += Math.round(u.maxHp * 0.5);
+      addShield(state, u, Math.round(u.maxHp * 0.5));
       state.events.push({ kind: 'shield-pop', x: u.x, z: u.z, uid: u.uid });
       const picks = aliveEnemies.slice().sort((a, b) => hexDistance(u.hex, a.hex) - hexDistance(u.hex, b.hex)).slice(0, 4);
       for (const e of picks) {
@@ -421,8 +419,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
       for (const e of picks) {
         const dmg = applyDamage(state, e, u.atk * 1.7, { crit: true, attacker: u });
         state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: e.uid, crit: true, heavy: false, dmg });
-        e.poisonTimer = Math.max(e.poisonTimer, 4.5);
-        e.poisonDps = Math.max(e.poisonDps, Math.round(u.atk * 1.2));
+        applyPoison(e, 4.5, Math.round(u.atk * 1.2));
       }
       break;
     }
@@ -457,7 +454,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
       break;
     }
     case 'ass-sombra': {
-      u.shield += Math.round(u.maxHp * 0.5);
+      addShield(state, u, Math.round(u.maxHp * 0.5));
       u.hasteTimer = Math.max(u.hasteTimer, 5.0);
       u.hasteBonus = Math.max(u.hasteBonus, 0.9);
       state.events.push({ kind: 'shield-pop', x: u.x, z: u.z, uid: u.uid });
@@ -481,8 +478,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
     case 'ass-bomba-toxica': {
       state.events.push({ kind: 'shockwave', x: u.x, z: u.z, color: 0x4ade80, radius: 5.0 });
       for (const e of aliveEnemies) {
-        e.poisonTimer = Math.max(e.poisonTimer, 4.5);
-        e.poisonDps = Math.max(e.poisonDps, Math.round(u.atk * 0.95));
+        applyPoison(e, 4.5, Math.round(u.atk * 0.95));
         e.slowTimer = Math.max(e.slowTimer, 3.5);
       }
       break;
@@ -507,7 +503,7 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
       break;
     }
     case 'ass-lamina-noturna': {
-      u.shield += Math.round(u.maxHp * 0.35);
+      addShield(state, u, Math.round(u.maxHp * 0.35));
       u.lifestealTimer = Math.max(u.lifestealTimer, 5.0);
       u.lifestealRatio = Math.max(u.lifestealRatio, 0.8);
       state.events.push({ kind: 'shield-pop', x: u.x, z: u.z, uid: u.uid });

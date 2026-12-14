@@ -14,7 +14,7 @@ import { equipItem, type ItemId } from '../battle/items';
 export const TFT_MIN_LEVEL = 3;
 export const TFT_MAX_LEVEL = 10;
 export const TFT_BENCH_SLOTS = 12;
-export const TFT_SHOP_SIZE = 5;
+export const TFT_SHOP_SIZE = 6;
 export const TFT_START_HP = 100;
 export const TFT_REROLL_COST = 2;
 export const TFT_XP_COST = 4;

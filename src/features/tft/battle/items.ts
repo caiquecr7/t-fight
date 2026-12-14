@@ -46,6 +46,8 @@ export interface ItemDef {
   kind: 'base' | 'combo';
   /** Efeito em palavras (o que o item realmente faz). */
   desc: string;
+  /** Combinados: resumo curtinho do efeito (aparece na receita do componente). */
+  resumo?: string;
   /** Piada interna exibida em itálico. */
   piada: string;
   /** Cor de destaque da cartinha (CSS). */
@@ -90,6 +92,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     id: 'queijadinha', nome: 'Queijadinha Forte', icone: '🥮', kind: 'combo', cor: '#facc15',
     recipe: ['queijo', 'tijolo'], skill: 'hb-tan-guarda',
     desc: '+25% de PV e defesa, escudo inicial de 12% do PV e regenera 0,8% do PV por segundo. Skill: Guarda Fraterna.',
+    resumo: 'Tanque: +PV, +DEF, escudo e regen',
     piada: 'Parece doce, mas tem um tijolo dentro.',
     mods: { hpPct: 0.25, defPct: 0.25, shieldPct: 0.12, regenPct: 0.008 },
   },
@@ -97,6 +100,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     id: 'arquitetura', nome: 'Arquitetura Quebrada', icone: '🏚️', kind: 'combo', cor: '#fb923c',
     recipe: ['tijolo', 'chave'], skill: 'hb-gue-quebra',
     desc: '+22% de defesa, +22% de vel. de ataque e +10% de ataque. Skill: Quebra-Escudo.',
+    resumo: 'Bate rápido e quebra escudos',
     piada: 'Nada fica em pé: nem a parede, nem o escudo do inimigo.',
     mods: { defPct: 0.22, aspdPct: 0.22, atkPct: 0.1 },
   },
@@ -104,6 +108,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     id: 'engenharia', nome: 'Engenharia Reversa', icone: '⚙️', kind: 'combo', cor: '#22d3ee',
     recipe: ['chave', 'pendrive'], skill: 'hb-tan-represalia',
     desc: '+20% de vel. de ataque, +20 de mana inicial e devolve 25% do dano recebido. Skill: Represália.',
+    resumo: 'Devolve 25% do dano e enche mana',
     piada: 'Desmontou o inimigo pra entender, e agora devolve o golpe.',
     mods: { aspdPct: 0.2, mana: 20, thorns: 0.25 },
   },
@@ -111,6 +116,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     id: 'linux', nome: 'Linux', icone: '🐧', kind: 'combo', cor: '#4ade80',
     recipe: ['pendrive', 'queijo'], skill: 'hb-mago-raio',
     desc: '+35 de mana inicial, +30% de poder mágico e cura, regenera 0,6% do PV/s e sofre 50% menos atordoamento. Skill: Raio Encadeado.',
+    resumo: 'Mago: muita mana, +poder, cura e raio',
     piada: 'Nunca trava. Só o dono sabe como funciona.',
     mods: { mana: 35, spellPct: 0.3, healPct: 0.3, regenPct: 0.006, stunResist: 0.5 },
   },
@@ -118,6 +124,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     id: 'kipa', nome: 'Kipa da Nike', icone: '👟', kind: 'combo', cor: '#f472b6',
     recipe: ['chinelo', 'chave'], skill: 'hb-ass-passo',
     desc: '+18% de ataque, +28% de vel. de ataque e +12% de chance de crítico. Skill: Passo das Sombras.',
+    resumo: 'Assassino: +ataque, +velocidade, +crítico',
     piada: 'Original importada do Paraguai, mas corre igual.',
     mods: { atkPct: 0.18, aspdPct: 0.28, critChance: 0.12 },
   },
@@ -125,6 +132,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     id: 'devorador', nome: 'Devorador de Carolinas', icone: '🍩', kind: 'combo', cor: '#c084fc',
     recipe: ['chinelo', 'queijo'], skill: 'hb-gue-sangria',
     desc: '+22% de ataque, +15% de PV e rouba 18% do dano causado como vida. Skill: Corte Sangrento.',
+    resumo: 'Rouba vida ao bater, +ataque, +PV',
     piada: 'Quanto mais bate, mais engorda. Ninguém sabe o que ele faz com as carolinas.',
     mods: { atkPct: 0.22, hpPct: 0.15, lifesteal: 0.18 },
   },

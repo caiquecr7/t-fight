@@ -1,5 +1,5 @@
 // Visuais 2D dos itens: ícone (emoji sobre degradê), mini ícones nas cartas do banco e tooltip com efeito + receita.
-// Os itens do inventário flutuam dentro da cena 3D (ver Arena3D.setFloatingItems).
+// O inventário fica no trilho de itens (ItemRail); os equipados aparecem na barra do boneco (Arena3D.applyUnitItems).
 
 import type { CSSProperties } from 'react';
 import { COMBO_ITEM_IDS, ITEMS, type ItemId } from '../battle/items';
@@ -33,33 +33,83 @@ export function ItemChips({ items, size = 18 }: { items?: ReadonlyArray<ItemId>;
   );
 }
 
-/** Tooltip flutuante: nome, efeito, piada e receita (combinado) ou com o que combina (componente). */
-export function ItemTooltip({ id, x, y }: { id: ItemId; x: number; y: number }) {
+/**
+ * Tooltip principal: SÓ o que o item dá (nome, efeito, piada pequena). Ao lado abre um popup menor com as receitas
+ * ("+ B = C" no componente, "Feito de" no combinado). `preview` = prévia ao arrastar um item sobre outro que combina.
+ */
+export function ItemTooltip({ id, x, y, preview = false, nota, inventario }: { id: ItemId; x: number; y: number; preview?: boolean; nota?: string; inventario?: ReadonlyArray<ItemId> }) {
   const def = ITEMS[id];
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
-  const w = 240;
-  let left = x + 18;
-  if (left + w > vw - 8) left = Math.max(8, x - w - 18);
-  const top = Math.max(8, Math.min(vh - 190, y - 20));
-  const uses = def.kind === 'base' ? COMBO_ITEM_IDS.filter((c) => ITEMS[c].recipe?.includes(id as never)) : [];
+  const w = 280;
+  const sideW = 300;
+  const flip = x + 18 + w + 8 + sideW > vw - 8;
+  const left = flip ? Math.max(8, x - w - 18) : x + 18;
+  const top = Math.max(8, Math.min(vh - 300, y - 20));
+  const sideLeft = flip ? Math.max(8, left - sideW - 8) : left + w + 8;
+  // Componente: uma linha por combinado possível (este + outro = resultado)
+  const recipes = def.kind === 'base' ? COMBO_ITEM_IDS.filter((c) => (ITEMS[c].recipe as readonly ItemId[] | undefined)?.includes(id)) : [];
   return (
-    <div className="tft-item-tip" data-kind={def.kind} style={{ left, top }}>
-      <strong>
-        {def.icone} {def.nome}
-      </strong>
-      {def.recipe && (
-        <span className="tft-item-tip__rec">
-          {ITEMS[def.recipe[0]].icone} {ITEMS[def.recipe[0]].nome} + {ITEMS[def.recipe[1]].icone} {ITEMS[def.recipe[1]].nome}
-        </span>
+    <>
+      <div className="tft-item-tip" data-kind={def.kind} style={{ left, top, width: w }}>
+        {preview && <small className="tft-item-tip__pre">Vai virar</small>}
+        <div className="tft-item-tip__head">
+          <ItemIcon id={id} size={36} />
+          <strong>{def.nome}</strong>
+        </div>
+        <span className="tft-item-tip__desc">{def.desc}</span>
+        <em>“{def.piada}”</em>
+        {nota && <small className="tft-item-tip__pre">{nota}</small>}
+      </div>
+      {!preview && (def.recipe || recipes.length > 0) && (
+        <div className="tft-item-tip tft-item-tip--side" data-kind={def.kind} style={{ left: sideLeft, top, width: sideW }}>
+          {def.recipe && (
+            <div className="tft-item-tip__sec">
+              <small>Feito de</small>
+              <div className="tft-item-tip__line">
+                <ItemIcon id={def.recipe[0]} size={26} />
+                <span>{ITEMS[def.recipe[0]].nome}</span>
+              </div>
+              <div className="tft-item-tip__line">
+                <b>+</b>
+                <ItemIcon id={def.recipe[1]} size={26} />
+                <span>{ITEMS[def.recipe[1]].nome}</span>
+              </div>
+            </div>
+          )}
+          {recipes.length > 0 && (
+            <div className="tft-item-tip__sec">
+              <small>Combina com</small>
+              {recipes.map((c) => {
+                const other = (ITEMS[c].recipe as readonly ItemId[]).find((r) => r !== id) ?? id;
+                // Já dá para fazer? (tem o outro componente no inventário; se for o mesmo item, precisa de 2)
+                const tem = (inventario ?? []).filter((x) => x === other).length >= (other === id ? 2 : 1);
+                return (
+                  <div
+                    key={c}
+                    className="tft-item-tip__recipe"
+                    data-pronto={tem || undefined}
+                    data-apagado={inventario && !tem ? true : undefined}
+                    style={{ '--dica-cor': ITEMS[c].cor } as CSSProperties}
+                  >
+                    <div className="tft-item-tip__line">
+                      <b>+</b>
+                      <ItemIcon id={other} size={24} />
+                      <span>{ITEMS[other].nome}</span>
+                    </div>
+                    <div className="tft-item-tip__line tft-item-tip__line--res">
+                      <b>=</b>
+                      <ItemIcon id={c} size={24} />
+                      <span className="tft-item-tip__res">{ITEMS[c].nome}</span>
+                    </div>
+                    <span className="tft-item-tip__resumo">{ITEMS[c].resumo ?? ITEMS[c].desc}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
-      <span>{def.desc}</span>
-      {uses.length > 0 && (
-        <span className="tft-item-tip__rec">
-          Combina: {uses.map((c) => `${ITEMS[ITEMS[c].recipe!.find((r) => r !== id) ?? id].icone} → ${ITEMS[c].icone} ${ITEMS[c].nome}`).join(' · ')}
-        </span>
-      )}
-      <em>“{def.piada}”</em>
-    </div>
+    </>
   );
 }

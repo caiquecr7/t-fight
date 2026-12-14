@@ -8,6 +8,7 @@ import type { Character } from '../../../core/characters';
 import { CLASSES, tierOf } from '../../../core/classes';
 import { usePool } from '../../characters/pool';
 import { ClassIcon } from '../../../ui/battleFx';
+import { SynergyRail } from '../components/SynergyRail';
 import { AvatarContext, botAvatars, type AvatarMap } from '../../../ui/avatar';
 import { loadPerfil } from '../../room/client/storage';
 import { initials } from '../../../ui/field';
@@ -64,7 +65,6 @@ import {
   type ShopSlot,
 } from '../economy/economy';
 import {
-  computeSynergies,
   createBattleState,
   type BenchPiece,
   type PlacedPiece,
@@ -84,6 +84,7 @@ import { TftArenaIntroBanner } from '../components/TftArenaIntroBanner';
 import { buildTftEntrants, TFT_ME, TftLiarsDraftView } from '../components/TftLiarsDraftView';
 import { AwakeningModal } from '../components/AwakeningModal';
 import { OvertimeBanner, type OvertimeNotice } from '../components/OvertimeBanner';
+import { ItemRail } from '../components/ItemRail';
 import { ItemChips, ItemTooltip } from '../components/ItemVisuals';
 import { equipItem, combineItems, ITEM_INVENTORY_MAX, rollRoundItemDrops, type ItemId } from '../battle/items';
 import { PoolModal } from '../components/PoolModal';
@@ -290,6 +291,9 @@ function TftArenaView({
   /** Itens soltos no inventário (prateleira lateral). */
   const [items, setItems] = useState<ItemId[]>([]);
   const [itemTip, setItemTip] = useState<{ id: ItemId; x: number; y: number } | null>(null);
+  const [itemPreview, setItemPreview] = useState<{ id: ItemId; x: number; y: number } | null>(null);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
   const itemsRef = useRef(items);
   itemsRef.current = items;
   /** Super Poderes ★★★ escolhidos pelo jogador (chave = char.id). */
@@ -538,13 +542,14 @@ function TftArenaView({
   const resolveItemTarget = useCallback((x: number, y: number): string | null => {
     const benchEl = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-bench-uid]');
     if (benchEl) return benchEl.getAttribute('data-bench-uid');
+    if (phaseRef.current === 'combat') return arenaRef.current?.pickAllyUidAtClient(x, y) ?? null; // bonecos andam: pega o que está sob o mouse
     const hex = arenaRef.current?.clientPointToHex(x, y);
     if (!hex) return null;
     return boardRef.current.find((p) => sameHex(p.hex, hex))?.uid ?? null;
   }, []);
   const handleEquipItem = useCallback(
     (itemIdx: number, uid: string) => {
-      if (phase !== 'prep') return;
+      if (phase !== 'prep' && phase !== 'combat') return;
       const item = itemsRef.current[itemIdx];
       if (!item) return;
       const onBoard = boardRef.current.find((p) => p.uid === uid);
@@ -552,6 +557,8 @@ function TftArenaView({
       if (!target) return;
       const res = equipItem(target.items ?? [], item);
       if (!res) return;
+      // Em luta a simulação já está rodando: só o ícone muda agora; o efeito vale a partir da próxima luta
+      if (onBoard && phase === 'combat') arenaRef.current?.setUnitItems(uid, res.items);
       if (onBoard) setBoard((prev) => prev.map((p) => (p.uid === uid ? { ...p, items: res.items } : p)));
       else setBench((prev) => prev.map((b) => (b.uid === uid ? { ...b, items: res.items } : b)));
       setItems((prev) => prev.filter((_, i) => i !== itemIdx));
@@ -561,7 +568,7 @@ function TftArenaView({
   );
   const handleCombineItems = useCallback(
     (a: number, b: number) => {
-      if (phase !== 'prep') return;
+      if (phase !== 'prep' && phase !== 'combat') return;
       const cur = itemsRef.current;
       if (a === b || !cur[a] || !cur[b]) return;
       const combo = combineItems(cur[a], cur[b]);
@@ -572,9 +579,12 @@ function TftArenaView({
     [phase],
   );
 
-  // Callbacks de itens sempre frescos para a Arena3D (que é criada uma única vez)
-  const itemCbRef = useRef({ resolveItemTarget, handleEquipItem, handleCombineItems });
-  itemCbRef.current = { resolveItemTarget, handleEquipItem, handleCombineItems };
+  const handleItemDragPoint = useCallback((x: number | null, y: number | null) => {
+    arenaRef.current?.setExternalDragHighlight(x !== null);
+    arenaRef.current?.setHoveredClientPoint(x, y);
+  }, []);
+  const handleItemHover = useCallback((id: ItemId | null, x: number, y: number) => setItemTip(id ? { id, x, y } : null), []);
+  const handleItemPreview = useCallback((id: ItemId | null, x: number, y: number) => setItemPreview(id ? { id, x, y } : null), []);
 
   const sellUnitRef = useRef(sellUnit);
   sellUnitRef.current = sellUnit;
@@ -702,7 +712,7 @@ function TftArenaView({
     if (!host || !overlay) return;
 
     const arena = new Arena3D(host, overlay, {
-      onSelectUnit: () => {},
+      onSelectUnit: () => { },
       onHoverUnit: (info) => {
         setHoveredCard(
           info
@@ -716,11 +726,6 @@ function TftArenaView({
       },
       onBoardDropClient: handleBoardDropClient,
       onItemHover: (id, x, y) => setItemTip(id ? { id, x, y } : null),
-      onItemDrop: (idx, x, y) => {
-        const uid = itemCbRef.current.resolveItemTarget(x, y);
-        if (uid) itemCbRef.current.handleEquipItem(idx, uid);
-      },
-      onItemCombine: (a, b) => itemCbRef.current.handleCombineItems(a, b),
       onMoveBoardPiece: moveBoardPiece,
       onSendToBench: sendToBench,
       onBattleEnd: (winner) => {
@@ -746,12 +751,6 @@ function TftArenaView({
     arenaRef.current?.setSpeed(speed);
   }, [speed]);
 
-  // Itens do inventário flutuando na lateral esquerda da arena (só arrasta na preparação, fora da espionagem)
-  const itemsKey = items.join(',');
-  useEffect(() => {
-    arenaRef.current?.setFloatingItems(scoutId ? [] : items, phase === 'prep' && !scoutId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemsKey, phase, scoutId]);
 
   // Acende os Orbes de Ouro 3D nas laterais do tabuleiro (1 orbe a cada 5g guardados, até 8 orbes = 40g)
   useEffect(() => {
@@ -778,7 +777,8 @@ function TftArenaView({
   useEffect(() => {
     if (!draggingBench) return;
     const piece = draggingBench.piece;
-    arenaRef.current?.setExternalDragHighlight(true);
+    const podeAgir = phase === 'prep' && round !== 1;
+    if (podeAgir) arenaRef.current?.setExternalDragHighlight(true);
 
     // Cacheia o retângulo da loja uma única vez ao iniciar o arraste
     const shopRect = shopDockRef.current?.getBoundingClientRect() ?? null;
@@ -794,6 +794,7 @@ function TftArenaView({
       }
       arenaRef.current?.setHoveredClientPoint(lastX, lastY);
       const isOver = Boolean(
+        podeAgir &&
         shopRect && lastX >= shopRect.left && lastX <= shopRect.right && lastY >= shopRect.top && lastY <= shopRect.bottom,
       );
       if (isOver !== wasOverShop) {
@@ -830,6 +831,7 @@ function TftArenaView({
         }
         return;
       }
+      if (!podeAgir) return;
       if (pointInEl(shopDockRef.current, e.clientX, e.clientY)) {
         sellUnitRef.current(piece.uid, false);
         return;
@@ -844,7 +846,7 @@ function TftArenaView({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, [draggingBench, deployFromBench]);
+  }, [draggingBench, deployFromBench, phase, round]);
 
   // Contagem ao vivo de cópias em jogo (todos os jogadores vivos) para o peso dinâmico da loja
   const liveInPlayCounts = useMemo(() => {
@@ -870,7 +872,7 @@ function TftArenaView({
       setFusionFx({ key, char: ev.char, newStars: ev.newStars, copiesUsed: ev.copiesUsed });
       window.setTimeout(() => {
         setFusionFx((cur) => (cur?.key === key ? null : cur));
-      }, 1550);
+      }, 1900);
       if (ev.onBoard) {
         window.requestAnimationFrame(() => {
           arenaRef.current?.playMergeFx(ev.uid, ev.newStars);
@@ -1094,8 +1096,6 @@ function TftArenaView({
     playSound(nextStage > prevStage || xpRes.leveledUp ? 'carta-rara' : 'carta');
   }
 
-  const synergies = useMemo(() => computeSynergies(board), [board]);
-  const boardClasses = useMemo(() => new Set(board.map((p) => p.char.classe)), [board]);
   const { odds, focus: shopFocus } = shopOddsFor(round, level);
   const xpReq = XP_TO_NEXT[level];
   const nextInterest = computeInterest(gold);
@@ -1120,18 +1120,18 @@ function TftArenaView({
 
   const activeDrag = draggingBoard
     ? {
-        sellVal: sellValueOf(
-          draggingBoard.char,
-          draggingBoard.stars,
-          board.find((p) => p.uid === draggingBoard.uid)?.progress ?? 0,
-        ),
-        fromBoard: true,
-      }
+      sellVal: sellValueOf(
+        draggingBoard.char,
+        draggingBoard.stars,
+        board.find((p) => p.uid === draggingBoard.uid)?.progress ?? 0,
+      ),
+      fromBoard: true,
+    }
     : draggingBench
       ? {
-          sellVal: sellValueOf(draggingBench.piece.char, draggingBench.piece.stars, draggingBench.piece.progress ?? 0),
-          fromBoard: false,
-        }
+        sellVal: sellValueOf(draggingBench.piece.char, draggingBench.piece.stars, draggingBench.piece.progress ?? 0),
+        fromBoard: false,
+      }
       : null;
 
   const overShopSell = Boolean(
@@ -1224,6 +1224,7 @@ function TftArenaView({
           <div className="tft-fusion-fx__flash keep-motion" />
           <img src={imageFor(fusionFx.char.id)} alt="" className="tft-fusion-fx__ghost tft-fusion-fx__ghost--l keep-motion" />
           <img src={imageFor(fusionFx.char.id)} alt="" className="tft-fusion-fx__ghost tft-fusion-fx__ghost--r keep-motion" />
+          <img src={imageFor(fusionFx.char.id)} alt="" className="tft-fusion-fx__ghost tft-fusion-fx__ghost--t keep-motion" />
           <div className="tft-fusion-fx__hero keep-motion">
             <img src={imageFor(fusionFx.char.id)} alt={fusionFx.char.nome} />
             <span className="tft-fusion-fx__stars keep-motion">{'★'.repeat(fusionFx.newStars)}</span>
@@ -1235,8 +1236,21 @@ function TftArenaView({
       {/* Banner cinematográfico de OVERTIME · MORTE SÚBITA (25s +40% / 55s +80%) */}
       <OvertimeBanner overtime={phase === 'combat' ? overtime : null} />
 
-      {/* Tooltip dos itens (flutuantes na arena ou equipados na barra da carta) */}
-      {itemTip && <ItemTooltip id={itemTip.id} x={itemTip.x} y={itemTip.y} />}
+      {/* Trilho de itens (canto inferior esquerdo): arraste para um boneco ou sobre outro item */}
+      <ItemRail
+        items={items}
+        enabled={(phase === 'prep' || phase === 'combat') && !scoutId}
+        resolveUnitAt={resolveItemTarget}
+        onEquip={handleEquipItem}
+        onCombine={handleCombineItems}
+        onHover={handleItemHover}
+        onPreview={handleItemPreview}
+        onDragPoint={handleItemDragPoint}
+      />
+
+      {/* Tooltip dos itens (no trilho ou equipados na barra do boneco) */}
+      {itemTip && <ItemTooltip id={itemTip.id} x={itemTip.x} y={itemTip.y} inventario={items} nota={phase === 'combat' ? 'Em luta: vale a partir da próxima luta.' : undefined} />}
+      {itemPreview && <ItemTooltip id={itemPreview.id} x={itemPreview.x} y={itemPreview.y} preview />}
 
       {/* Coluna esquerda: Status da Rodada + Sinergias ao vivo */}
       <aside className="tft-left-col" aria-label="Status da rodada e sinergias">
@@ -1274,40 +1288,7 @@ function TftArenaView({
           )}
         </div>
 
-        <div className="tft-synergies-box">
-          <div className="tft-panel-head">Sinergias</div>
-          {synergies.length === 0 ? (
-            <p className="tft-muted">Coloque cartas no tabuleiro.</p>
-          ) : (
-            <ul className="tft-syn-list">
-              {synergies.map((s) => (
-                <li key={s.classe} className="tft-syn-item" data-tier={s.tier} title={s.desc}>
-                  <span className="tft-syn-icon" data-classe={s.classe}>
-                    <ClassIcon classe={s.classe} />
-                  </span>
-                  <div className="tft-syn-body">
-                    <div className="tft-syn-row">
-                      <strong>{s.nome}</strong>
-                    </div>
-                    <div className="tft-syn-tiers" aria-label={`Patamar ativo: ${s.count} unidades`}>
-                      {s.thresholds.map((th, idx) => (
-                        <span
-                          key={th}
-                          className="tft-syn-pip"
-                          data-active={s.tier === idx + 1 || undefined}
-                          data-tier={s.tier}
-                        >
-                          {th}
-                        </span>
-                      ))}
-                    </div>
-                    <span className="tft-syn-desc">{s.desc}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <SynergyRail board={board} bench={bench} shop={shop.filter((x) => !x.bought).map((x) => x.char)} />
       </aside>
 
       {/* Painel direito superior: Confrontos agrupados por duelo + cor única por jogador */}
@@ -1447,7 +1428,8 @@ function TftArenaView({
                   }
                   onMouseLeave={() => setHoveredCard(null)}
                   onPointerDown={(e) => {
-                    if (phase !== 'prep' || round === 1 || e.button !== 0) return;
+                    // Durante o combate só dá para reorganizar o banco (não implanta nem vende)
+                    if (e.button !== 0) return;
                     setHoveredCard(null);
                     setDraggingBench({ piece: b, startX: e.clientX, startY: e.clientY });
                   }}
@@ -1520,6 +1502,7 @@ function TftArenaView({
                 aria-label={`Comprar XP (${TFT_XP_COST} de ouro)`}
               >
                 <span className="tft-act-btn__ico" aria-hidden="true">⬆</span>
+                <span className="tft-act-btn__lbl">XP</span>
                 <small>🪙{TFT_XP_COST}</small>
               </button>
               <button
@@ -1531,6 +1514,7 @@ function TftArenaView({
                 aria-label={`Reroll da loja (${TFT_REROLL_COST} de ouro)`}
               >
                 <span className="tft-act-btn__ico" aria-hidden="true">🎲</span>
+                <span className="tft-act-btn__lbl">ROLL</span>
                 <small>🪙{TFT_REROLL_COST}</small>
               </button>
               <button
@@ -1554,7 +1538,6 @@ function TftArenaView({
               }
               const tier = tierOf(slot.char.ovr);
               const prog = shopProgressFor(board, bench, slot.char.id);
-              const matchesSyn = boardClasses.has(slot.char.classe);
               const canMerge = wouldMergeOnBuy(board, bench, slot.char.id);
               const canAfford = gold >= slot.cost && !prog.maxed && (bench.length < TFT_BENCH_SLOTS || canMerge);
               const src = imageFor(slot.char.id);
@@ -1581,13 +1564,11 @@ function TftArenaView({
                       <ClassIcon classe={slot.char.classe} />
                       <span>{CLASSES[slot.char.classe].nome}</span>
                     </span>
-                    <span className="tft-shop-card__ovr">{slot.char.ovr}</span>
+                    <span className="tft-shop-card__ovr">OVR {slot.char.ovr}</span>
                     {prog.willEvolve && prog.targetStar ? (
                       <span className="tft-shop-card__star-badge" data-evolve-star={prog.targetStar}>
                         {'★'.repeat(prog.targetStar)}
                       </span>
-                    ) : matchesSyn && !prog.hasCopy ? (
-                      <span className="tft-shop-card__tag tft-shop-card__tag--syn">⚡ Sinergia</span>
                     ) : null}
                   </div>
                   <div className="tft-shop-card__foot">

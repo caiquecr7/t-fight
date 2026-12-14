@@ -5,7 +5,7 @@ import { effectiveStats, type ClassId } from '../../../core/classes';
 import { hashSeed, mulberry32 } from '../../../core/rng';
 import { HEX_COLS, HEX_ROWS, hexDistance, hexKey, hexToWorld, nextStepToward, sameHex, type HexCoord } from './hex';
 import type { MatchPowerMap } from './powers';
-import { applyDamage, applyOvertimeDrain, clampShield, computeSynergies, occupiedSet, overtimeHealMult, OVERTIME_TIER1_PCT, OVERTIME_TIER1_SEC, OVERTIME_TIER2_PCT, OVERTIME_TIER2_SEC, STAR_ATK_MULT, STAR_DEF_MULT, STAR_HP_MULT, unitRangeOf, type CombatUnit, type PlacedPiece, type TeamSide, type TftBattleState, type VfxEvent } from './types';
+import { applyDamage, applyOvertimeDrain, clampShield, computeSynergies, occupiedSet, overtimeHealMult, OVERTIME_RAMP_START, OVERTIME_TIER1_PCT, OVERTIME_TIER1_SEC, OVERTIME_TIER2_PCT, OVERTIME_TIER2_SEC, STAR_ATK_MULT, STAR_DEF_MULT, STAR_HP_MULT, unitRangeOf, type CombatUnit, type PlacedPiece, type TeamSide, type TftBattleState, type VfxEvent } from './types';
 import { baseSkillFor } from './baseSkills';
 import { itemSkillOverride, sumItemMods } from './items';
 import { castUltimate } from './ultimates';
@@ -136,6 +136,10 @@ export function createBattleState(
       poisonTimer: 0,
       poisonDps: 0,
       poisonAcc: 0,
+      poisonBleed: false,
+      burnTimer: 0,
+      burnDps: 0,
+      burnAcc: 0,
       hasteTimer: 0,
       hasteBonus: 0,
       slowTimer: 0,
@@ -161,7 +165,35 @@ export function createBattleState(
     rng,
     leapDone: false,
     overtimeTier: 0,
+    rampStart: OVERTIME_RAMP_START,
+    rampBoost: 1,
+    stallLog: [],
   };
+}
+
+/**
+ * Detecção de impasse: a cada 1s amostra PV+escudo total dos dois times. Se nos últimos STALL_WINDOW_SEC
+ * o total caiu menos que STALL_MIN_DROP (cura/escudo anulando o dano), antecipa a rampa final (dano verdadeiro,
+ * dreno de PV e anti-cura total) para ~40s e a acelera, para nenhuma luta se arrastar.
+ */
+const STALL_WINDOW_SEC = 7;
+const STALL_MIN_DROP = 0.12;
+const STALL_CHECK_FROM = 22;
+const STALL_RAMP_AT = 40;
+const STALL_RAMP_BOOST = 3.5;
+
+function detectStall(state: TftBattleState, team0Alive: CombatUnit[], team1Alive: CombatUnit[]) {
+  const last = state.stallLog[state.stallLog.length - 1];
+  if (last && state.elapsed - last.t < 1) return;
+  const total = [...team0Alive, ...team1Alive].reduce((s, u) => s + u.hp + u.shield, 0);
+  state.stallLog.push({ t: state.elapsed, total });
+  if (state.elapsed < STALL_CHECK_FROM || state.rampBoost > 1) return;
+  const ref = state.stallLog.find((e) => state.elapsed - e.t <= STALL_WINDOW_SEC + 0.5);
+  if (!ref || state.elapsed - ref.t < STALL_WINDOW_SEC - 0.5 || ref.total <= 0) return;
+  if ((ref.total - total) / ref.total < STALL_MIN_DROP) {
+    state.rampStart = Math.min(state.rampStart, Math.max(STALL_RAMP_AT, state.elapsed));
+    state.rampBoost = STALL_RAMP_BOOST;
+  }
 }
 
 function triggerAssassinLeaps(state: TftBattleState) {
@@ -247,7 +279,19 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
         u.poisonAcc -= 0.75;
         applyDamage(state, u, u.poisonDps * 0.75, { crit: false, magic: true, skipReflect: true });
       }
-      if (u.poisonTimer <= 0) u.poisonDps = 0;
+      if (u.poisonTimer <= 0) {
+        u.poisonDps = 0;
+        u.poisonBleed = false;
+      }
+    }
+    if (u.burnTimer > 0 && u.alive) {
+      u.burnTimer = Math.max(0, u.burnTimer - dt);
+      u.burnAcc += dt;
+      if (u.burnAcc >= 0.5) {
+        u.burnAcc -= 0.5;
+        applyDamage(state, u, u.burnDps * 0.5, { crit: false, magic: true, skipReflect: true });
+      }
+      if (u.burnTimer <= 0) u.burnDps = 0;
     }
     // Regeneração permanente de itens (Queijadinha Forte, Linux); murcha junto com a cura na Morte Súbita
     if (u.itemRegen > 0 && u.alive && u.hp < u.maxHp) {
@@ -296,6 +340,8 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
     }
     return state.events;
   }
+
+  detectStall(state, team0Alive, team1Alive);
 
   // OVERTIME / MORTE SÚBITA: aos 40s (+25% dano) e aos 60s (+60% dano). Depois de 90s o dano sobe e a cura cai progressivamente (sem limite de tempo).
   if (state.elapsed >= OVERTIME_TIER1_SEC && state.overtimeTier < 1) {
