@@ -1,0 +1,518 @@
+// Habilidades Base (0★–2★) do T-Fight TFT: cada classe tem um pool de 6 skills com papéis diferentes.
+// A skill de cada carta é sorteada de forma determinística pelo id da carta (sem salvar nada,
+// igual em todos os clientes online). Cartas listadas em BASE_SKILL_OVERRIDES usam a skill própria.
+// O ★★★ continua usando os Super Poderes (powers.ts / ultimates.ts).
+
+import type { Character } from '../../../core/characters';
+import type { ClassId } from '../../../core/classes';
+import { hashSeed } from '../../../core/rng';
+import { hexDistance, hexKey, hexNeighbors, hexToWorld, type HexCoord } from './hex';
+import { addShield, applyDamage, applyHeal, applyStun, occupiedSet, type CombatUnit, type TftBattleState } from './types';
+
+export type BaseSkillId =
+  // Mago
+  | 'hb-mago-esfera'
+  | 'hb-mago-gelo'
+  | 'hb-mago-raio'
+  | 'hb-mago-nevoa'
+  | 'hb-mago-barreira'
+  | 'hb-mago-passo'
+  // Guerreiro
+  | 'hb-gue-golpe'
+  | 'hb-gue-giro'
+  | 'hb-gue-grito'
+  | 'hb-gue-quebra'
+  | 'hb-gue-investida'
+  | 'hb-gue-sangria'
+  // Tanque
+  | 'hb-tan-bastiao'
+  | 'hb-tan-provocar'
+  | 'hb-tan-abalo'
+  | 'hb-tan-guarda'
+  | 'hb-tan-cabecada'
+  | 'hb-tan-represalia'
+  // Assassino
+  | 'hb-ass-execucao'
+  | 'hb-ass-lamina'
+  | 'hb-ass-fumaca'
+  | 'hb-ass-dardo'
+  | 'hb-ass-danca'
+  | 'hb-ass-passo'
+  // Curandeiro
+  | 'hb-cur-luz'
+  | 'hb-cur-onda'
+  | 'hb-cur-veu'
+  | 'hb-cur-raio'
+  | 'hb-cur-grilhao'
+  | 'hb-cur-passo';
+
+export const SKILL_ROLE_ICON: Record<SkillRole, string> = {
+  alvo: '🎯',
+  area: '💥',
+  controle: '❄️',
+  buff: '🛡️',
+  mobilidade: '💨',
+  sustain: '💚',
+};
+
+export type SkillRole = 'alvo' | 'area' | 'controle' | 'buff' | 'mobilidade' | 'sustain';
+
+export interface BaseSkillDef {
+  id: BaseSkillId;
+  classe: ClassId;
+  nome: string;
+  papel: SkillRole;
+  desc: string;
+}
+
+const S = (id: BaseSkillId, classe: ClassId, nome: string, papel: SkillRole, desc: string): BaseSkillDef => ({ id, classe, nome, papel, desc });
+
+export const BASE_SKILLS: Record<BaseSkillId, BaseSkillDef> = {
+  'hb-mago-esfera': S('hb-mago-esfera', 'mago', 'Esfera Arcana', 'area', 'Esfera que explode em área: 195% do ataque mágico no alvo e 133% nos vizinhos.'),
+  'hb-mago-gelo': S('hb-mago-gelo', 'mago', 'Lança de Gelo', 'controle', '230% do ataque mágico em um alvo e o deixa lento por 3s.'),
+  'hb-mago-raio': S('hb-mago-raio', 'mago', 'Raio Encadeado', 'alvo', 'Raio que salta por 3 inimigos: 130%, 110% e 90% do ataque mágico.'),
+  'hb-mago-nevoa': S('hb-mago-nevoa', 'mago', 'Névoa Congelante', 'controle', 'Atordoa o alvo e deixa os vizinhos lentos.'),
+  'hb-mago-barreira': S('hb-mago-barreira', 'mago', 'Barreira Arcana', 'buff', 'Escudo para si e 2 aliados próximos (60 + 180% do ataque) e +12 de mana.'),
+  'hb-mago-passo': S('hb-mago-passo', 'mago', 'Passo Etéreo', 'mobilidade', 'Teleporta para longe dos inimigos e dispara 170% do ataque mágico (+15 de mana).'),
+
+  'hb-gue-golpe': S('hb-gue-golpe', 'guerreiro', 'Golpe Devastador', 'alvo', 'Golpe dourado de 225% do ataque no alvo, com mais chance de crítico.'),
+  'hb-gue-giro': S('hb-gue-giro', 'guerreiro', 'Corte Giratório', 'area', 'Gira a lâmina: 135% do ataque em todos os inimigos adjacentes.'),
+  'hb-gue-grito': S('hb-gue-grito', 'guerreiro', 'Grito de Guerra', 'buff', 'Aliados a até 2 casas ganham +35% de velocidade de ataque por 4s e ele golpeia o alvo.'),
+  'hb-gue-quebra': S('hb-gue-quebra', 'guerreiro', 'Quebra-Escudo', 'controle', '170% do ataque, destrói 60% do escudo do alvo e o atordoa por 1s.'),
+  'hb-gue-investida': S('hb-gue-investida', 'guerreiro', 'Investida', 'mobilidade', 'Salta no inimigo de maior ataque e o golpeia com 200% do ataque.'),
+  'hb-gue-sangria': S('hb-gue-sangria', 'guerreiro', 'Corte Sangrento', 'alvo', '150% do ataque e sangramento por 4s (55% do ataque por segundo).'),
+
+  'hb-tan-bastiao': S('hb-tan-bastiao', 'tanque', 'Bastião', 'buff', 'Escudo de 30% do PV máx. e onda de choque (125% do ataque) nos adjacentes.'),
+  'hb-tan-provocar': S('hb-tan-provocar', 'tanque', 'Provocação', 'controle', 'Inimigos a até 2 casas passam a mirar nele (80% do ataque) e ganha escudo de 18% do PV.'),
+  'hb-tan-abalo': S('hb-tan-abalo', 'tanque', 'Abalo Sísmico', 'area', '100% do ataque e 0,9s de atordoamento nos adjacentes; inimigos a 2 casas ficam lentos.'),
+  'hb-tan-guarda': S('hb-tan-guarda', 'tanque', 'Guarda Fraterna', 'buff', 'Escudo (20% do PV dele, 12% nos aliados) e 20% de espinhos por 4s para quem está a até 2 casas.'),
+  'hb-tan-cabecada': S('hb-tan-cabecada', 'tanque', 'Cabeçada', 'mobilidade', 'Investe no inimigo de maior ataque: 180% do ataque e 1s de atordoamento.'),
+  'hb-tan-represalia': S('hb-tan-represalia', 'tanque', 'Represália', 'alvo', 'Ganha 45% de espinhos por 4s e golpeia o alvo com 160% do ataque.'),
+
+  'hb-ass-execucao': S('hb-ass-execucao', 'assassino', 'Execução Sombria', 'mobilidade', 'Salta no inimigo mais ferido com crítico garantido de 155% do ataque.'),
+  'hb-ass-lamina': S('hb-ass-lamina', 'assassino', 'Lâmina Dupla', 'alvo', 'Dois golpes de 115% do ataque no alvo, cada um pode dar crítico.'),
+  'hb-ass-fumaca': S('hb-ass-fumaca', 'assassino', 'Bomba de Fumaça', 'controle', '90% do ataque e lentidão por 3s nos adjacentes; ganha +40% de velocidade por 3s.'),
+  'hb-ass-dardo': S('hb-ass-dardo', 'assassino', 'Dardo Venenoso', 'alvo', '125% do ataque e veneno por 4s (80% do ataque por segundo).'),
+  'hb-ass-danca': S('hb-ass-danca', 'assassino', 'Dança das Lâminas', 'area', '140% do ataque em todos os inimigos adjacentes.'),
+  'hb-ass-passo': S('hb-ass-passo', 'assassino', 'Passo das Sombras', 'mobilidade', 'Salta no inimigo de maior ataque (180% do ataque, crítico mais provável) e ganha +30% de velocidade por 3s.'),
+
+  'hb-cur-luz': S('hb-cur-luz', 'curandeiro', 'Luz Sagrada', 'sustain', 'Cura muito o aliado mais ferido e concede escudo.'),
+  'hb-cur-onda': S('hb-cur-onda', 'curandeiro', 'Onda Curativa', 'sustain', 'Cura os aliados a até 2 casas com metade da cura base.'),
+  'hb-cur-veu': S('hb-cur-veu', 'curandeiro', 'Véu Protetor', 'buff', 'Escudo forte e uma cura leve nos 2 aliados mais feridos.'),
+  'hb-cur-raio': S('hb-cur-raio', 'curandeiro', 'Raio Sagrado', 'alvo', '260% do ataque mágico no inimigo e cura 40% da cura base no aliado mais ferido.'),
+  'hb-cur-grilhao': S('hb-cur-grilhao', 'curandeiro', 'Grilhões de Luz', 'controle', '70% do ataque mágico em área, atordoa o alvo por 1s e deixa os vizinhos lentos por 3s.'),
+  'hb-cur-passo': S('hb-cur-passo', 'curandeiro', 'Passo de Luz', 'mobilidade', 'Teleporta para longe dos inimigos e cura o aliado mais ferido (90% da cura base).'),
+};
+
+/** Pool de skills de cada classe (a ordem é parte da regra determinística: não reordene). */
+export const BASE_SKILLS_BY_CLASS: Record<ClassId, BaseSkillId[]> = {
+  mago: ['hb-mago-esfera', 'hb-mago-gelo', 'hb-mago-raio', 'hb-mago-nevoa', 'hb-mago-barreira', 'hb-mago-passo'],
+  guerreiro: ['hb-gue-golpe', 'hb-gue-giro', 'hb-gue-grito', 'hb-gue-quebra', 'hb-gue-investida', 'hb-gue-sangria'],
+  tanque: ['hb-tan-bastiao', 'hb-tan-provocar', 'hb-tan-abalo', 'hb-tan-guarda', 'hb-tan-cabecada', 'hb-tan-represalia'],
+  assassino: ['hb-ass-execucao', 'hb-ass-lamina', 'hb-ass-fumaca', 'hb-ass-dardo', 'hb-ass-danca', 'hb-ass-passo'],
+  curandeiro: ['hb-cur-luz', 'hb-cur-onda', 'hb-cur-veu', 'hb-cur-raio', 'hb-cur-grilhao', 'hb-cur-passo'],
+};
+
+/** Cartas com skill própria (id da carta → skill). Vazio por enquanto: quem estiver aqui não sorteia do pool. */
+export const BASE_SKILL_OVERRIDES: Record<string, BaseSkillId> = {};
+
+/** Skill base da carta: própria (override) ou sorteada do pool da classe pelo id, sempre a mesma. */
+export function baseSkillFor(char: Pick<Character, 'id' | 'classe'>): BaseSkillId {
+  const own = BASE_SKILL_OVERRIDES[char.id];
+  if (own) return own;
+  const pool = BASE_SKILLS_BY_CLASS[char.classe];
+  return pool[hashSeed(`tft-skill:${char.id}`) % pool.length];
+}
+
+const TAG_COLOR: Record<ClassId, string> = {
+  mago: '#7dd3fc',
+  guerreiro: '#ffb703',
+  tanque: '#38bdf8',
+  assassino: '#c084fc',
+  curandeiro: '#86efac',
+};
+
+type Pt = readonly [number, number];
+
+/** Executa a Habilidade Base da unidade (0★–2★) e emite o evento visual leve 'skill-cast'. */
+export function castBaseSkill(
+  state: TftBattleState,
+  u: CombatUnit,
+  target: CombatUnit | undefined,
+  enemies: CombatUnit[],
+  allies: CombatUnit[],
+) {
+  const def = BASE_SKILLS[u.skillId];
+  const ux = u.x;
+  const uz = u.z;
+  const pts: Pt[] = [];
+  const hit = (e: CombatUnit) => pts.push([e.x, e.z]);
+  const dist = (a: CombatUnit, b: CombatUnit) => hexDistance(a.hex, b.hex);
+  const near = (list: CombatUnit[], n: number, from: HexCoord = u.hex) =>
+    list.slice().sort((a, b) => hexDistance(from, a.hex) - hexDistance(from, b.hex)).slice(0, n);
+  const healAmt = Math.round((130 + u.atk * 2.0) * u.healPower);
+
+  const lungeAt = (t: CombatUnit) => {
+    const dx = t.x - u.x;
+    const dz = t.z - u.z;
+    const len = Math.hypot(dx, dz) || 1;
+    u.lungeTimer = 0.34;
+    u.lungeDirX = dx / len;
+    u.lungeDirZ = dz / len;
+    u.facing = Math.atan2(dx, dz);
+  };
+  const melee = (t: CombatUnit, mult: number, heavy: boolean, crit: boolean) => {
+    const dmg = applyDamage(state, t, u.atk * mult * (crit ? u.critMult : 1), { crit, attacker: u });
+    state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: t.uid, crit, heavy, dmg });
+    hit(t);
+  };
+  const magic = (t: CombatUnit, mult: number, crit = false) => {
+    hit(t);
+    return applyDamage(state, t, u.atk * mult * u.spellPower * (crit ? u.critMult : 1), { crit, magic: true, attacker: u });
+  };
+  const shieldPop = (a: CombatUnit, amount: number) => {
+    const gain = addShield(state, a, amount);
+    if (gain <= 0) return;
+    state.events.push({ kind: 'shield-pop', x: a.x, z: a.z, uid: a.uid });
+    state.events.push({ kind: 'dmg-number', x: a.x, z: a.z, value: gain, style: 'shield' });
+    pts.push([a.x, a.z]);
+  };
+  const haste = (a: CombatUnit, bonus: number, sec: number) => {
+    a.hasteBonus = Math.max(a.hasteBonus, bonus);
+    a.hasteTimer = Math.max(a.hasteTimer, sec);
+    pts.push([a.x, a.z]);
+  };
+  const thorns = (a: CombatUnit, ratio: number, sec: number) => {
+    a.thornsRatio = Math.max(a.thornsRatio, ratio);
+    a.thornsTimer = Math.max(a.thornsTimer, sec);
+  };
+  /** Salta para um hexágono livre ao lado da presa. */
+  const dashNextTo = (prey: CombatUnit) => {
+    if (dist(u, prey) <= 1) return;
+    const blocked = occupiedSet(state.units, u.uid);
+    const adj = hexNeighbors(prey.hex).filter((h) => !blocked.has(hexKey(h)));
+    if (adj.length === 0) return;
+    const dest = adj.slice().sort((a, b) => hexDistance(u.hex, a) - hexDistance(u.hex, b))[0];
+    const toW = hexToWorld(dest);
+    u.hex = dest;
+    u.x = toW.x;
+    u.z = toW.z;
+    state.events.push({ kind: 'leap', uid: u.uid, fromX: ux, fromZ: uz, toX: toW.x, toZ: toW.z });
+  };
+  /** Teleporta para um hexágono livre (até 2 casas) que fique longe dos inimigos mas ainda no alcance do alvo. */
+  const blinkAway = (anchor: CombatUnit | undefined) => {
+    const blocked = occupiedSet(state.units, u.uid);
+    const first = hexNeighbors(u.hex);
+    const cands = new Map<string, HexCoord>();
+    for (const h of first) {
+      cands.set(hexKey(h), h);
+      for (const h2 of hexNeighbors(h)) cands.set(hexKey(h2), h2);
+    }
+    let best: HexCoord | null = null;
+    let bestScore = -Infinity;
+    for (const h of cands.values()) {
+      if (blocked.has(hexKey(h)) || hexKey(h) === hexKey(u.hex)) continue;
+      const minEnemy = enemies.reduce((m, e) => Math.min(m, hexDistance(h, e.hex)), 99);
+      const inRange = anchor ? hexDistance(h, anchor.hex) <= u.range : true;
+      const score = minEnemy * 2 + (inRange ? 5 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = h;
+      }
+    }
+    if (!best) return;
+    const toW = hexToWorld(best);
+    u.hex = best;
+    u.x = toW.x;
+    u.z = toW.z;
+    state.events.push({ kind: 'leap', uid: u.uid, fromX: ux, fromZ: uz, toX: toW.x, toZ: toW.z });
+  };
+  const topAtk = () => enemies.slice().sort((a, b) => b.atk - a.atk || dist(u, a) - dist(u, b))[0];
+  const wounded = (n: number) => allies.slice().sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp).slice(0, n);
+
+  switch (u.skillId) {
+    // ==================== MAGO ====================
+    case 'hb-mago-esfera': {
+      if (!target) break;
+      const crit = state.rng() < u.critChance;
+      state.events.push({ kind: 'rasengan', fromX: u.x, fromZ: u.z, toX: target.x, toZ: target.z, crit });
+      const raw = 1.95 * (crit ? u.critMult : 1);
+      for (const e of enemies) {
+        const d = hexDistance(target.hex, e.hex);
+        if (d <= 1) magic(e, d === 0 ? raw : raw * 0.68);
+      }
+      break;
+    }
+    case 'hb-mago-gelo': {
+      if (!target) break;
+      const crit = state.rng() < u.critChance;
+      state.events.push({ kind: 'projectile', fromX: u.x, fromZ: u.z, toX: target.x, toZ: target.z, color: 0x7dd3fc, isCrit: crit, isMagic: true });
+      magic(target, 2.3, crit);
+      target.slowTimer = Math.max(target.slowTimer, 3.0);
+      break;
+    }
+    case 'hb-mago-raio': {
+      if (!target) break;
+      const chain = [target, ...near(enemies.filter((e) => e.uid !== target.uid), 2, target.hex)];
+      const mults = [1.3, 1.1, 0.9];
+      chain.forEach((e, i) => {
+        state.events.push({ kind: 'lightning', x: e.x, z: e.z, color: 0xffe45e });
+        magic(e, mults[i], i === 0 && state.rng() < u.critChance);
+      });
+      break;
+    }
+    case 'hb-mago-nevoa': {
+      if (!target) break;
+      for (const e of enemies) {
+        const d = hexDistance(target.hex, e.hex);
+        if (d > 1) continue;
+        magic(e, 1.1);
+        if (d === 0) applyStun(state, e, 1.0);
+        else e.slowTimer = Math.max(e.slowTimer, 2.5);
+      }
+      break;
+    }
+    case 'hb-mago-barreira': {
+      const group = [u, ...near(allies.filter((a) => a.uid !== u.uid), 2)];
+      for (const a of group) {
+        shieldPop(a, (60 + u.atk * 1.8) * u.spellPower);
+        a.mana = Math.min(a.maxMana, a.mana + 12);
+      }
+      break;
+    }
+    case 'hb-mago-passo': {
+      blinkAway(target);
+      if (!target) break;
+      const crit = state.rng() < u.critChance;
+      state.events.push({ kind: 'projectile', fromX: u.x, fromZ: u.z, toX: target.x, toZ: target.z, color: 0xa78bfa, isCrit: crit, isMagic: true });
+      magic(target, 1.7, crit);
+      u.mana = Math.min(u.maxMana, u.mana + 15);
+      break;
+    }
+
+    // ==================== GUERREIRO ====================
+    case 'hb-gue-golpe': {
+      if (!target) break;
+      lungeAt(target);
+      melee(target, 2.25, true, state.rng() < u.critChance + 0.18);
+      break;
+    }
+    case 'hb-gue-giro': {
+      if (target) lungeAt(target);
+      for (const e of enemies) if (dist(u, e) <= 1) melee(e, 1.35, false, state.rng() < u.critChance);
+      break;
+    }
+    case 'hb-gue-grito': {
+      for (const a of allies) if (dist(u, a) <= 2) haste(a, 0.35, 4);
+      if (target) {
+        lungeAt(target);
+        melee(target, 1.0, false, false);
+      }
+      break;
+    }
+    case 'hb-gue-quebra': {
+      if (!target) break;
+      lungeAt(target);
+      target.shield = Math.round(target.shield * 0.4);
+      melee(target, 1.7, true, state.rng() < u.critChance);
+      applyStun(state, target, 1.0);
+      break;
+    }
+    case 'hb-gue-investida': {
+      const prey = topAtk();
+      if (!prey) break;
+      dashNextTo(prey);
+      lungeAt(prey);
+      melee(prey, 2.0, true, state.rng() < u.critChance);
+      break;
+    }
+    case 'hb-gue-sangria': {
+      if (!target) break;
+      lungeAt(target);
+      melee(target, 1.5, true, state.rng() < u.critChance);
+      target.poisonTimer = Math.max(target.poisonTimer, 4);
+      target.poisonDps = Math.max(target.poisonDps, Math.round(u.atk * 0.55));
+      break;
+    }
+
+    // ==================== TANQUE ====================
+    case 'hb-tan-bastiao': {
+      shieldPop(u, u.maxHp * 0.3);
+      for (const e of enemies) {
+        if (dist(u, e) <= 1) {
+          applyDamage(state, e, u.atk * 1.25, { crit: false, magic: true, attacker: u });
+          hit(e);
+        }
+      }
+      break;
+    }
+    case 'hb-tan-provocar': {
+      for (const e of enemies) {
+        if (dist(u, e) > 2) continue;
+        e.targetUid = u.uid;
+        applyDamage(state, e, u.atk * 0.8, { crit: false, magic: true, attacker: u });
+        hit(e);
+      }
+      shieldPop(u, u.maxHp * 0.18);
+      break;
+    }
+    case 'hb-tan-abalo': {
+      for (const e of enemies) {
+        const d = dist(u, e);
+        if (d <= 1) {
+          applyDamage(state, e, u.atk * 1.0, { crit: false, magic: true, attacker: u });
+          applyStun(state, e, 0.9);
+          hit(e);
+        } else if (d === 2) {
+          e.slowTimer = Math.max(e.slowTimer, 2.5);
+          hit(e);
+        }
+      }
+      break;
+    }
+    case 'hb-tan-guarda': {
+      for (const a of allies) {
+        if (dist(u, a) > 2) continue;
+        shieldPop(a, u.maxHp * (a.uid === u.uid ? 0.2 : 0.12));
+        thorns(a, 0.2, 4);
+      }
+      break;
+    }
+    case 'hb-tan-cabecada': {
+      const prey = topAtk();
+      if (!prey) break;
+      dashNextTo(prey);
+      lungeAt(prey);
+      melee(prey, 1.8, true, false);
+      applyStun(state, prey, 1.0);
+      break;
+    }
+    case 'hb-tan-represalia': {
+      thorns(u, 0.45, 4);
+      pts.push([u.x, u.z]);
+      if (target) {
+        lungeAt(target);
+        melee(target, 1.6, true, false);
+      }
+      break;
+    }
+
+    // ==================== ASSASSINO ====================
+    case 'hb-ass-execucao': {
+      const prey = enemies.slice().sort((a, b) => a.hp - b.hp)[0];
+      if (!prey) break;
+      dashNextTo(prey);
+      lungeAt(prey);
+      melee(prey, 1.55, true, true);
+      break;
+    }
+    case 'hb-ass-lamina': {
+      if (!target) break;
+      lungeAt(target);
+      melee(target, 1.15, false, state.rng() < u.critChance);
+      if (target.alive) melee(target, 1.15, true, state.rng() < u.critChance);
+      break;
+    }
+    case 'hb-ass-fumaca': {
+      for (const e of enemies) {
+        if (dist(u, e) > 1) continue;
+        applyDamage(state, e, u.atk * 0.9, { crit: false, magic: true, attacker: u });
+        e.slowTimer = Math.max(e.slowTimer, 3);
+        hit(e);
+      }
+      haste(u, 0.4, 3);
+      break;
+    }
+    case 'hb-ass-dardo': {
+      if (!target) break;
+      lungeAt(target);
+      melee(target, 1.25, false, state.rng() < u.critChance);
+      target.poisonTimer = Math.max(target.poisonTimer, 4);
+      target.poisonDps = Math.max(target.poisonDps, Math.round(u.atk * 0.8));
+      break;
+    }
+    case 'hb-ass-danca': {
+      if (target) lungeAt(target);
+      for (const e of enemies) if (dist(u, e) <= 1) melee(e, 1.4, false, state.rng() < u.critChance);
+      break;
+    }
+    case 'hb-ass-passo': {
+      const prey = topAtk();
+      if (!prey) break;
+      dashNextTo(prey);
+      lungeAt(prey);
+      melee(prey, 1.8, true, state.rng() < u.critChance + 0.2);
+      haste(u, 0.3, 3);
+      break;
+    }
+
+    // ==================== CURANDEIRO ====================
+    case 'hb-cur-luz': {
+      const w = wounded(1)[0];
+      if (!w) break;
+      applyHeal(state, u, w, healAmt, Math.round(healAmt * 0.35));
+      pts.push([w.x, w.z]);
+      break;
+    }
+    case 'hb-cur-onda': {
+      for (const a of allies) {
+        if (dist(u, a) > 2) continue;
+        applyHeal(state, u, a, Math.round(healAmt * 0.5));
+        pts.push([a.x, a.z]);
+      }
+      break;
+    }
+    case 'hb-cur-veu': {
+      for (const a of wounded(2)) {
+        applyHeal(state, u, a, Math.round(healAmt * 0.25), Math.round(healAmt * 0.8));
+        pts.push([a.x, a.z]);
+      }
+      break;
+    }
+    case 'hb-cur-raio': {
+      if (target) {
+        state.events.push({ kind: 'projectile', fromX: u.x, fromZ: u.z, toX: target.x, toZ: target.z, color: 0xfde68a, isCrit: false, isMagic: true });
+        magic(target, 2.6);
+      }
+      const w = wounded(1)[0];
+      if (w) {
+        applyHeal(state, u, w, Math.round(healAmt * 0.4));
+        pts.push([w.x, w.z]);
+      }
+      break;
+    }
+    case 'hb-cur-grilhao': {
+      if (!target) break;
+      for (const e of enemies) {
+        const d = hexDistance(target.hex, e.hex);
+        if (d > 1) continue;
+        magic(e, 0.7);
+        if (d === 0) applyStun(state, e, 1.0);
+        else e.slowTimer = Math.max(e.slowTimer, 3);
+      }
+      break;
+    }
+    case 'hb-cur-passo': {
+      blinkAway(target);
+      const w = wounded(1)[0];
+      if (w) {
+        applyHeal(state, u, w, Math.round(healAmt * 0.9));
+        pts.push([w.x, w.z]);
+      }
+      break;
+    }
+  }
+
+  // Nome da skill flutuando sobre o conjurador + coreografia leve (render/baseFx.ts)
+  state.events.push({ kind: 'status-tag', x: ux, z: uz, text: `✦ ${def.nome}`, color: TAG_COLOR[u.char.classe] });
+  state.events.push({
+    kind: 'skill-cast',
+    skillId: u.skillId,
+    uid: u.uid,
+    x: ux,
+    z: uz,
+    tx: target?.x ?? ux,
+    tz: target?.z ?? uz,
+    pts: pts.slice(0, 6),
+  });
+}

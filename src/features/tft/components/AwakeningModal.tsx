@@ -1,4 +1,4 @@
-// Modal Hextech de Escolha de Super Poder ★★★ (3 opções exclusivas da classe do herói).
+// Modal Hextech de Escolha de Super Poder ★★★ (2 opções exclusivas da classe do herói).
 
 import type { Character } from '../../../core/characters';
 import { CLASSES } from '../../../core/classes';
@@ -24,7 +24,7 @@ export function AwakeningModal({ char, options, onSelect }: Props) {
             <span className="tft-awaken-modal__kicker">⚡ DESPERTAR 3 ESTRELAS</span>
             <h3>Escolha o Super Poder de {char.nome}</h3>
             <p>
-              Classe: <strong>{CLASSES[char.classe].nome}</strong> · Escolha 1 entre 3 poderes lendários para substituir a ult deste herói!
+              Classe: <strong>{CLASSES[char.classe].nome}</strong> · Escolha 1 entre 2 poderes lendários para substituir a ult deste herói!
             </p>
           </div>
         </div>

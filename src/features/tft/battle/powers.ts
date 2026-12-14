@@ -1,6 +1,6 @@
 // Catálogo de 55 Super Poderes ★★★ (11 exclusivos por classe)!
 // De 0★ a 2★, cada classe usa sua Habilidade Base padrão.
-// Ao evoluir qualquer herói para ★★★ (3 estrelas), o jogador escolhe 1 entre 3 Super Poderes
+// Ao evoluir qualquer herói para ★★★ (3 estrelas), o jogador escolhe 1 entre 2 Super Poderes
 // sorteados da classe daquele herói (estilo Aprimoramentos / Augments do TFT!).
 
 import type { ClassId } from '../../../core/classes';
@@ -77,7 +77,7 @@ export interface SuperPowerDef {
   tag: string;
 }
 
-/** Habilidade base usada por todos os heróis da classe de 0★ até 2★ (limpa e previsível). */
+/** Habilidade base padrão da classe (legado: hoje cada carta usa uma skill do pool, ver baseSkills.ts). */
 export const CLASS_BASE_ULT: Record<ClassId, { icon: string; nome: string; desc: string }> = {
   mago: {
     icon: '🌀',
@@ -630,14 +630,14 @@ export const POWERS_BY_CLASS: Record<ClassId, readonly PowerId[]> = {
 export type MatchPowerMap = Record<string, PowerId>;
 
 /**
- * Sorteia 3 opções distintas de Super Poder ★★★ para uma classe,
+ * Sorteia 2 opções distintas de Super Poder ★★★ para uma classe,
  * priorizando poderes que ainda não foram escolhidos nesta partida.
  */
 export function rollAwakeningChoices(
   classe: ClassId,
   alreadyChosen: ReadonlySet<PowerId> | ReadonlyArray<PowerId> = [],
   rng: () => number = Math.random,
-  count = 3,
+  count = 2,
 ): PowerId[] {
   const excluded = alreadyChosen instanceof Set ? alreadyChosen : new Set(alreadyChosen);
   const all = [...POWERS_BY_CLASS[classe]];

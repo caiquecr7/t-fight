@@ -3,23 +3,23 @@
 // 👻 Fantasma automático em número ímpar -> Escolhas de Super Poder ★★★ -> Scouting ao vivo -> Campeão!
 
 import type { Character } from '../../../core/characters';
-import type { Tier } from '../../../core/classes';
 import {
-  autoCompleteTftAuction,
-  canBid,
-  createTftAuction,
-  isLotSettled,
-  passLot,
-  placeBid,
-  remainingRarityCounts,
-  resolveCurrentLot,
-  stepBotDecision,
-  TFT_AUCTION_TEAM_SIZE,
-  type TftAuctionHistoryItem,
-  type TftAuctionLot,
-  type TftAuctionPlayer,
-  type TftAuctionState,
-} from '../economy/auction';
+  autoCompleteLiarsDraft,
+  callLiarsBluff,
+  createLiarsDraft,
+  finalizeLiarsDraft,
+  markLiarsTutorialReady,
+  openLiarsTutorial,
+  placeLiarsBid,
+  setLiarsPlayerExpression,
+  skipCardIntroStage,
+  stepLiarsDraft,
+  toPublicLiarsDraftView,
+  type CaretaId,
+  type LiarsExpressionInput,
+  type TftLiarsDraftPublicView,
+  type TftLiarsDraftState,
+} from '../economy/liarsDraft';
 import { placeCharsForSide } from '../economy/bots';
 import {
   addXp,
@@ -27,6 +27,9 @@ import {
   computeRoundIncome,
   countCopiesInPlay,
   firstFreePlayerHex,
+  moverNoBanco,
+  normalizarSlotsBanco,
+  ordenarBanco,
   resolveAutoMerges,
   rollShop,
   runBotPrepTurn,
@@ -47,6 +50,7 @@ import {
 import { createBattleState, stepBattle, type BenchPiece, type PlacedPiece, type TeamSide } from '../battle/engine';
 import { HEX_COLS, HEX_ROWS, isPlayerHex, sameHex, type HexCoord } from '../battle/hex';
 import { pairRoundMatchups, type RoundPairing } from '../battle/matchmaking';
+import { combineItems, equipItem, ITEM_INVENTORY_MAX, rollRoundItemDrops, type ItemId } from '../battle/items';
 import { rollAwakeningChoices, SUPER_POWERS, type MatchPowerMap, type PowerId } from '../battle/powers';
 
 export type TftOnlineSubfase = 'leilao' | 'prep' | 'combat' | 'fim';
@@ -82,6 +86,8 @@ export interface TftOnlinePlayer {
   shopLocked: boolean;
   powers: MatchPowerMap;
   pendingAwakenings: TftPendingAwakening[];
+  /** Itens soltos no inventário (prateleira lateral). Privado: só o dono recebe na view. */
+  items: ItemId[];
   lastResult: TftRoundOutcome | null;
 }
 
@@ -111,9 +117,7 @@ export interface TftOnlineState {
   lotMs: number;
   seed: number;
   matchRoster: Character[];
-  auction: TftAuctionState | null;
-  auctionLotDeadline: number | null;
-  auctionNextBotAt: number | null;
+  draft: TftLiarsDraftState | null;
   players: TftOnlinePlayer[];
   pairings: RoundPairing[];
   combats: TftOnlineCombatMatch[];
@@ -121,17 +125,6 @@ export interface TftOnlineState {
   phaseDeadline: number | null;
   elimCounter: number;
   championId: string | null;
-}
-
-export interface TftOnlineAuctionView {
-  players: TftAuctionPlayer[];
-  lot: TftAuctionLot | null;
-  done: boolean;
-  history: TftAuctionHistoryItem[];
-  totalDeck: number;
-  remainingRarities: Record<Tier, number>;
-  lotDeadline: number | null;
-  lotMs: number;
 }
 
 export interface TftOnlinePublicPlayer {
@@ -158,12 +151,14 @@ export interface TftOnlineView {
   startHp: number;
   prepSec: number;
   matchRoster: Character[];
-  auction: TftOnlineAuctionView | null;
+  liarsDraft: TftLiarsDraftPublicView | null;
   players: TftOnlinePublicPlayer[];
   /** Loja e escolhas ★★★ privadas apenas do jogador conectado. */
   meShop: ShopSlot[];
   meShopLocked: boolean;
-  mePendingAwakenings: TftPendingAwakening[];
+  /** Inventário de itens soltos privado do jogador conectado. */
+  meItems: ItemId[];
+  mePendingAwakenings: TftPendingAwakeningsList;
   pairings: RoundPairing[];
   combats: TftOnlineCombatMatch[];
   phaseStartedAt: number;
@@ -171,7 +166,7 @@ export interface TftOnlineView {
   championId: string | null;
 }
 
-const BID_RESET_MS = 3800;
+type TftPendingAwakeningsList = TftPendingAwakening[];
 
 /** Espelha um tabuleiro de lado 0 (linhas 3..5) para lado 1 (linhas 0..2) ou vice-versa. */
 export function mirrorBoardPieces(pieces: ReadonlyArray<PlacedPiece>, uidPrefix = ''): PlacedPiece[] {
@@ -207,7 +202,7 @@ export function createTftOnlineState(opts: {
   startHp: number;
   skipAuction: boolean;
 }): TftOnlineState {
-  const auction = createTftAuction(opts.entrants, opts.pool, opts.seed);
+  const draft = createLiarsDraft(opts.entrants, opts.pool, opts.seed, opts.now, opts.startHp);
   const state: TftOnlineState = {
     subfase: 'leilao',
     round: 1,
@@ -215,10 +210,8 @@ export function createTftOnlineState(opts: {
     prepSec: opts.prepSec,
     lotMs: opts.lotMs,
     seed: opts.seed,
-    matchRoster: auction.matchRoster,
-    auction,
-    auctionLotDeadline: opts.now + opts.lotMs,
-    auctionNextBotAt: opts.now + 750,
+    matchRoster: draft.matchRoster,
+    draft,
     players: [],
     pairings: [],
     combats: [],
@@ -229,37 +222,66 @@ export function createTftOnlineState(opts: {
   };
 
   if (opts.skipAuction) {
-    state.auction = autoCompleteTftAuction(auction, opts.pool);
-    finishAuctionAndStartPrep(state, opts.now);
+    state.draft = autoCompleteLiarsDraft(draft, opts.pool);
+    finishDraftAndStartPrep(state, opts.now, opts.pool);
   }
 
   return state;
 }
 
-function finishAuctionAndStartPrep(s: TftOnlineState, now: number) {
-  const auc = s.auction;
-  if (!auc) return;
+function finishDraftAndStartPrep(s: TftOnlineState, now: number, pool: readonly Character[]) {
+  if (!s.draft) return;
+  if (!s.draft.done) {
+    s.draft = finalizeLiarsDraft(s.draft, pool);
+  }
+  const d = s.draft;
+  s.matchRoster = d.matchRoster;
 
-  s.players = auc.players.map((ap, i) => ({
-    id: ap.id,
-    nome: ap.nome,
-    bot: ap.bot,
-    hp: s.startHp,
-    gold: ap.gold + TFT_POST_AUCTION_BONUS,
-    level: 3,
-    xp: 0,
-    streak: 0,
-    eliminated: false,
-    eliminatedOrder: 0,
-    ready: false,
-    board: placeCharsForSide(ap.team, 0, `${ap.id}-`, 3, i + 1),
-    bench: [],
-    shop: [],
-    shopLocked: false,
-    powers: {},
-    pendingAwakenings: [],
-    lastResult: null,
-  }));
+  s.players = d.players.map((dp, i) => {
+    const rawBoard = placeCharsForSide(
+      dp.team.map((u) => u.char),
+      0,
+      `${dp.id}-`,
+      3,
+      i + 1,
+    ).map((piece, idx) => ({
+      ...piece,
+      stars: dp.team[idx]?.stars ?? 0,
+      progress: 0,
+    }));
+
+    const rawBench: BenchPiece[] = dp.benchCopies.map((c, bi) => ({
+      uid: `${dp.id}-b0-${bi}-${c.id}`,
+      char: c,
+      stars: 0,
+      progress: 0,
+    }));
+
+    const merged = resolveAutoMerges(rawBoard, rawBench);
+    const p: TftOnlinePlayer = {
+      id: dp.id,
+      nome: dp.nome,
+      bot: dp.bot,
+      hp: dp.hp,
+      gold: dp.gold + TFT_POST_AUCTION_BONUS,
+      level: 3,
+      xp: 0,
+      streak: 0,
+      eliminated: false,
+      eliminatedOrder: 0,
+      ready: false,
+      board: merged.board,
+      bench: merged.bench,
+      shop: [],
+      shopLocked: false,
+      powers: {},
+      pendingAwakenings: [],
+      items: [],
+      lastResult: null,
+    };
+    queueAwakeningsIfNeeded(p, merged.merged);
+    return p;
+  });
 
   const inPlay = liveInPlayFor(s.players);
   for (let i = 0; i < s.players.length; i++) {
@@ -273,17 +295,27 @@ function finishAuctionAndStartPrep(s: TftOnlineState, now: number) {
   );
   s.subfase = 'prep';
   s.round = 1;
-  s.auctionLotDeadline = null;
-  s.auctionNextBotAt = null;
+  s.draft = null;
   s.phaseStartedAt = now;
-  s.phaseDeadline = now + s.prepSec * 1000;
+  // Rodada 1: 5s de Banner Alegre pré-carregando a Arena 3D + 5s na Arena travada antes da luta começar sozinha!
+  s.phaseDeadline = now + 10_000;
+}
+
+/** Fecha o tutorial se só faltavam jogadores que ficaram offline (chamado quando alguém desconecta). */
+export function releaseTftTutorialIfReady(s: TftOnlineState, now: number, onlineIds: ReadonlySet<string>): boolean {
+  if (s.subfase !== 'leilao' || !s.draft?.tutorial.open) return false;
+  const next = markLiarsTutorialReady(s.draft, '', now, false, onlineIds);
+  if (next === s.draft || next.tutorial.open) return false;
+  s.draft = next;
+  return true;
 }
 
 export function tftNextWakeAt(s: TftOnlineState): number | null {
-  if (s.subfase === 'leilao') {
+  if (s.subfase === 'leilao' && s.draft) {
+    if (s.draft.tutorial.open) return null;
     const ts: number[] = [];
-    if (s.auctionLotDeadline !== null) ts.push(s.auctionLotDeadline);
-    if (s.auctionNextBotAt !== null) ts.push(s.auctionNextBotAt);
+    if (s.draft.stageDeadline !== null) ts.push(s.draft.stageDeadline);
+    if (s.draft.nextBotAt !== null) ts.push(s.draft.nextBotAt);
     return ts.length ? Math.min(...ts) : null;
   }
   if (s.subfase === 'prep' || s.subfase === 'combat') {
@@ -292,52 +324,22 @@ export function tftNextWakeAt(s: TftOnlineState): number | null {
   return null;
 }
 
-function allHumansDoneWithLot(auc: TftAuctionState): boolean {
-  if (!auc.lot) return true;
-  const humans = auc.players.filter((p) => !p.bot);
-  return humans.every(
-    (h) => h.team.length >= TFT_AUCTION_TEAM_SIZE || auc.lot!.passed.includes(h.id),
-  );
-}
-
 /** Avança o relógio do estado TFT online. Retorna true se houve mudança de estado. */
 export function stepTftOnline(s: TftOnlineState, now: number, pool: readonly Character[]): boolean {
-  if (s.subfase === 'leilao' && s.auction) {
-    let changed = false;
-    const auc = s.auction;
-    if (auc.done) {
-      finishAuctionAndStartPrep(s, now);
+  if (s.subfase === 'leilao' && s.draft) {
+    if (s.draft.done) {
+      finishDraftAndStartPrep(s, now, pool);
       return true;
     }
-
-    const fast = allHumansDoneWithLot(auc);
-
-    if (s.auctionNextBotAt !== null && now >= s.auctionNextBotAt) {
-      const res = stepBotDecision(auc);
-      s.auction = res.state;
-      changed = true;
-      if (res.action === 'bid') {
-        const boost = fast ? 900 : BID_RESET_MS;
-        s.auctionLotDeadline = Math.max(s.auctionLotDeadline ?? now, now + boost);
+    const res = stepLiarsDraft(s.draft, pool, now);
+    if (res.changed) {
+      s.draft = res.state;
+      if (s.draft.done) {
+        finishDraftAndStartPrep(s, now, pool);
       }
-      s.auctionNextBotAt = now + (fast ? 180 : 720);
+      return true;
     }
-
-    if (s.auction && !s.auction.done) {
-      const settled = isLotSettled(s.auction);
-      if (settled || (s.auctionLotDeadline !== null && now >= s.auctionLotDeadline)) {
-        s.auction = resolveCurrentLot(s.auction, pool);
-        changed = true;
-        if (s.auction.done) {
-          finishAuctionAndStartPrep(s, now);
-        } else {
-          const nextFast = allHumansDoneWithLot(s.auction);
-          s.auctionLotDeadline = now + (nextFast ? 1200 : s.lotMs);
-          s.auctionNextBotAt = now + (nextFast ? 180 : 700);
-        }
-      }
-    }
-    return changed;
+    return false;
   }
 
   if (s.subfase === 'prep' && s.phaseDeadline !== null && now >= s.phaseDeadline) {
@@ -366,32 +368,34 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
     p.ready = false;
   }
 
-  // 2. Bots fazem turno de preparação (compram XP, rolam loja, fundem, escolhem ★★★)
-  const inPlay = liveInPlayFor(s.players);
-  for (let i = 0; i < s.players.length; i++) {
-    const p = s.players[i];
-    if (!p.bot || p.eliminated) continue;
-    const asBot: BotMatchPlayer = {
-      id: p.id,
-      nome: p.nome,
-      hp: p.hp,
-      gold: p.gold,
-      level: p.level,
-      xp: p.xp,
-      streak: p.streak,
-      eliminated: p.eliminated,
-      eliminatedOrder: p.eliminatedOrder,
-      board: mirrorBoardPieces(p.board),
-      bench: p.bench,
-      powers: p.powers,
-    };
-    const nextBot = runBotPrepTurn(asBot, inPlay, s.matchRoster, s.round, s.seed + s.round * 37 + i * 13);
-    p.gold = nextBot.gold;
-    p.level = nextBot.level;
-    p.xp = nextBot.xp;
-    p.board = mirrorBoardPieces(nextBot.board);
-    p.bench = nextBot.bench;
-    p.powers = nextBot.powers ?? p.powers;
+  // 2. Bots fazem turno de preparação SOMENTE a partir da Rodada 2 (na Rodada 1 todos lutam com o time puro do Bar!)
+  if (s.round > 1) {
+    const inPlay = liveInPlayFor(s.players);
+    for (let i = 0; i < s.players.length; i++) {
+      const p = s.players[i];
+      if (!p.bot || p.eliminated) continue;
+      const asBot: BotMatchPlayer = {
+        id: p.id,
+        nome: p.nome,
+        hp: p.hp,
+        gold: p.gold,
+        level: p.level,
+        xp: p.xp,
+        streak: p.streak,
+        eliminated: p.eliminated,
+        eliminatedOrder: p.eliminatedOrder,
+        board: mirrorBoardPieces(p.board),
+        bench: p.bench,
+        powers: p.powers,
+      };
+      const nextBot = runBotPrepTurn(asBot, inPlay, s.matchRoster, s.round, s.seed + s.round * 37 + i * 13);
+      p.gold = nextBot.gold;
+      p.level = nextBot.level;
+      p.xp = nextBot.xp;
+      p.board = mirrorBoardPieces(nextBot.board);
+      p.bench = nextBot.bench;
+      p.powers = nextBot.powers ?? p.powers;
+    }
   }
 
   // 3. Simula deterministicamente todos os confrontos da rodada
@@ -518,8 +522,14 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
 
     const merged = resolveAutoMerges(p.board, p.bench);
     p.board = merged.board;
-    p.bench = merged.bench;
+    p.bench = normalizarSlotsBanco(merged.bench);
+    p.items.push(...merged.spill);
     queueAwakeningsIfNeeded(p, merged.merged);
+
+    // Drop de itens da rodada (componentes aleatórios; some se o inventário estiver cheio)
+    for (const it of rollRoundItemDrops(`${s.seed}:${p.id}`, nextRound)) {
+      if (p.items.length < ITEM_INVENTORY_MAX) p.items.push(it);
+    }
 
     if (!p.shopLocked) {
       p.shop = rollShop(s.matchRoster, p.level, s.seed + nextRound * 313 + i * 29, nextRound, inPlay, unmaxedIdsFor(p));
@@ -545,15 +555,27 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
 function queueAwakeningsIfNeeded(p: TftOnlinePlayer, merged: Array<{ char: Character; newStars: 0 | 1 | 2 | 3 }>) {
   for (const ev of merged) {
     if (ev.newStars === 3 && !p.powers[ev.char.id] && !p.pendingAwakenings.some((q) => q.char.id === ev.char.id)) {
-      const options = rollAwakeningChoices(ev.char.classe, Object.values(p.powers), Math.random, 3);
+      const options = rollAwakeningChoices(ev.char.classe, Object.values(p.powers), Math.random, 2);
       p.pendingAwakenings.push({ char: ev.char, options });
     }
   }
 }
 
 export type TftOnlineCommand =
-  | { t: 'tftLance'; valor: number }
-  | { t: 'tftPassar' }
+  | { t: 'tftDadoAposta'; qtd: number; face: number }
+  | { t: 'tftDadoMentiroso' }
+  | { t: 'tftAbrirTutorial' }
+  | { t: 'tftTutorialPronto' }
+  | { t: 'tftForcarFecharTutorial' }
+  | { t: 'tftAvancarCartaIntro' }
+  | {
+      t: 'tftExpressao';
+      look?: number;
+      moveY?: number;
+      eyeX?: number;
+      eyeY?: number;
+      careta?: CaretaId;
+    }
   | { t: 'tftPularLeilao' }
   | { t: 'tftComprar'; slotIdx: number }
   | { t: 'tftReroll' }
@@ -562,10 +584,15 @@ export type TftOnlineCommand =
   | { t: 'tftMoverPeca'; uid: string; toHex: HexCoord }
   | { t: 'tftColocarBanco'; uid: string; targetHex?: HexCoord }
   | { t: 'tftRecolherPeca'; uid: string }
+  | { t: 'tftMoverBanco'; uid: string; slot: number }
+  | { t: 'tftOrdenarBanco' }
   | { t: 'tftVender'; uid: string; onBoard: boolean }
+  | { t: 'tftEquiparItem'; itemIdx: number; uid: string }
+  | { t: 'tftCombinarItens'; a: number; b: number }
   | { t: 'tftEscolherPoder'; charId: string; powerId: PowerId }
   | { t: 'tftPronto'; pronto: boolean };
 
+/** Executa o comando e mantém os slots do banco sempre únicos e estáveis. */
 export function runTftOnlineCommand(
   s: TftOnlineState,
   playerId: string,
@@ -573,34 +600,81 @@ export function runTftOnlineCommand(
   cmd: TftOnlineCommand,
   now: number,
   pool: readonly Character[],
+  onlineIds?: ReadonlySet<string>,
+): { ok: true } | { ok: false; erro: string } {
+  const res = runTftOnlineCommandInner(s, playerId, isHost, cmd, now, pool, onlineIds);
+  const me = s.players.find((x) => x.id === playerId);
+  if (res.ok && me) me.bench = normalizarSlotsBanco(me.bench);
+  return res;
+}
+
+function runTftOnlineCommandInner(
+  s: TftOnlineState,
+  playerId: string,
+  isHost: boolean,
+  cmd: TftOnlineCommand,
+  now: number,
+  pool: readonly Character[],
+  onlineIds?: ReadonlySet<string>,
 ): { ok: true } | { ok: false; erro: string } {
   const fail = (erro: string) => ({ ok: false as const, erro });
 
-  // ---- LEILÃO INICIAL ----
-  if (cmd.t === 'tftLance' || cmd.t === 'tftPassar' || cmd.t === 'tftPularLeilao') {
-    if (s.subfase !== 'leilao' || !s.auction) return fail('O leilão inicial já terminou.');
+  // ---- ABERTURA: MÁQUINA T-SYSTEMS + DADOS DO MENTIROSO ----
+  if (
+    cmd.t === 'tftDadoAposta' ||
+    cmd.t === 'tftDadoMentiroso' ||
+    cmd.t === 'tftAbrirTutorial' ||
+    cmd.t === 'tftTutorialPronto' ||
+    cmd.t === 'tftForcarFecharTutorial' ||
+    cmd.t === 'tftAvancarCartaIntro' ||
+    cmd.t === 'tftExpressao' ||
+    cmd.t === 'tftPularLeilao'
+  ) {
+    if (s.subfase !== 'leilao' || !s.draft) return fail('A fase de abertura já terminou.');
+    if (cmd.t === 'tftAvancarCartaIntro') {
+      if (!isHost) return fail('Só o host pode pular esta espera.');
+      s.draft = skipCardIntroStage(s.draft, now);
+      return { ok: true };
+    }
     if (cmd.t === 'tftPularLeilao') {
-      if (!isHost) return fail('Só o host pode pular o leilão.');
-      s.auction = autoCompleteTftAuction(s.auction, pool);
-      finishAuctionAndStartPrep(s, now);
+      if (!isHost) return fail('Só o host pode pular a abertura.');
+      s.draft = autoCompleteLiarsDraft(s.draft, pool);
+      finishDraftAndStartPrep(s, now, pool);
       return { ok: true };
     }
-    if (cmd.t === 'tftLance') {
-      if (!canBid(s.auction, playerId, cmd.valor)) return fail('Lance inválido neste lote.');
-      s.auction = placeBid(s.auction, playerId, cmd.valor);
-      s.auctionLotDeadline = now + BID_RESET_MS;
+    if (cmd.t === 'tftAbrirTutorial') {
+      s.draft = openLiarsTutorial(s.draft, playerId, now);
       return { ok: true };
     }
-    s.auction = passLot(s.auction, playerId);
-    if (isLotSettled(s.auction)) {
-      s.auction = resolveCurrentLot(s.auction, pool);
-      if (s.auction.done) finishAuctionAndStartPrep(s, now);
-      else {
-        const nextFast = allHumansDoneWithLot(s.auction);
-        s.auctionLotDeadline = now + (nextFast ? 1200 : s.lotMs);
-        s.auctionNextBotAt = now + (nextFast ? 180 : 700);
-      }
+    if (cmd.t === 'tftTutorialPronto') {
+      s.draft = markLiarsTutorialReady(s.draft, playerId, now, false, onlineIds);
+      return { ok: true };
     }
+    if (cmd.t === 'tftForcarFecharTutorial') {
+      if (!isHost) return fail('Só o host pode destravar o tutorial.');
+      s.draft = markLiarsTutorialReady(s.draft, playerId, now, true);
+      return { ok: true };
+    }
+    if (cmd.t === 'tftExpressao') {
+      const patch: LiarsExpressionInput = {
+        look: cmd.look,
+        moveY: cmd.moveY,
+        eyeX: cmd.eyeX,
+        eyeY: cmd.eyeY,
+        careta: cmd.careta,
+      };
+      s.draft = setLiarsPlayerExpression(s.draft, playerId, patch);
+      return { ok: true };
+    }
+    if (cmd.t === 'tftDadoAposta') {
+      const next = placeLiarsBid(s.draft, playerId, Number(cmd.qtd), Number(cmd.face), now);
+      if (next === s.draft) return fail('Aposta inválida ou fora da sua vez.');
+      s.draft = next;
+      return { ok: true };
+    }
+    const next = callLiarsBluff(s.draft, playerId, now);
+    if (next === s.draft) return fail('Não é possível gritar MENTIROSO agora.');
+    s.draft = next;
     return { ok: true };
   }
 
@@ -609,6 +683,20 @@ export function runTftOnlineCommand(
   if (!p) return fail('Você está assistindo como espectador.');
   if (p.eliminated) return fail('Você já foi eliminado desta partida.');
   if (s.subfase === 'fim') return fail('A partida já terminou.');
+
+  if (
+    s.round === 1 &&
+    (cmd.t === 'tftComprar' ||
+      cmd.t === 'tftReroll' ||
+      cmd.t === 'tftComprarXp' ||
+      cmd.t === 'tftTravarLoja' ||
+      cmd.t === 'tftMoverPeca' ||
+      cmd.t === 'tftColocarBanco' ||
+      cmd.t === 'tftRecolherPeca' ||
+      cmd.t === 'tftVender')
+  ) {
+    return fail('Na Rodada 1 todos lutam com o time inicial do Bar! A loja abre na Rodada 2.');
+  }
 
   switch (cmd.t) {
     case 'tftComprar': {
@@ -633,12 +721,14 @@ export function runTftOnlineCommand(
         const next = resolveAutoMerges(p.board, [...p.bench, newPiece]);
         p.board = next.board;
         p.bench = next.bench;
+        p.items.push(...next.spill);
         queueAwakeningsIfNeeded(p, next.merged);
       } else if (p.board.some((x) => x.char.id === slot.char.id)) {
         p.bench.push(newPiece);
       } else {
         const next = resolveAutoMerges([], [...p.bench, newPiece]);
         p.bench = next.bench;
+        p.items.push(...next.spill);
         queueAwakeningsIfNeeded(p, next.merged);
       }
       return { ok: true };
@@ -700,18 +790,18 @@ export function runTftOnlineCommand(
         if (occupant) {
           p.board = p.board.map((x) =>
             x.uid === occupant.uid
-              ? { uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, hex: { ...cmd.targetHex! } }
+              ? { uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, items: piece.items, hex: { ...cmd.targetHex! } }
               : x,
           );
           p.bench = p.bench.map((b) =>
             b.uid === piece.uid
-              ? { uid: occupant.uid, char: occupant.char, stars: occupant.stars, progress: occupant.progress ?? 0 }
+              ? { uid: occupant.uid, char: occupant.char, stars: occupant.stars, progress: occupant.progress ?? 0, items: occupant.items, slot: b.slot }
               : b,
           );
           return { ok: true };
         }
         if (p.board.length >= p.level) return fail('Limite do nível atingido.');
-        p.board.push({ uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, hex: { ...cmd.targetHex } });
+        p.board.push({ uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, items: piece.items, hex: { ...cmd.targetHex } });
         p.bench = p.bench.filter((b) => b.uid !== piece.uid);
         return { ok: true };
       }
@@ -719,7 +809,7 @@ export function runTftOnlineCommand(
       if (p.board.length >= p.level) return fail('Limite do nível atingido.');
       const freeHex = firstFreePlayerHex(p.board);
       if (!freeHex) return fail('Tabuleiro cheio.');
-      p.board.push({ uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, hex: freeHex });
+      p.board.push({ uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, items: piece.items, hex: freeHex });
       p.bench = p.bench.filter((b) => b.uid !== piece.uid);
       return { ok: true };
     }
@@ -730,7 +820,20 @@ export function runTftOnlineCommand(
       const piece = p.board.find((x) => x.uid === cmd.uid);
       if (!piece) return fail('Peça não encontrada no campo.');
       p.board = p.board.filter((x) => x.uid !== cmd.uid);
-      p.bench.push({ uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0 });
+      p.bench.push({ uid: piece.uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, items: piece.items });
+      return { ok: true };
+    }
+
+    case 'tftMoverBanco': {
+      if (!p.bench.some((b) => b.uid === cmd.uid)) return fail('Peça não encontrada no banco.');
+      const slot = Math.trunc(Number(cmd.slot));
+      if (!(slot >= 0 && slot < TFT_BENCH_SLOTS)) return fail('Espaço do banco inválido.');
+      p.bench = moverNoBanco(p.bench, cmd.uid, slot);
+      return { ok: true };
+    }
+
+    case 'tftOrdenarBanco': {
+      p.bench = ordenarBanco(p.bench);
       return { ok: true };
     }
 
@@ -740,13 +843,41 @@ export function runTftOnlineCommand(
         const piece = p.board.find((x) => x.uid === cmd.uid);
         if (!piece) return fail('Peça não encontrada.');
         p.gold += sellValueOf(piece.char, piece.stars, piece.progress ?? 0);
+        p.items.push(...(piece.items ?? []));
         p.board = p.board.filter((x) => x.uid !== cmd.uid);
         return { ok: true };
       }
       const piece = p.bench.find((b) => b.uid === cmd.uid);
       if (!piece) return fail('Peça não encontrada.');
       p.gold += sellValueOf(piece.char, piece.stars, piece.progress ?? 0);
+      p.items.push(...(piece.items ?? []));
       p.bench = p.bench.filter((b) => b.uid !== cmd.uid);
+      return { ok: true };
+    }
+
+    case 'tftEquiparItem': {
+      if (s.subfase !== 'prep') return fail('Só dá para equipar itens na preparação.');
+      const idx = Math.trunc(Number(cmd.itemIdx));
+      const item = p.items[idx];
+      if (!item) return fail('Item não encontrado no inventário.');
+      const target = p.board.find((x) => x.uid === cmd.uid) ?? p.bench.find((b) => b.uid === cmd.uid);
+      if (!target) return fail('Carta não encontrada.');
+      const res = equipItem(target.items ?? [], item);
+      if (!res) return fail('Essa carta já está com 3 itens.');
+      target.items = res.items;
+      p.items.splice(idx, 1);
+      return { ok: true };
+    }
+
+    case 'tftCombinarItens': {
+      if (s.subfase !== 'prep') return fail('Só dá para combinar itens na preparação.');
+      const ia = Math.trunc(Number(cmd.a));
+      const ib = Math.trunc(Number(cmd.b));
+      if (ia === ib || !p.items[ia] || !p.items[ib]) return fail('Item não encontrado no inventário.');
+      const combo = combineItems(p.items[ia], p.items[ib]);
+      if (!combo) return fail('Esses dois itens não combinam.');
+      p.items = p.items.filter((_, i) => i !== ia && i !== ib);
+      p.items.push(combo);
       return { ok: true };
     }
 
@@ -771,18 +902,9 @@ export function tftViewFor(s: TftOnlineState, viewerId: string | null): TftOnlin
     startHp: s.startHp,
     prepSec: s.prepSec,
     matchRoster: s.matchRoster,
-    auction:
-      s.subfase === 'leilao' && s.auction
-        ? {
-            players: structuredClone(s.auction.players),
-            lot: structuredClone(s.auction.lot),
-            done: s.auction.done,
-            history: structuredClone(s.auction.history.slice(-12)),
-            totalDeck: s.auction.deck.length,
-            remainingRarities: remainingRarityCounts(s.auction),
-            lotDeadline: s.auctionLotDeadline,
-            lotMs: s.lotMs,
-          }
+    liarsDraft:
+      s.subfase === 'leilao' && s.draft
+        ? structuredClone(toPublicLiarsDraftView(s.draft, viewerId ?? ''))
         : null,
     players: s.players.map((p) => ({
       id: p.id,
@@ -803,6 +925,7 @@ export function tftViewFor(s: TftOnlineState, viewerId: string | null): TftOnlin
     })),
     meShop: me ? structuredClone(me.shop) : [],
     meShopLocked: me ? me.shopLocked : false,
+    meItems: me ? me.items.slice() : [],
     mePendingAwakenings: me ? structuredClone(me.pendingAwakenings) : [],
     pairings: structuredClone(s.pairings),
     combats: structuredClone(s.combats),

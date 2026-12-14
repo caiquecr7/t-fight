@@ -3,7 +3,9 @@
 import type { Character } from '../../../core/characters';
 import { CLASSES, type ClassId } from '../../../core/classes';
 import { hexKey, type HexCoord } from './hex';
+import type { BaseSkillId } from './baseSkills';
 import type { PowerId } from './powers';
+import type { ItemId } from './items';
 
 export type TeamSide = 0 | 1; // 0 = jogador, 1 = bot/oponente
 export type StarLevel = 0 | 1 | 2 | 3;
@@ -15,6 +17,8 @@ export interface PlacedPiece {
   /** Cópias extras já absorvidas rumo à próxima estrela (usado em 1★→2★ e 2★→3★). */
   progress?: number;
   hex: HexCoord;
+  /** Itens equipados (máx. 3, ver battle/items.ts). */
+  items?: ItemId[];
 }
 
 export interface BenchPiece {
@@ -23,6 +27,10 @@ export interface BenchPiece {
   stars: StarLevel;
   /** Cópias extras já absorvidas rumo à próxima estrela (usado em 1★→2★ e 2★→3★). */
   progress?: number;
+  /** Posição fixa no banco (0..11): o jogador organiza as cartas onde quiser. */
+  slot?: number;
+  /** Itens equipados (máx. 3, ver battle/items.ts). */
+  items?: ItemId[];
 }
 
 export interface SynergyBonus {
@@ -40,27 +48,27 @@ export const SYNERGY_INFO: Record<
 > = {
   tanque: {
     thresholds: [2, 4, 6],
-    desc1: '+20% escudo inicial e +22% defesa',
-    desc2: '+42% escudo inicial e +42% defesa',
-    desc3: '+75% escudo inicial e +75% defesa',
+    desc1: '+15% escudo inicial e +22% defesa',
+    desc2: '+30% escudo inicial e +42% defesa',
+    desc3: '+50% escudo inicial e +75% defesa',
   },
   guerreiro: {
     thresholds: [2, 4, 6],
-    desc1: '+20% ataque para Guerreiros',
-    desc2: '+45% ataque para Guerreiros',
-    desc3: '+80% ataque e +20% vel. de ataque',
+    desc1: '+15% ataque para Guerreiros',
+    desc2: '+30% ataque para Guerreiros',
+    desc3: '+50% ataque e +10% vel. de ataque',
   },
   assassino: {
     thresholds: [2, 4, 6],
-    desc1: '+15% chance crítico e +15% dano crítico',
-    desc2: '+30% chance crítico e +35% dano crítico',
-    desc3: '+45% chance crítico e +60% dano crítico',
+    desc1: '+12% chance crítico e +12% dano crítico',
+    desc2: '+22% chance crítico e +25% dano crítico',
+    desc3: '+35% chance crítico e +40% dano crítico',
   },
   mago: {
     thresholds: [2, 4, 6],
-    desc1: '+25 mana inicial e +25% dano mágico',
-    desc2: '+50 mana inicial e +60% dano mágico',
-    desc3: '+80 mana inicial e +110% dano mágico',
+    desc1: '+10 mana inicial e +20% dano mágico',
+    desc2: '+20 mana inicial e +45% dano mágico',
+    desc3: '+30 mana inicial e +80% dano mágico',
   },
   curandeiro: {
     thresholds: [2, 4, 6],
@@ -71,7 +79,7 @@ export const SYNERGY_INFO: Record<
 };
 
 export const ULTIMATE_INFO: Record<ClassId, { nome: string; desc: string }> = {
-  tanque: { nome: 'Bastião', desc: 'Ganha escudo de 38% do PV máximo e causa onda de choque nos inimigos adjacentes.' },
+  tanque: { nome: 'Bastião', desc: 'Ganha escudo de 30% do PV máximo e causa onda de choque nos inimigos adjacentes.' },
   guerreiro: { nome: 'Golpe Devastador', desc: 'Desfere um golpe dourado de 2,2x o dano de ataque no alvo.' },
   assassino: { nome: 'Execução Sombria', desc: 'Salta nas costas do inimigo mais ferido com crítico garantido de 1,55x.' },
   mago: { nome: 'Super Rasengan', desc: 'Lança uma esfera de energia que explode em área (alvo + hexágonos vizinhos).' },
@@ -117,6 +125,8 @@ export interface CombatUnit {
   stars: StarLevel;
   /** Super Poder ★★★ escolhido (null para 0★–2★, que usam a Habilidade Base da classe). */
   powerId: PowerId | null;
+  /** Habilidade Base (template da classe) usada de 0★ a 2★; fixa por carta (ver baseSkillFor). */
+  skillId: BaseSkillId;
   hex: HexCoord;
   /** Posição contínua atual no mundo 3D (para andar suave entre hexágonos). */
   x: number;
@@ -142,6 +152,16 @@ export interface CombatUnit {
   critMult: number;
   spellPower: number;
   healPower: number;
+
+  /** Itens equipados (efeitos já aplicados nos números acima; aqui ficam para o visual/inspeção). */
+  items: ItemId[];
+  /** Efeitos permanentes de itens (separados dos status temporários dos poderes, que zeram sozinhos). */
+  itemLifesteal: number;
+  itemThorns: number;
+  /** Regeneração permanente em fração do PV máximo por segundo. */
+  itemRegen: number;
+  /** Redução (0–1) da duração de atordoamentos recebidos. */
+  stunResist: number;
 
   cooldown: number;
   facing: number; // radianos no eixo Y
@@ -187,6 +207,8 @@ export type VfxEvent =
   | { kind: 'dmg-number'; x: number; z: number; value: number; style: 'normal' | 'crit' | 'magic' | 'heal' | 'shield' }
   | { kind: 'status-tag'; x: number; z: number; text: string; color: string }
   | { kind: 'ko'; uid: string; x: number; z: number; nome: string }
+  | { kind: 'skill-cast'; skillId: BaseSkillId; uid: string; x: number; z: number; tx: number; tz: number; pts: ReadonlyArray<readonly [number, number]> }
+  | { kind: 'super-cast'; powerId: PowerId; uid: string; x: number; z: number; tx: number; tz: number }
   | { kind: 'overtime'; tier: 1 | 2; bonusPct: number; atSec: number };
 
 export interface TftBattleState {
@@ -201,8 +223,67 @@ export interface TftBattleState {
   overtimeTier: 0 | 1 | 2;
 }
 
-export const STAR_HP_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.45, 2: 2.15, 3: 3.25 };
-export const STAR_ATK_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.42, 2: 2.08, 3: 3.15 };
+// Vida cresce mais que o ataque por estrela (como no TFT do LoL) para as lutas durarem mais; defesa também escala.
+export const STAR_HP_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.6, 2: 2.5, 3: 4.0 };
+export const STAR_ATK_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.3, 2: 1.7, 3: 2.2 };
+export const STAR_DEF_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.2, 2: 1.45, 3: 1.8 };
+
+/** Morte Súbita: patamares em segundos e bônus de dano (%). Depois de OVERTIME_RAMP_START o dano sobe e a cura cai progressivamente, sem limite de tempo. */
+export const OVERTIME_TIER1_SEC = 40;
+export const OVERTIME_TIER2_SEC = 60;
+export const OVERTIME_TIER1_PCT = 25;
+export const OVERTIME_TIER2_PCT = 60;
+export const OVERTIME_RAMP_START = 90;
+
+/** Multiplicador de dano da Morte Súbita: +25% (40s), +60% (60s) e, após 90s, +4% a cada segundo. */
+export function overtimeDamageMult(state: { overtimeTier: 0 | 1 | 2; elapsed: number }): number {
+  if (state.elapsed > OVERTIME_RAMP_START) return 1 + OVERTIME_TIER2_PCT / 100 + (state.elapsed - OVERTIME_RAMP_START) * 0.04;
+  return state.overtimeTier === 2 ? 1 + OVERTIME_TIER2_PCT / 100 : state.overtimeTier === 1 ? 1 + OVERTIME_TIER1_PCT / 100 : 1;
+}
+
+/** Multiplicador de cura: normal até 90s, depois cai 2,5% por segundo (mínimo 10%). */
+export function overtimeHealMult(state: { elapsed: number }): number {
+  return state.elapsed > OVERTIME_RAMP_START ? Math.max(0.1, 1 - (state.elapsed - OVERTIME_RAMP_START) * 0.025) : 1;
+}
+
+/** Fração (0–1) do dano que vira dano verdadeiro (ignora armadura e escudo): sobe de 0 a 1 nos 10s seguintes a OVERTIME_RAMP_START. */
+export function overtimeTrueFrac(state: { elapsed: number }): number {
+  return Math.max(0, Math.min(1, (state.elapsed - OVERTIME_RAMP_START) / 10));
+}
+
+/** Perda de PV por segundo (fração do PV máximo) depois de OVERTIME_RAMP_START: 0,4%/s e dobra a cada 10s. Garante que toda luta termina. */
+export function overtimeDrainRate(state: { elapsed: number }): number {
+  if (state.elapsed <= OVERTIME_RAMP_START) return 0;
+  return 0.004 * (1 + (state.elapsed - OVERTIME_RAMP_START) / 10);
+}
+
+/** Teto do escudo total de uma unidade (fração do PV máximo): escudos novos renovam até o teto, nunca acumulam sem limite. */
+export const SHIELD_CAP_FRAC = 0.65;
+
+export function clampShield(u: { shield: number; maxHp: number }) {
+  const cap = Math.round(u.maxHp * SHIELD_CAP_FRAC);
+  if (u.shield > cap) u.shield = cap;
+}
+
+/** Concede escudo respeitando a anti-cura da Morte Súbita (escudos novos também encolhem depois de 90s). */
+export function addShield(state: { elapsed: number }, target: { shield: number; alive: boolean }, amount: number): number {
+  if (!target.alive) return 0;
+  const gain = Math.max(0, Math.round(amount * overtimeHealMult(state)));
+  target.shield += gain;
+  return gain;
+}
+
+/** Morte Súbita total: escudos murcham e todos perdem PV por segundo (% do máximo), cada vez mais rápido. */
+export function applyOvertimeDrain(state: TftBattleState, u: CombatUnit, dt: number) {
+  if (!u.alive || state.elapsed <= OVERTIME_RAMP_START) return;
+  if (u.shield > 0) u.shield = Math.max(0, u.shield - (u.maxHp * 0.01 + u.shield * 0.25) * dt);
+  u.hp = Math.max(0, u.hp - u.maxHp * overtimeDrainRate(state) * dt);
+  if (u.hp <= 0) {
+    u.alive = false;
+    u.deathTimer = 0.01;
+    state.events.push({ kind: 'ko', uid: u.uid, x: u.x, z: u.z, nome: u.char.nome });
+  }
+}
 
 export function unitRangeOf(classe: ClassId): number {
   if (classe === 'mago' || classe === 'curandeiro') return 3;
@@ -224,15 +305,18 @@ export function applyDamage(
   opts: { crit: boolean; magic?: boolean; attacker?: CombatUnit; skipReflect?: boolean },
 ): number {
   if (!target.alive) return 0;
-  const overtimeMult = state.overtimeTier === 2 ? 1.8 : state.overtimeTier === 1 ? 1.4 : 1;
-  const mitigation = 100 / (100 + target.def * (opts.magic ? 0.55 : 0.95));
+  clampShield(target);
+  const overtimeMult = overtimeDamageMult(state);
+  // Depois de 90s o dano vira verdadeiro aos poucos (ignora armadura e escudo)
+  const trueFrac = overtimeTrueFrac(state);
+  const mitigation = (100 / (100 + target.def * (opts.magic ? 0.9 : 1.4))) * (1 - trueFrac) + trueFrac;
   const dmg = Math.max(8, Math.round(rawDmg * overtimeMult * mitigation));
   target.hitFlash = 0.22;
-  target.mana = Math.min(target.maxMana, target.mana + 9);
+  target.mana = Math.min(target.maxMana, target.mana + 5);
 
   let remaining = dmg;
   if (target.shield > 0) {
-    const absorbed = Math.min(target.shield, remaining);
+    const absorbed = Math.min(target.shield, remaining * (1 - trueFrac));
     target.shield -= absorbed;
     remaining -= absorbed;
   }
@@ -246,17 +330,18 @@ export function applyDamage(
     style: opts.crit ? 'crit' : opts.magic ? 'magic' : 'normal',
   });
 
-  // Roubo de vida do atacante (ex.: Fúria Berserker)
-  if (opts.attacker && opts.attacker.alive && opts.attacker.lifestealTimer > 0) {
-    const leach = Math.round(dmg * opts.attacker.lifestealRatio);
+  // Roubo de vida do atacante (ex.: Fúria Berserker + itens como Devorador de Carolinas)
+  if (opts.attacker && opts.attacker.alive && (opts.attacker.lifestealTimer > 0 || opts.attacker.itemLifesteal > 0)) {
+    const ratio = Math.max(opts.attacker.lifestealTimer > 0 ? opts.attacker.lifestealRatio : 0, opts.attacker.itemLifesteal);
+    const leach = Math.round(dmg * ratio);
     if (leach > 0) {
       opts.attacker.hp = Math.min(opts.attacker.maxHp, opts.attacker.hp + leach);
     }
   }
 
   // Armadura de Espinhos reflete parte do dano no atacante!
-  if (!opts.skipReflect && target.thornsTimer > 0 && opts.attacker && opts.attacker.alive && opts.attacker.uid !== target.uid) {
-    const reflect = Math.round(dmg * target.thornsRatio);
+  if (!opts.skipReflect && (target.thornsTimer > 0 || target.itemThorns > 0) && opts.attacker && opts.attacker.alive && opts.attacker.uid !== target.uid) {
+    const reflect = Math.round(dmg * Math.max(target.thornsTimer > 0 ? target.thornsRatio : 0, target.itemThorns));
     if (reflect >= 8) {
       applyDamage(state, opts.attacker, reflect, { crit: false, magic: true, skipReflect: true });
     }
@@ -272,15 +357,17 @@ export function applyDamage(
 
 export function applyStun(state: TftBattleState, target: CombatUnit, dur: number) {
   if (!target.alive) return;
-  target.stunTimer = Math.max(target.stunTimer, dur);
+  target.stunTimer = Math.max(target.stunTimer, dur * (1 - target.stunResist));
   state.events.push({ kind: 'status-tag', x: target.x, z: target.z, text: '💫 STUN!', color: '#ffe45e' });
 }
 
 export function applyHeal(state: TftBattleState, from: CombatUnit, target: CombatUnit, amount: number, shieldBonus = 0) {
   if (!target.alive) return;
   // Cura geral reduzida em 35% para evitar lutas infinitas mantendo os curandeiros relevantes
-  const finalHeal = Math.max(1, Math.round(amount * 0.65));
-  const finalShield = Math.round(shieldBonus * 0.65);
+  // Depois de 90s a cura cai progressivamente (anti-cura da Morte Súbita)
+  const healMult = overtimeHealMult(state);
+  const finalHeal = Math.max(1, Math.round(amount * 0.65 * healMult));
+  const finalShield = Math.round(shieldBonus * 0.65 * healMult);
   target.hp = Math.min(target.maxHp, target.hp + finalHeal);
   if (finalShield > 0) target.shield += finalShield;
   state.events.push({

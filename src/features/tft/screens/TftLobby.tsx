@@ -60,7 +60,6 @@ export function TftHomeScreen({ ficar = false, codigoInvalido, onStartOffline }:
   // Painel de pré-configuração Offline contra Bots (sempre 6 jogadores: você + 5 bots)
   const [showOffline, setShowOffline] = useState(false);
   const [startHp, setStartHp] = useState<60 | 100>(100);
-  const [lotSec, setLotSec] = useState<5 | 8 | 10>(8);
   const [skipAuction, setSkipAuction] = useState(false);
 
   // Reconecta automaticamente se o jogador já tem uma sala ativa (exceto quando clicou em "Início")
@@ -125,7 +124,7 @@ export function TftHomeScreen({ ficar = false, codigoInvalido, onStartOffline }:
     onStartOffline({
       playerName: cleanName,
       botCount: 5,
-      lotMs: lotSec * 1000,
+      lotMs: 8000,
       startHp,
       prepSec: 50,
       skipAuction,
@@ -218,7 +217,7 @@ export function TftHomeScreen({ ficar = false, codigoInvalido, onStartOffline }:
 
         <div className="tft-lobby-hero">
           <h1>Monte seu elenco. Domine a Arena 3D.</h1>
-          <p>Leilão inicial de memes, loja compartilhada, evoluções ★★★ e combates em tempo real de 4 a 12 jogadores.</p>
+          <p>Máquina de Prêmios T-Systems + Liar&apos;s Judeu Bar, loja compartilhada, evoluções ★★★ e combates de 4 a 12 jogadores.</p>
         </div>
 
         <div className="tft-lobby-grid">
@@ -272,27 +271,9 @@ export function TftHomeScreen({ ficar = false, codigoInvalido, onStartOffline }:
                   </div>
                 </div>
 
-                <div className="tft-cfg-row">
-                  <label>Tempo por lote</label>
-                  <div className="tft-seg-group">
-                    {([5, 8, 10] as const).map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        className="tft-seg-btn"
-                        data-active={lotSec === s || undefined}
-                        disabled={skipAuction}
-                        onClick={() => setLotSec(s)}
-                      >
-                        {s}s
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
                 <label className="tft-check-row">
                   <input type="checkbox" checked={skipAuction} onChange={(e) => setSkipAuction(e.target.checked)} />
-                  <span>Pular Leilão Inicial (sorteia 3 cartas iniciais e vai direto para a Arena 3D)</span>
+                  <span>Pular Máquina T-Systems &amp; Liar&apos;s Judeu Bar (sorteia 3 cartas iniciais e vai direto pra Arena 3D)</span>
                 </label>
 
                 <button type="button" className="tft-hex-btn tft-hex-btn--gold tft-hex-btn--lg" onClick={handleStartOffline}>
@@ -344,7 +325,7 @@ export function TftHomeScreen({ ficar = false, codigoInvalido, onStartOffline }:
                 <strong>4 a 12 jogadores</strong> — Bots completam a mesa se faltar gente; com número ímpar entra o <strong>👻 Fantasma</strong> (ninguém fica de folga!).
               </li>
               <li>
-                <strong>Regras do Host</strong> — Na sala de espera, só o host configura tempo de preparo, leilão e HP inicial.
+                <strong>Regras do Host</strong> — Na sala de espera, só o host configura tempo de preparo, abertura T-Systems e HP inicial.
               </li>
               <li>
                 <strong>Reconexão & Espectador</strong> — Fechou a aba? Volte pelo mesmo link. Chegou depois? Assista ao vivo.

@@ -99,7 +99,7 @@ export function StandingsPanel({
     .filter((p) => p.eliminated)
     .sort((a, b) => b.eliminatedOrder - a.eliminatedOrder);
 
-  const isMany = players.length > 6;
+  const isMany = players.length > 4;
 
   const renderRow = (
     p: StandingEntry,

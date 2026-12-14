@@ -359,119 +359,173 @@ export function createHexShieldMesh(): HexShieldVisual {
 }
 
 // ============================================================================
-// 3B. Aura de Ki estilo Dragon Ball Z por Estrela (Shader GLSL ultra-leve!)
-//     ★ = Branco-prateado suave | ★★ = Azul SSJ Blue | ★★★ = Arco-íris Prismático
+// 3B. Contorno Luminoso Fluido na Silhueta por Estrela (estilo Instinto Superior)
+//     Acompanha corpo, braços, pernas, capa e cabeça com ZERO névoa cobrindo outros bonecos!
+//     ★ = Prata-branco fino | ★★ = Azul elétrico fluido | ★★★ = Arco-íris prismático
 // ============================================================================
 
 export interface KiAuraVisual {
-  mesh: THREE.Mesh;
   mat: THREE.ShaderMaterial;
   uniforms: {
     uTime: { value: number };
+    uPhase: { value: number };
     uMode: { value: number }; // 1 = prata, 2 = azul, 3 = arco-íris prismático
+    uThickness: { value: number };
     uOpacity: { value: number };
   };
+  dispose: () => void;
 }
 
-const SHARED_KI_AURA_GEO = new THREE.CylinderGeometry(0.62, 0.86, 2.35, 24, 14, true);
-
-const KI_AURA_VERT = /* glsl */ `
+const OUTLINE_AURA_VERT = /* glsl */ `
   uniform float uTime;
+  uniform float uPhase;
   uniform float uMode;
-  varying vec2 vUv;
-  varying vec3 vNormal;
+  uniform float uThickness;
+  varying vec3 vWorldPos;
+  varying vec3 vViewNormal;
   varying vec3 vViewDir;
+  varying float vWave;
 
   void main() {
-    vUv = uv;
-    float ang = atan(position.z, position.x);
-    float speed = uMode >= 2.5 ? 6.5 : uMode >= 1.5 ? 4.8 : 3.2;
-    float amp = uMode >= 2.5 ? 0.11 : uMode >= 1.5 ? 0.075 : 0.045;
-    // Ondulação orgânica das chamas de Ki subindo
-    float wave = sin(ang * 5.0 + uTime * speed) * 0.5 + sin(ang * 9.0 - uTime * (speed * 1.35) + uv.y * 6.0) * 0.5;
-    vec3 displaced = position;
-    displaced.xz += normalize(position.xz + vec2(0.0001)) * wave * amp * (0.25 + uv.y * 0.9);
-    vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
-    vNormal = normalize(normalMatrix * normal);
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    float t = uTime + uPhase;
+    float speed = uMode >= 2.5 ? 6.8 : uMode >= 1.5 ? 5.4 : 4.0;
+
+    // Ondas orgânicas subindo pelo contorno para nunca ficar estático
+    float w1 = sin(worldPos.y * 8.5 - t * speed + worldPos.x * 5.2 + worldPos.z * 4.8);
+    float w2 = sin(worldPos.y * 15.5 - t * (speed * 1.45) - worldPos.x * 7.5 + worldPos.z * 6.0);
+    float wave = w1 * 0.65 + w2 * 0.35;
+    vWave = wave * 0.5 + 0.5;
+
+    // Extrusão em View Space via normalMatrix (espessura 100% uniforme mesmo em membros com scale não-uniforme!)
+    vec3 viewNormal = normalize(normalMatrix * normal);
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    float rippleAmp = uMode >= 2.5 ? 0.30 : uMode >= 1.5 ? 0.26 : 0.20;
+    float dist = uThickness * (0.86 + wave * rippleAmp);
+    mvPos.xyz += viewNormal * dist;
+
+    vWorldPos = worldPos.xyz;
+    vViewNormal = viewNormal;
     vViewDir = normalize(-mvPos.xyz);
     gl_Position = projectionMatrix * mvPos;
   }
 `;
 
-const KI_AURA_FRAG = /* glsl */ `
+const OUTLINE_AURA_FRAG = /* glsl */ `
   uniform float uTime;
+  uniform float uPhase;
   uniform float uMode;
   uniform float uOpacity;
-  varying vec2 vUv;
-  varying vec3 vNormal;
+  varying vec3 vWorldPos;
+  varying vec3 vViewNormal;
   varying vec3 vViewDir;
+  varying float vWave;
 
-  // Paleta arco-íris vibrante para o Ki ★★★ Prismático
   vec3 rainbow(float t) {
     return 0.55 + 0.45 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
   }
 
   void main() {
-    float ndv = abs(dot(normalize(vNormal), normalize(vViewDir)));
-    // Fresnel: destaca a silhueta em volta do boneco sem tampar a foto do meme no centro!
-    float rim = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.45);
+    float t = uTime + uPhase;
+    float ndv = abs(dot(normalize(vViewNormal), normalize(vViewDir)));
 
-    float speed = uMode >= 2.5 ? 3.4 : uMode >= 1.5 ? 2.5 : 1.7;
-    float a = vUv.x * 6.28318;
+    // Borda externa suavemente esfumaçada (feather) + núcleo interno colado no corpo mais vibrante
+    float outerFeather = smoothstep(0.0, 0.26, ndv);
+    float innerHot = smoothstep(0.16, 0.52, ndv);
 
-    // Línguas de fogo de Ki subindo em 3 camadas
-    float f1 = sin(a * 6.0 + uTime * 1.6 + sin(vUv.y * 5.0 - uTime * speed * 2.2) * 1.4) * 0.5 + 0.5;
-    float f2 = sin(a * 11.0 - uTime * 2.4 + vUv.y * 9.0 - uTime * speed * 3.1) * 0.5 + 0.5;
-    float f3 = sin(a * 17.0 + uTime * 3.2 - vUv.y * 12.0 + uTime * speed * 2.0) * 0.5 + 0.5;
-    float flame = f1 * 0.5 + f2 * 0.32 + f3 * 0.18;
-
-    // Recorte irregular das pontas das chamas no topo e fade suave na base
-    float topCut = smoothstep(1.0, 0.18 + flame * 0.48, vUv.y);
-    float botFade = smoothstep(0.0, 0.14, vUv.y);
-    float mask = topCut * botFade * (0.28 + rim * 0.95) * (0.45 + flame * 0.85);
+    // Faixas de energia subindo ao longo da silhueta
+    float flowSpeed = uMode >= 2.5 ? 5.6 : uMode >= 1.5 ? 4.4 : 3.2;
+    float s1 = sin(vWorldPos.y * 10.0 - t * flowSpeed + vWorldPos.x * 6.0) * 0.5 + 0.5;
+    float s2 = sin(vWorldPos.y * 19.0 - t * (flowSpeed * 1.55) - vWorldPos.z * 8.0) * 0.5 + 0.5;
+    float energy = s1 * 0.6 + s2 * 0.4;
+    float pulse = 0.72 + 0.28 * vWave + energy * 0.35;
 
     vec3 col;
     if (uMode >= 2.5) {
-      // ★★★ Arco-íris prismático mudando de cor em ondas!
-      col = rainbow(uTime * 0.48 + vUv.y * 0.65 + vUv.x * 0.85);
-      col = mix(col, vec3(1.0), pow(flame * rim, 2.2) * 0.55);
+      // ★★★ Arco-íris prismático fluindo pra cima + brilho branco-dourado junto ao corpo
+      col = rainbow(t * 0.46 - vWorldPos.y * 0.52 + vWorldPos.x * 0.38);
+      col = mix(col, vec3(1.0, 0.97, 0.88), innerHot * 0.52 + pow(energy, 2.2) * 0.25);
     } else if (uMode >= 1.5) {
-      // ★★ Azul Super Saiyajin Blue elétrico
-      col = mix(vec3(0.06, 0.48, 1.0), vec3(0.45, 0.94, 1.0), flame * 0.75 + rim * 0.35);
+      // ★★ Azul Instinto Superior elétrico + filete interno branco-ciano
+      vec3 deepBlue = vec3(0.10, 0.44, 1.0);
+      vec3 cyanGlow = vec3(0.38, 0.92, 1.0);
+      col = mix(deepBlue, cyanGlow, energy * 0.75 + vWave * 0.25);
+      col = mix(col, vec3(0.94, 0.99, 1.0), innerHot * 0.6);
     } else {
-      // ★ Branco-prateado suave
-      col = mix(vec3(0.72, 0.78, 0.88), vec3(0.96, 0.98, 1.0), flame * 0.7 + rim * 0.3);
+      // ★ Branco-prateado fino e elegante
+      col = mix(vec3(0.72, 0.80, 0.92), vec3(0.98, 0.99, 1.0), energy * 0.65 + innerHot * 0.35);
     }
 
-    float alpha = clamp(mask * uOpacity, 0.0, 0.96);
-    if (alpha < 0.01) discard;
-    gl_FragColor = vec4(col * (1.05 + rim * 0.55), alpha);
+    float alpha = clamp(outerFeather * (0.58 + innerHot * 0.42) * pulse * uOpacity, 0.0, 0.96);
+    if (alpha < 0.02) discard;
+    gl_FragColor = vec4(col * (1.0 + innerHot * 0.45), alpha);
   }
 `;
 
-export function createKiAuraMesh(stars: 1 | 2 | 3): KiAuraVisual {
+function shouldOutlineMesh(mesh: THREE.Mesh): boolean {
+  if (mesh.userData?.isOutline) return false;
+  const gType = mesh.geometry?.type;
+  // Ignora planos 2D (foto do meme e plaquinhas OVR) para manter o rosto 100% nítido!
+  if (gType === 'PlaneGeometry' || gType === 'CircleGeometry' || gType === 'RingGeometry') return false;
+
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const m of mats) {
+    if (!m) continue;
+    if (m.colorWrite === false) return false;
+    if (m.blending === THREE.AdditiveBlending) return false;
+    if (m.transparent && m.opacity < 0.85) return false;
+  }
+  return true;
+}
+
+/**
+ * Envolve a silhueta 3D real do boneco (corpo, braços, pernas, capa, cabeça e acessórios)
+ * com um contorno fluido em Shader GLSL (`BackSide`) que acompanha cada animação a 60 FPS!
+ */
+export function attachStarOutline(rigRoot: THREE.Group, stars: 1 | 2 | 3): KiAuraVisual {
   const uniforms = {
-    uTime: { value: Math.random() * 10 },
+    uTime: { value: 0 },
+    uPhase: { value: Math.random() * 10 },
     uMode: { value: stars },
-    uOpacity: { value: stars === 3 ? 0.92 : stars === 2 ? 0.68 : 0.38 },
+    uThickness: { value: stars === 3 ? 0.082 : stars === 2 ? 0.06 : 0.038 },
+    uOpacity: { value: stars === 3 ? 0.95 : stars === 2 ? 0.86 : 0.58 },
   };
 
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side: THREE.BackSide,
     blending: THREE.AdditiveBlending,
-    vertexShader: KI_AURA_VERT,
-    fragmentShader: KI_AURA_FRAG,
+    vertexShader: OUTLINE_AURA_VERT,
+    fragmentShader: OUTLINE_AURA_FRAG,
   });
 
-  const mesh = new THREE.Mesh(SHARED_KI_AURA_GEO, mat);
-  const scaleXZ = stars === 3 ? 1.18 : stars === 2 ? 1.04 : 0.94;
-  const scaleY = stars === 3 ? 1.18 : stars === 2 ? 1.02 : 0.88;
-  mesh.scale.set(scaleXZ, scaleY, scaleXZ);
-  mesh.position.y = 1.12 * scaleY;
-  return { mesh, mat, uniforms };
+  // Coleta primeiro para não mutar a árvore durante o traverse
+  const targets: THREE.Mesh[] = [];
+  rigRoot.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && shouldOutlineMesh(obj)) {
+      targets.push(obj);
+    }
+  });
+
+  const outlineMeshes: THREE.Mesh[] = [];
+  for (const mesh of targets) {
+    const outline = new THREE.Mesh(mesh.geometry, mat);
+    outline.userData.isOutline = true;
+    outline.raycast = () => {};
+    mesh.add(outline);
+    outlineMeshes.push(outline);
+  }
+
+  return {
+    mat,
+    uniforms,
+    dispose: () => {
+      for (const m of outlineMeshes) m.parent?.remove(m);
+      mat.dispose();
+    },
+  };
 }
 
 // ============================================================================

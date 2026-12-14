@@ -5,7 +5,9 @@ import { effectiveStats, type ClassId } from '../../../core/classes';
 import { hashSeed, mulberry32 } from '../../../core/rng';
 import { HEX_COLS, HEX_ROWS, hexDistance, hexKey, hexToWorld, nextStepToward, sameHex, type HexCoord } from './hex';
 import type { MatchPowerMap } from './powers';
-import { applyDamage, computeSynergies, occupiedSet, STAR_ATK_MULT, STAR_HP_MULT, unitRangeOf, type CombatUnit, type PlacedPiece, type TeamSide, type TftBattleState, type VfxEvent } from './types';
+import { applyDamage, applyOvertimeDrain, clampShield, computeSynergies, occupiedSet, overtimeHealMult, OVERTIME_TIER1_PCT, OVERTIME_TIER1_SEC, OVERTIME_TIER2_PCT, OVERTIME_TIER2_SEC, STAR_ATK_MULT, STAR_DEF_MULT, STAR_HP_MULT, unitRangeOf, type CombatUnit, type PlacedPiece, type TeamSide, type TftBattleState, type VfxEvent } from './types';
+import { baseSkillFor } from './baseSkills';
+import { itemSkillOverride, sumItemMods } from './items';
 import { castUltimate } from './ultimates';
 
 export * from './types';
@@ -29,14 +31,14 @@ export function createBattleState(
   ): CombatUnit => {
     const base = effectiveStats(p.char.classe, p.char.ovr);
     const w = hexToWorld(p.hex);
-    let maxHp = Math.round((320 + base.vida * 58) * STAR_HP_MULT[p.stars]);
+    let maxHp = Math.round((320 + base.vida * 58) * 1.8 * STAR_HP_MULT[p.stars]);
     if (p.char.classe === 'assassino') maxHp = Math.round(maxHp * 0.88);
     let atk = Math.round((26 + base.ataque * 6.5) * STAR_ATK_MULT[p.stars]);
-    let def = Math.round((14 + base.defesa * 4.5) * (p.char.classe === 'tanque' ? 1.18 : 1));
+    let def = Math.round((14 + base.defesa * 4.5) * STAR_DEF_MULT[p.stars] * (p.char.classe === 'tanque' ? 1.18 : 1));
     const spd = Math.max(0.55, Math.min(1.55, 0.65 + base.velocidade * 0.085));
     let critChance = p.char.classe === 'assassino' ? 0.25 : 0.14;
     let critMult = 1.5;
-    let startMana = 20;
+    let startMana = 10;
     let shield = 0;
     let spellPower = 1;
     let healPower = 1;
@@ -45,28 +47,43 @@ export function createBattleState(
     // Aplica sinergias ativas do time (patamares 2 / 4 / 6)
     const tankTier = syn.get('tanque') ?? 0;
     if (tankTier > 0 && p.char.classe === 'tanque') {
-      shield = Math.round(maxHp * (tankTier === 3 ? 0.75 : tankTier === 2 ? 0.42 : 0.2));
+      shield = Math.round(maxHp * (tankTier === 3 ? 0.5 : tankTier === 2 ? 0.3 : 0.15));
       def = Math.round(def * (tankTier === 3 ? 1.75 : tankTier === 2 ? 1.42 : 1.22));
     }
     const warTier = syn.get('guerreiro') ?? 0;
     if (warTier > 0 && p.char.classe === 'guerreiro') {
-      atk = Math.round(atk * (warTier === 3 ? 1.8 : warTier === 2 ? 1.45 : 1.2));
-      if (warTier === 3) attackSpeedMult *= 1.2;
+      atk = Math.round(atk * (warTier === 3 ? 1.5 : warTier === 2 ? 1.3 : 1.15));
+      if (warTier === 3) attackSpeedMult *= 1.1;
     }
     const assTier = syn.get('assassino') ?? 0;
     if (assTier > 0 && p.char.classe === 'assassino') {
-      critChance += assTier === 3 ? 0.45 : assTier === 2 ? 0.3 : 0.15;
-      critMult += assTier === 3 ? 0.6 : assTier === 2 ? 0.35 : 0.15;
+      critChance += assTier === 3 ? 0.35 : assTier === 2 ? 0.22 : 0.12;
+      critMult += assTier === 3 ? 0.4 : assTier === 2 ? 0.25 : 0.12;
     }
     const mageTier = syn.get('mago') ?? 0;
     if (mageTier > 0 && p.char.classe === 'mago') {
-      startMana += mageTier === 3 ? 80 : mageTier === 2 ? 50 : 25;
-      spellPower = mageTier === 3 ? 2.1 : mageTier === 2 ? 1.6 : 1.25;
+      startMana += mageTier === 3 ? 30 : mageTier === 2 ? 20 : 10;
+      spellPower = mageTier === 3 ? 1.8 : mageTier === 2 ? 1.45 : 1.2;
     }
     const healTier = syn.get('curandeiro') ?? 0;
     if (healTier > 0 && p.char.classe === 'curandeiro') {
       healPower = healTier === 3 ? 2.15 : healTier === 2 ? 1.65 : 1.3;
       attackSpeedMult *= healTier === 3 ? 1.55 : healTier === 2 ? 1.32 : 1.15;
+    }
+
+    // Itens equipados: bônus em porcentagem sobre os números já calculados (estrelas + sinergias)
+    const im = sumItemMods(p.items);
+    if (p.items && p.items.length > 0) {
+      maxHp = Math.round(maxHp * (1 + im.hpPct));
+      atk = Math.round(atk * (1 + im.atkPct));
+      def = Math.round(def * (1 + im.defPct));
+      critChance += im.critChance;
+      critMult += im.critMult;
+      startMana += im.mana;
+      spellPower += im.spellPct;
+      healPower += im.healPct;
+      attackSpeedMult *= 1 + im.aspdPct;
+      shield += Math.round(maxHp * im.shieldPct);
     }
 
     return {
@@ -75,6 +92,7 @@ export function createBattleState(
       team,
       stars: p.stars,
       powerId: p.stars >= 3 ? (teamPowers?.[p.char.id] ?? null) : null,
+      skillId: itemSkillOverride(p.items) ?? baseSkillFor(p.char),
       hex: { ...p.hex },
       x: w.x,
       z: w.z,
@@ -93,9 +111,14 @@ export function createBattleState(
       range: unitRangeOf(p.char.classe),
       attackInterval: 1 / (spd * attackSpeedMult),
       critChance: Math.min(0.85, critChance),
-      critMult,
+      critMult: Math.min(1.9, critMult),
       spellPower,
       healPower,
+      items: p.items ? p.items.slice() : [],
+      itemLifesteal: im.lifesteal,
+      itemThorns: im.thorns,
+      itemRegen: im.regenPct,
+      stunResist: im.stunResist,
       cooldown: 0.35 + rng() * 0.25,
       facing: team === 0 ? Math.PI : 0,
       alive: true,
@@ -199,6 +222,10 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
       u.deathTimer += dt;
       continue;
     }
+    // Morte Súbita total (após 90s): escudo murcha e todos perdem PV por segundo
+    applyOvertimeDrain(state, u, dt);
+    if (!u.alive) continue;
+    clampShield(u);
     if (u.stunTimer > 0) u.stunTimer = Math.max(0, u.stunTimer - dt);
     if (u.hasteTimer > 0) {
       u.hasteTimer = Math.max(0, u.hasteTimer - dt);
@@ -222,12 +249,16 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
       }
       if (u.poisonTimer <= 0) u.poisonDps = 0;
     }
+    // Regeneração permanente de itens (Queijadinha Forte, Linux); murcha junto com a cura na Morte Súbita
+    if (u.itemRegen > 0 && u.alive && u.hp < u.maxHp) {
+      u.hp = Math.min(u.maxHp, u.hp + u.maxHp * u.itemRegen * dt * overtimeHealMult(state));
+    }
     if (u.regenTimer > 0 && u.alive) {
       u.regenTimer = Math.max(0, u.regenTimer - dt);
       u.regenAcc += dt;
       if (u.regenAcc >= 0.8) {
         u.regenAcc -= 0.8;
-        const h = Math.round(u.regenHps * 0.8);
+        const h = Math.round(u.regenHps * 0.8 * overtimeHealMult(state));
         u.hp = Math.min(u.maxHp, u.hp + h);
         state.events.push({ kind: 'dmg-number', x: u.x, z: u.z, value: h, style: 'heal' });
       }
@@ -254,7 +285,7 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
   const team0Alive = state.units.filter((u) => u.alive && u.team === 0);
   const team1Alive = state.units.filter((u) => u.alive && u.team === 1);
 
-  if (team0Alive.length === 0 || team1Alive.length === 0 || state.elapsed >= 180) {
+  if (team0Alive.length === 0 || team1Alive.length === 0) {
     state.finished = true;
     if (team0Alive.length > team1Alive.length) state.winner = 0;
     else if (team1Alive.length > team0Alive.length) state.winner = 1;
@@ -266,13 +297,13 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
     return state.events;
   }
 
-  // OVERTIME / MORTE SÚBITA: aos 25s (+40% dano) e +30s depois aos 55s (+80% dano). Cura mantém igual!
-  if (state.elapsed >= 25 && state.overtimeTier < 1) {
+  // OVERTIME / MORTE SÚBITA: aos 40s (+25% dano) e aos 60s (+60% dano). Depois de 90s o dano sobe e a cura cai progressivamente (sem limite de tempo).
+  if (state.elapsed >= OVERTIME_TIER1_SEC && state.overtimeTier < 1) {
     state.overtimeTier = 1;
-    state.events.push({ kind: 'overtime', tier: 1, bonusPct: 40, atSec: 25 });
-  } else if (state.elapsed >= 55 && state.overtimeTier < 2) {
+    state.events.push({ kind: 'overtime', tier: 1, bonusPct: OVERTIME_TIER1_PCT, atSec: OVERTIME_TIER1_SEC });
+  } else if (state.elapsed >= OVERTIME_TIER2_SEC && state.overtimeTier < 2) {
     state.overtimeTier = 2;
-    state.events.push({ kind: 'overtime', tier: 2, bonusPct: 80, atSec: 55 });
+    state.events.push({ kind: 'overtime', tier: 2, bonusPct: OVERTIME_TIER2_PCT, atSec: OVERTIME_TIER2_SEC });
   }
 
   for (const u of state.units) {
@@ -310,9 +341,8 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
       continue;
     }
 
-    // No alcance: reduz cooldown de ataque (respeitando Haste, Slow e +30% Vel. Ataque no Overtime!)
-    const overtimeSpeed = state.overtimeTier >= 1 ? 1.3 : 1;
-    const speedFactor = (1 + u.hasteBonus) * (u.slowTimer > 0 ? 0.55 : 1) * overtimeSpeed;
+    // No alcance: reduz cooldown de ataque (respeitando Haste e Slow)
+    const speedFactor = (1 + u.hasteBonus) * (u.slowTimer > 0 ? 0.55 : 1);
     u.cooldown -= dt * speedFactor;
     if (u.cooldown > 0) continue;
     u.cooldown = u.attackInterval;
@@ -323,8 +353,8 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
       continue;
     }
 
-    // Ataque básico: Curandeiros sempre atacam para evitar loop infinito e ganham -35% de mana (+12 vs +18)
-    const manaGain = u.char.classe === 'curandeiro' ? 12 : 18;
+    // Ataque básico: Curandeiros sempre atacam para evitar loop infinito e ganham -30% de mana (+7 vs +10)
+    const manaGain = u.char.classe === 'curandeiro' ? 7 : 10;
     u.mana = Math.min(u.maxMana, u.mana + manaGain);
     u.attackCount += 1;
 

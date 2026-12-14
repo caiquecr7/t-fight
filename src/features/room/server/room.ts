@@ -42,6 +42,7 @@ import {
 import {
   createTftOnlineState,
   runTftOnlineCommand,
+  releaseTftTutorialIfReady,
   stepTftOnline,
   tftNextWakeAt,
   tftViewFor,
@@ -275,6 +276,8 @@ export class Room {
     const m = this.member(id);
     if (!m || m.bot) return;
     this.setOnline(m, false, now);
+    // Tutorial do Liar's Bar esperando só quem acabou de cair: libera o resto.
+    if (this.s.fase === 'tft' && this.s.tft) releaseTftTutorialIfReady(this.s.tft, now, this.onlineIds());
     // Quem ficou não precisa esperar o prazo se todos os que estão conectados já confirmaram.
     this.advanceIfReady(now);
   }
@@ -322,6 +325,11 @@ export class Room {
 
   private humanPlayers() {
     return this.s.members.filter((m) => !m.bot && m.papel === 'jogador');
+  }
+
+  /** Ids das pessoas conectadas agora (bots não entram). */
+  private onlineIds(): Set<string> {
+    return new Set(this.s.members.filter((x) => !x.bot && x.online).map((x) => x.id));
   }
 
   private players() {
@@ -471,8 +479,13 @@ export class Room {
         if (!isHost) return fail('Só o host pode fechar a sala.');
         s.fase = 'fim';
         return OK;
-      case 'tftLance':
-      case 'tftPassar':
+      case 'tftDadoAposta':
+      case 'tftDadoMentiroso':
+      case 'tftAbrirTutorial':
+      case 'tftTutorialPronto':
+      case 'tftForcarFecharTutorial':
+      case 'tftAvancarCartaIntro':
+      case 'tftExpressao':
       case 'tftPularLeilao':
       case 'tftComprar':
       case 'tftReroll':
@@ -481,11 +494,15 @@ export class Room {
       case 'tftMoverPeca':
       case 'tftColocarBanco':
       case 'tftRecolherPeca':
+      case 'tftMoverBanco':
+      case 'tftOrdenarBanco':
       case 'tftVender':
+      case 'tftEquiparItem':
+      case 'tftCombinarItens':
       case 'tftEscolherPoder':
       case 'tftPronto':
         if (s.fase !== 'tft' || !s.tft) return fail('A partida TFT não está ativa.');
-        return runTftOnlineCommand(s.tft, m.id, isHost, cmd, now, this.pool());
+        return runTftOnlineCommand(s.tft, m.id, isHost, cmd, now, this.pool(), this.onlineIds());
       case 'vaga':
         if (s.fase !== 'espera') return fail('A partida já começou: dá para assistir.');
         if (jogador) return fail('Você já está jogando.');
@@ -639,7 +656,7 @@ export class Room {
     s.tft = createTftOnlineState({
       entrants,
       pool: this.pool(),
-      seed: s.seed ^ (now & 0xfffffff),
+      seed: ((s.seed ^ Math.imul(now & 0x7fffffff, 2654435761)) >>> 0) || 1,
       now,
       lotMs: s.config.lotMs,
       prepSec: s.config.tftPrepSec ?? 50,

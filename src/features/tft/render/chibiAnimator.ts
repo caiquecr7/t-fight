@@ -336,6 +336,13 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
       rig.leftKnee.rotation.x = 0.4 * arc;
       rig.rightKnee.rotation.x = 0.3 * arc;
     }
+    // ★★★: o boneco "incha" com a energia do Super Poder e pulsa no ápice
+    if (isStar3Cast) {
+      const pop = 1 + Math.sin(Math.min(1, p * 1.6) * Math.PI) * 0.2;
+      scaleX *= pop;
+      scaleY *= pop;
+      scaleZ *= pop;
+    }
   } else if (!stunned && attackProgress > 0) {
     // 3. ATAQUE NORMAL EM 3 TEMPOS FOCADO NAS ARMAS (Wind-up 0..0.28 → Golpe c/ Arma 0.28..0.60 → Retorno 0.60..1.0)
     const p = Math.max(0, Math.min(1, attackProgress));

@@ -47,7 +47,7 @@ export function OvertimeBanner({ overtime }: Props) {
       <div className="tft-overtime-pill" data-tier={overtime.tier} role="status">
         <span className="tft-overtime-pill__fire" aria-hidden="true">🔥</span>
         <strong>MORTE SÚBITA{isTier2 ? ' II' : ''}</strong>
-        <span className="tft-overtime-pill__dmg">+{overtime.bonusPct}% DANO · +30% VEL</span>
+        <span className="tft-overtime-pill__dmg">+{overtime.bonusPct}% DANO</span>
       </div>
 
       {/* Banner cinematográfico de entrada com fogo, raios e brasas subindo */}
@@ -90,7 +90,7 @@ export function OvertimeBanner({ overtime }: Props) {
               </div>
             </div>
             <div className="tft-overtime-card__footer">
-              +{overtime.bonusPct}% DE DANO E +30% VELOCIDADE DE ATAQUE PARA TODOS!
+              +{overtime.bonusPct}% DE DANO PARA TODOS! APÓS 90s: CURA CAI E DANO SOBE SEM PARAR!
             </div>
           </div>
         </div>

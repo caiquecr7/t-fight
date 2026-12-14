@@ -5,8 +5,11 @@ import { CLASSES, displayStats, tierOf } from '../../../core/classes';
 import { ClassIcon } from '../../../ui/battleFx';
 import { imageFor } from '../../../ui/images';
 import { unitRangeOf, type BenchPiece, type PlacedPiece, type StarLevel, type TeamSide } from '../battle/engine';
-import { CLASS_BASE_ULT, getHeroPower, type MatchPowerMap } from '../battle/powers';
+import { BASE_SKILLS, baseSkillFor, SKILL_ROLE_ICON } from '../battle/baseSkills';
+import { getHeroPower, type MatchPowerMap } from '../battle/powers';
 import { shopProgressFor } from '../economy/economy';
+import { ITEMS } from '../battle/items';
+import { ItemIcon } from './ItemVisuals';
 
 export interface HoveredUnitInfo {
   char: Character;
@@ -38,9 +41,11 @@ export function UnitHoverCard({ hovered, myBoard, myBench, allyPowers, enemyPowe
 
   const hStats = displayStats(hovered.char.classe, hovered.char.ovr);
   const hProg = shopProgressFor(myBoard, myBench, hovered.char.id);
-  const baseUlt = CLASS_BASE_ULT[hovered.char.classe];
+  const baseSkill = BASE_SKILLS[baseSkillFor(hovered.char)];
   const powerMapForUnit = hovered.team === 1 ? enemyPowers : allyPowers;
   const chosenPower = hovered.stars >= 3 ? getHeroPower(hovered.char.id, powerMapForUnit) : null;
+  // Itens equipados (só das cartas do próprio jogador: campo ou banco)
+  const equipped = (hovered.uid ? [...myBoard, ...myBench].find((p) => p.uid === hovered.uid)?.items : undefined) ?? [];
 
   return (
     <aside
@@ -72,6 +77,18 @@ export function UnitHoverCard({ hovered, myBoard, myBench, allyPowers, enemyPowe
           <span>VEL {hStats.velocidade}</span>
           <span>Alc {unitRangeOf(hovered.char.classe)}</span>
         </div>
+        {equipped.length > 0 && (
+          <div className="tft-hover-card__items">
+            {equipped.map((id, i) => (
+              <span key={`${id}-${i}`}>
+                <ItemIcon id={id} size={18} />
+                <span>
+                  <strong>{ITEMS[id].nome}:</strong> {ITEMS[id].desc}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
         {chosenPower ? (
           <span className="tft-hover-card__ult3">
             ★★★ {chosenPower.icon} <strong>{chosenPower.nome}:</strong> {chosenPower.desc}
@@ -79,10 +96,10 @@ export function UnitHoverCard({ hovered, myBoard, myBench, allyPowers, enemyPowe
         ) : (
           <>
             <span className="tft-hover-card__ult">
-              {baseUlt.icon} <strong>{baseUlt.nome}:</strong> {baseUlt.desc}
+              {SKILL_ROLE_ICON[baseSkill.papel]} <strong>{baseSkill.nome}:</strong> {baseSkill.desc}
             </span>
             <span className="tft-hover-card__ult3">
-              ★★★ <strong>Despertar 3 Estrelas:</strong> Escolha 1 entre 3 Super Poderes exclusivos!
+              ★★★ <strong>Despertar 3 Estrelas:</strong> Escolha 1 entre 2 Super Poderes exclusivos!
             </span>
           </>
         )}

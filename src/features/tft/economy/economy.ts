@@ -9,6 +9,7 @@ import { placeCharsForSide } from './bots';
 import type { BenchPiece, PlacedPiece, StarLevel } from '../battle/engine';
 import { HEX_COLS, HEX_ROWS, PLAYER_ROW_START, sameHex, type HexCoord } from '../battle/hex';
 import { rollAwakeningChoices, type MatchPowerMap } from '../battle/powers';
+import { equipItem, type ItemId } from '../battle/items';
 
 export const TFT_MIN_LEVEL = 3;
 export const TFT_MAX_LEVEL = 10;
@@ -43,12 +44,12 @@ export const TIER_MIN_FLOOR: Record<Tier, number> = {
   lendario: 0.12,
 };
 
-/** Leve bônus de afinidade para cartas que o jogador já possui (e ainda não estão ★★★). */
+/** Leve bônus de afinidade para cartas que o jogador já possui (suavizado para manter a loja variada e fresca!). */
 export const TIER_AFFINITY_BONUS: Record<Tier, number> = {
-  tirica: 0.35,
-  comum: 0.35,
-  raro: 0.2,
-  lendario: 0.1,
+  tirica: 0.15,
+  comum: 0.15,
+  raro: 0.12,
+  lendario: 0.06,
 };
 
 /**
@@ -78,9 +79,9 @@ export const XP_TO_NEXT: Record<number, number> = {
 
 /** Chances (%) base por nível (3..10) para [tirica, comum, raro, lendario]. */
 export const LEVEL_ODDS: Record<number, Record<Tier, number>> = {
-  3: { tirica: 70, comum: 24, raro: 6, lendario: 0 },
-  4: { tirica: 48, comum: 36, raro: 14, lendario: 2 },
-  5: { tirica: 30, comum: 40, raro: 24, lendario: 6 },
+  3: { tirica: 52, comum: 36, raro: 12, lendario: 0 },
+  4: { tirica: 40, comum: 40, raro: 18, lendario: 2 },
+  5: { tirica: 28, comum: 40, raro: 26, lendario: 6 },
   6: { tirica: 18, comum: 30, raro: 38, lendario: 14 },
   7: { tirica: 12, comum: 22, raro: 42, lendario: 24 },
   8: { tirica: 8, comum: 16, raro: 40, lendario: 36 },
@@ -334,10 +335,23 @@ export function computePlayerDamage(round: number, survivingEnemies: number): nu
 export function resolveAutoMerges(
   boardIn: readonly PlacedPiece[],
   benchIn: readonly BenchPiece[],
-): { board: PlacedPiece[]; bench: BenchPiece[]; merged: MergeEvent[] } {
+): { board: PlacedPiece[]; bench: BenchPiece[]; merged: MergeEvent[]; spill: ItemId[] } {
   let board = boardIn.map((p) => ({ ...p, progress: 0 }));
   let bench = benchIn.map((b) => ({ ...b, progress: 0 }));
   const merged: MergeEvent[] = [];
+  /** Itens das cópias consumidas passam para a carta que evoluiu; o que não couber (máx. 3) volta ao inventário. */
+  const spill: ItemId[] = [];
+  const absorb = <T extends { items?: ItemId[] }>(host: T, donors: ReadonlyArray<{ items?: ItemId[] }>): T => {
+    const incoming = donors.flatMap((d) => d.items ?? []);
+    if (incoming.length === 0) return host;
+    let items = host.items ?? [];
+    for (const it of incoming) {
+      const r = equipItem(items, it);
+      if (r) items = r.items;
+      else spill.push(it);
+    }
+    return { ...host, items };
+  };
 
   let changed = true;
   while (changed) {
@@ -365,13 +379,14 @@ export function resolveAutoMerges(
       const removeBoardIds = new Set(boardDonors.slice(0, remFromBoard).map((p) => p.uid));
 
       const nextStars = (host.stars + 1) as StarLevel;
+      const donorPieces = [...bench.filter((b) => removeBenchIds.has(b.uid)), ...board.filter((p) => removeBoardIds.has(p.uid))];
       bench = bench.filter((b) => !removeBenchIds.has(b.uid));
       board = board.filter((p) => !removeBoardIds.has(p.uid));
 
       if (host.loc === 'board') {
-        board = board.map((p) => (p.uid === host.uid ? { ...p, stars: nextStars, progress: 0 } : p));
+        board = board.map((p) => (p.uid === host.uid ? absorb({ ...p, stars: nextStars, progress: 0 }, donorPieces) : p));
       } else {
-        bench = bench.map((b) => (b.uid === host.uid ? { ...b, stars: nextStars, progress: 0 } : b));
+        bench = bench.map((b) => (b.uid === host.uid ? absorb({ ...b, stars: nextStars, progress: 0 }, donorPieces) : b));
       }
 
       merged.push({
@@ -407,17 +422,19 @@ export function resolveAutoMerges(
         const remFromBoard = 2 - removeBenchIds.size;
         const removeBoardIds = new Set(onBoard.slice(1, 1 + remFromBoard).map((p) => p.uid));
 
+        const donorPieces = [...bench.filter((b) => removeBenchIds.has(b.uid)), ...board.filter((p) => removeBoardIds.has(p.uid))];
         board = board
           .filter((p) => !removeBoardIds.has(p.uid))
-          .map((p) => (p.uid === keeper.uid ? { ...p, stars: 1 as StarLevel, progress: 0 } : p));
+          .map((p) => (p.uid === keeper.uid ? absorb({ ...p, stars: 1 as StarLevel, progress: 0 }, donorPieces) : p));
         bench = bench.filter((b) => !removeBenchIds.has(b.uid));
         merged.push({ uid: keeper.uid, char: keeper.char, newStars: 1, onBoard: true, copiesUsed: 3 });
       } else {
         const keeper = onBench[0];
         const removeBenchIds = new Set(onBench.slice(1, 3).map((b) => b.uid));
+        const donorPieces = bench.filter((b) => removeBenchIds.has(b.uid));
         bench = bench
           .filter((b) => !removeBenchIds.has(b.uid))
-          .map((b) => (b.uid === keeper.uid ? { ...b, stars: 1 as StarLevel, progress: 0 } : b));
+          .map((b) => (b.uid === keeper.uid ? absorb({ ...b, stars: 1 as StarLevel, progress: 0 }, donorPieces) : b));
         merged.push({ uid: keeper.uid, char: keeper.char, newStars: 1, onBoard: false, copiesUsed: 3 });
       }
 
@@ -426,7 +443,7 @@ export function resolveAutoMerges(
     }
   }
 
-  return { board, bench, merged };
+  return { board, bench, merged, spill };
 }
 
 /** Retorna o estado de evolução de um personagem no elenco do jogador (baseado nas cópias 0★ físicas no banco/tabuleiro). */
@@ -567,7 +584,7 @@ export function runBotPrepTurn(
       bench = m.bench;
       for (const ev of m.merged) {
         if (ev.newStars === 3 && !powers[ev.char.id]) {
-          const picks = rollAwakeningChoices(ev.char.classe, Object.values(powers), rng, 3);
+          const picks = rollAwakeningChoices(ev.char.classe, Object.values(powers), rng, 2);
           if (picks.length > 0) powers[ev.char.id] = picks[0];
         }
       }
@@ -607,4 +624,49 @@ export function runBotPrepTurn(
     bench,
     powers,
   };
+}
+
+/** Garante que cada peça do banco tenha um slot único (0..11). Peças sem slot (ou em conflito) ocupam o primeiro espaço livre. */
+export function normalizarSlotsBanco(bench: readonly BenchPiece[]): BenchPiece[] {
+  const usados = new Set<number>();
+  const out = bench.map((b) => ({ ...b }));
+  for (const b of out) {
+    const s = b.slot;
+    if (s !== undefined && Number.isInteger(s) && s >= 0 && s < TFT_BENCH_SLOTS && !usados.has(s)) usados.add(s);
+    else b.slot = undefined;
+  }
+  for (const b of out) {
+    if (b.slot !== undefined) continue;
+    let i = 0;
+    while (usados.has(i)) i++;
+    b.slot = i;
+    usados.add(i);
+  }
+  return out;
+}
+
+/** Move uma peça do banco para um espaço; se já houver carta lá, as duas trocam de lugar. */
+export function moverNoBanco(bench: readonly BenchPiece[], uid: string, slot: number): BenchPiece[] {
+  const out = normalizarSlotsBanco(bench);
+  const piece = out.find((b) => b.uid === uid);
+  if (!piece || !Number.isInteger(slot) || slot < 0 || slot >= TFT_BENCH_SLOTS || piece.slot === slot) return out;
+  const occupant = out.find((b) => b.slot === slot);
+  if (occupant) occupant.slot = piece.slot;
+  piece.slot = slot;
+  return out;
+}
+
+/** Ordena o banco da esquerda p/ direita: repetidas primeiro (agrupadas), depois o resto; sempre do maior overall p/ o menor. */
+export function ordenarBanco(bench: readonly BenchPiece[]): BenchPiece[] {
+  const copias = new Map<string, number>();
+  for (const b of bench) copias.set(b.char.id, (copias.get(b.char.id) ?? 0) + 1);
+  const ordenadas = [...bench].sort((a, b) => {
+    const repA = (copias.get(a.char.id) ?? 1) > 1 ? 1 : 0;
+    const repB = (copias.get(b.char.id) ?? 1) > 1 ? 1 : 0;
+    if (repA !== repB) return repB - repA;
+    if (b.char.ovr !== a.char.ovr) return b.char.ovr - a.char.ovr;
+    if (a.char.id !== b.char.id) return a.char.id < b.char.id ? -1 : 1; // mantém cópias do mesmo personagem juntas
+    return b.stars - a.stars;
+  });
+  return ordenadas.map((b, i) => ({ ...b, slot: i }));
 }

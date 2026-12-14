@@ -1,37 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import { POOL } from '../../../core/characters';
-import { CLASS_IDS, tierOf } from '../../../core/classes';
-import { buildMatchRoster, buildTftAuctionDeck, rosterProfileForPlayers } from '../economy/auction';
+import { CLASS_IDS } from '../../../core/classes';
+import { buildVariedMatchRoster } from '../economy/liarsDraft';
 import { createBattleState, stepBattle } from './engine';
 import { POWERS_BY_CLASS, rollAwakeningChoices, SUPER_POWERS, type PowerId } from './powers';
 
-describe('Elenco Balanceado + 55 Super Poderes ★★★ (Escolha de 3)', () => {
-  it('monta exatamente 6/7/8 heróis por classe para 4-6 / 7-9 / 10-12 jogadores', () => {
-    for (const count of [4, 6, 8, 12]) {
-      const prof = rosterProfileForPlayers(count);
-      const roster = buildMatchRoster(POOL, 12345 + count, count);
-      expect(roster.length).toBe(prof.total);
+describe('Elenco Variado + 55 Super Poderes ★★★ (Escolha de 2)', () => {
+  it('monta elenco balanceado e amplo (45/50/55 heróis, 9/10/11 por classe) com alta variedade entre seeds', () => {
+    for (const [count, expectedPerClass] of [
+      [4, 9],
+      [6, 9],
+      [8, 10],
+      [12, 11],
+    ] as const) {
+      const roster = buildVariedMatchRoster(POOL, 12345 + count, count);
+      expect(roster.length).toBe(expectedPerClass * 5);
 
       const ids = new Set(roster.map((c) => c.id));
-      expect(ids.size).toBe(prof.total);
+      expect(ids.size).toBe(expectedPerClass * 5);
 
       for (const cls of CLASS_IDS) {
         const ofClass = roster.filter((c) => c.classe === cls);
-        expect(ofClass.length).toBe(prof.perClass);
+        expect(ofClass.length).toBe(expectedPerClass);
       }
     }
+
+    // Verifica que diferentes partidas trazem elencos realmente variados (sem repetir 100% os mesmos bonecos!)
+    const seenAcrossMatches = new Set<string>();
+    for (let s = 1; s <= 12; s++) {
+      for (const c of buildVariedMatchRoster(POOL, s * 7919, 6)) {
+        seenAcrossMatches.add(c.id);
+      }
+    }
+    expect(seenAcrossMatches.size).toBeGreaterThan(85);
   });
 
-  it('Leilão Inicial traz apenas Tiriça/Comum + ~3% Raro e ZERO Lendário', () => {
-    const roster = buildMatchRoster(POOL, 999, 6);
-    const deck = buildTftAuctionDeck(roster, 200, 999);
-    const lendarios = deck.filter((c) => tierOf(c.ovr) === 'lendario');
-    const raros = deck.filter((c) => tierOf(c.ovr) === 'raro');
-    expect(lendarios.length).toBe(0);
-    expect(raros.length).toBeLessThanOrEqual(20);
-  });
-
-  it('catálogo possui 11 Super Poderes por classe (55 total) e rollAwakeningChoices sorteia 3 distintos', () => {
+  it('catálogo possui 11 Super Poderes por classe (55 total) e rollAwakeningChoices sorteia 2 distintos', () => {
     let total = 0;
     for (const cls of CLASS_IDS) {
       const list = POWERS_BY_CLASS[cls];
@@ -41,12 +45,12 @@ describe('Elenco Balanceado + 55 Super Poderes ★★★ (Escolha de 3)', () => 
         expect(SUPER_POWERS[pid].classe).toBe(cls);
       }
 
-      const firstPick = rollAwakeningChoices(cls, [], () => 0.42, 3);
-      expect(firstPick.length).toBe(3);
-      expect(new Set(firstPick).size).toBe(3);
+      const firstPick = rollAwakeningChoices(cls, [], () => 0.42, 2);
+      expect(firstPick.length).toBe(2);
+      expect(new Set(firstPick).size).toBe(2);
 
-      const secondPick = rollAwakeningChoices(cls, firstPick, () => 0.17, 3);
-      expect(secondPick.length).toBe(3);
+      const secondPick = rollAwakeningChoices(cls, firstPick, () => 0.17, 2);
+      expect(secondPick.length).toBe(2);
       for (const pid of secondPick) {
         expect(firstPick).not.toContain(pid);
       }
@@ -96,7 +100,7 @@ describe('Elenco Balanceado + 55 Super Poderes ★★★ (Escolha de 3)', () => 
       [{ uid: 'e0', char: tank, stars: 3, hex: { col: 3, row: 1 } }],
       99,
     );
-    // Dá muito HP para sobreviver até além dos 55s e testar os 2 patamares de Morte Súbita
+    // Dá muito HP para sobreviver até além dos 60s e testar os 2 patamares de Morte Súbita
     for (const u of state.units) {
       u.hp = 500_000;
       u.maxHp = 500_000;
@@ -104,7 +108,7 @@ describe('Elenco Balanceado + 55 Super Poderes ★★★ (Escolha de 3)', () => 
 
     const overtimes: Array<{ tier: number; bonusPct: number; atSec: number }> = [];
     let finishedAt46 = false;
-    for (let i = 0; i < 60 * 60; i++) {
+    for (let i = 0; i < 75 * 60; i++) {
       const evs = stepBattle(state, 1 / 60);
       for (const ev of evs) {
         if (ev.kind === 'overtime') overtimes.push({ tier: ev.tier, bonusPct: ev.bonusPct, atSec: ev.atSec });
@@ -114,8 +118,8 @@ describe('Elenco Balanceado + 55 Super Poderes ★★★ (Escolha de 3)', () => 
 
     expect(finishedAt46).toBe(false);
     expect(overtimes).toEqual([
-      { tier: 1, bonusPct: 40, atSec: 25 },
-      { tier: 2, bonusPct: 80, atSec: 55 },
+      { tier: 1, bonusPct: 25, atSec: 40 },
+      { tier: 2, bonusPct: 60, atSec: 60 },
     ]);
     expect(state.overtimeTier).toBe(2);
   });

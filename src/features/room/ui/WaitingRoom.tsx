@@ -118,21 +118,7 @@ export function WaitingRoom({ view, send, onSair }: Props) {
             </div>
 
             <div className="tft-cfg-row">
-              <label>Leilão inicial (tempo por lote)</label>
-              <div className="tft-seg-group">
-                {([5, 8, 10] as const).map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    className="tft-seg-btn"
-                    data-active={Math.round(cfg.lotMs / 1000) === sec || undefined}
-                    disabled={!isHost || skipAuction}
-                    onClick={() => void run({ t: 'config', lotMs: sec * 1000 })}
-                  >
-                    {sec}s
-                  </button>
-                ))}
-              </div>
+              <label>Abertura (Máquina T-Systems + Liar&apos;s Judeu Bar)</label>
               <label className="tft-check-row">
                 <input
                   type="checkbox"
@@ -140,7 +126,7 @@ export function WaitingRoom({ view, send, onSair }: Props) {
                   disabled={!isHost}
                   onChange={(e) => void run({ t: 'config', tftSkipAuction: e.target.checked })}
                 />
-                <span>Pular Leilão Inicial (sorteia 3 cartas para cada jogador e já começa na Arena 3D)</span>
+                <span>Pular abertura (sorteia os times iniciais variados e já começa direto na Arena 3D)</span>
               </label>
             </div>
 

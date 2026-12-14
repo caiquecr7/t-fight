@@ -33,7 +33,19 @@ export type SoundName =
   | 'porta' // porta de aço fecha antes do Chorinho
   | 'carta' // carta comum vira na mesa
   | 'carta-rara'
-  | 'carta-lendaria'; // começa no tremor; o estouro vem ~0,9 s depois
+  | 'carta-lendaria' // começa no tremor; o estouro vem ~0,9 s depois
+  | 'roleta-tick' // clique rápido da roleta de cartas passando no pino
+  | 'alavanca' // puxada mecânica da alavanca da Máquina T-Systems
+  | 'slot-stop-bom' // 1º cilindro do caça-níquel travou em prêmio bom!
+  | 'slot-stop-bom-2' // 2º prêmio bom seguido (tom mais alto de combo!)
+  | 'slot-stop-bom-3' // 3º prêmio bom seguido (combo máximo 3/3!)
+  | 'slot-stop-ruim' // cilindro travou em corte de verba / downgrade
+  | 'slot-stop-neutro' // cilindro travou em nada
+  | 'slot-jackpot' // explosão prismática de jackpot na carta!
+  | 'dados-copo' // dados chacoalhando no copo
+  | 'mentiroso' // batida na mesa + sirene dramática de MENTIROSO!
+  | 'roleta-click' // gatilho da roleta russa clicou vazio (escapou!)
+  | 'roleta-tiro'; // disparo pesado da roleta russa (-HP!)
 
 const KEY = 't-fight:som';
 let muted = typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === 'off';
@@ -276,6 +288,85 @@ export function play(name: SoundName, delaySec = 0) {
       tone(t + 0.9, 90, 0.5, { wave: 'sine', vol: 0.55, slide: 40 });
       melody(t + 0.92, [[N.C5, 0.07], [N.E5, 0.07], [N.G5, 0.07], [N.C6, 0.45]], { vol: 0.28 });
       noise(t + 1.0, 0.8, { vol: 0.1, freq: 6000, type: 'highpass' });
+      break;
+    case 'roleta-tick':
+      // Clique seco e crocante de pino batendo na divisória da roleta.
+      noise(t, 0.022, { vol: 0.26, freq: 3600, type: 'bandpass' });
+      tone(t, 1320, 0.026, { wave: 'triangle', vol: 0.22, slide: 680 });
+      break;
+    case 'alavanca':
+      // Puxada pesada de alavanca de cassino + mola metálica subindo.
+      noise(t, 0.11, { vol: 0.45, freq: 850 });
+      tone(t, 240, 0.16, { wave: 'sawtooth', vol: 0.34, slide: 95 });
+      tone(t + 0.14, 180, 0.22, { wave: 'triangle', vol: 0.28, slide: 640 });
+      break;
+    case 'slot-stop-bom':
+      // Trava mecânica + acorde brilhante de cassino (1º hit bom - Dó Maior)!
+      noise(t, 0.06, { vol: 0.38, freq: 1400 });
+      melody(t + 0.02, [[N.E5, 0.065], [N.G5, 0.065], [N.C6, 0.18], [N.E6, 0.26]], { wave: 'triangle', vol: 0.34 });
+      tone(t + 0.12, N.E6 * 1.5, 0.24, { wave: 'sine', vol: 0.14 });
+      break;
+    case 'slot-stop-bom-2':
+      // 2º hit bom na mesma carta: sobe o tom (Sol Maior brilhante) aumentando a tensão do combo!
+      noise(t, 0.06, { vol: 0.4, freq: 1750 });
+      melody(t + 0.02, [[N.G5, 0.06], [N.B5, 0.06], [N.E6, 0.16], [N.G5 * 2, 0.28]], { wave: 'triangle', vol: 0.36 });
+      tone(t + 0.11, N.G5 * 3, 0.26, { wave: 'sine', vol: 0.16 });
+      break;
+    case 'slot-stop-bom-3':
+      // 3º hit bom seguido (COMBO 3/3 T-SYSTEMS!): oitava super aguda explosiva!
+      noise(t, 0.08, { vol: 0.44, freq: 2200 });
+      melody(t + 0.015, [[N.C6, 0.055], [N.E6, 0.055], [N.G5 * 2, 0.07], [N.C6 * 2, 0.34]], { wave: 'triangle', vol: 0.38 });
+      tone(t + 0.1, N.E6 * 2, 0.32, { wave: 'sine', vol: 0.2 });
+      break;
+    case 'slot-stop-ruim':
+      // Trava + buzina cômica descendente de "corte do RH" (wah-wah).
+      noise(t, 0.07, { vol: 0.36, freq: 900 });
+      tone(t + 0.03, 310, 0.18, { wave: 'sawtooth', vol: 0.28, slide: 230 });
+      tone(t + 0.21, 225, 0.32, { wave: 'sawtooth', vol: 0.3, slide: 128 });
+      break;
+    case 'slot-stop-neutro':
+      // Trava seca do rolo sem prêmio.
+      noise(t, 0.065, { vol: 0.36, freq: 1050 });
+      tone(t, 190, 0.09, { wave: 'triangle', vol: 0.32, slide: 110 });
+      break;
+    case 'slot-jackpot':
+      // Fanfarra explosiva de JACKPOT com cascata de moedas!
+      noise(t, 0.22, { vol: 0.42, freq: 1600 });
+      melody(
+        t + 0.02,
+        [[N.C5, 0.06], [N.E5, 0.06], [N.G5, 0.06], [N.C6, 0.09], [N.G5, 0.06], [N.C6, 0.08], [N.E6, 0.38]],
+        { wave: 'square', vol: 0.26 },
+      );
+      for (let i = 0; i < 6; i++) {
+        tone(t + 0.18 + i * 0.07, 1760 + (i % 2) * 340, 0.08, { wave: 'sine', vol: 0.16 });
+      }
+      break;
+    case 'dados-copo':
+      // Dados batendo dentro do copo (4 sacudidas rápidas).
+      for (let i = 0; i < 4; i++) {
+        const off = i * 0.068;
+        noise(t + off, 0.042, { vol: 0.34, freq: 2400 + i * 260, type: 'bandpass' });
+        tone(t + off, 420 + (i % 2) * 140, 0.035, { wave: 'triangle', vol: 0.18 });
+      }
+      break;
+    case 'mentiroso':
+      // Pancada seca na mesa + acorde dramático de acusação!
+      noise(t, 0.16, { vol: 0.62, freq: 780 });
+      tone(t, 130, 0.24, { wave: 'sine', vol: 0.55, slide: 48 });
+      tone(t + 0.04, 466, 0.14, { wave: 'sawtooth', vol: 0.28 });
+      tone(t + 0.19, 622, 0.36, { wave: 'sawtooth', vol: 0.32, slide: 587 });
+      break;
+    case 'roleta-click':
+      // Clique metálico seco do cão do revólver batendo em câmara vazia.
+      noise(t, 0.03, { vol: 0.44, freq: 4200, type: 'bandpass' });
+      tone(t, 1680, 0.035, { wave: 'square', vol: 0.24, slide: 740 });
+      break;
+    case 'roleta-tiro':
+      // Estouro pesado de revólver com grave profundo e eco metálico!
+      noise(t, 0.42, { vol: 0.68, freq: 1350 });
+      noise(t + 0.02, 0.26, { vol: 0.32, freq: 4400, type: 'highpass' });
+      tone(t, 165, 0.46, { wave: 'sine', vol: 0.62, slide: 30 });
+      tone(t, 320, 0.22, { wave: 'sawtooth', vol: 0.35, slide: 55 });
       break;
   }
 }

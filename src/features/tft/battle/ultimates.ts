@@ -1,5 +1,6 @@
 // Ultimates base das 5 classes (0★-2★) e os 55 Super Poderes ★★★ do T-Fight TFT.
 
+import { castBaseSkill } from './baseSkills';
 import { hexDistance, hexKey, hexNeighbors, hexToWorld } from './hex';
 import { SUPER_POWERS } from './powers';
 import { applyDamage, applyHeal, applyStun, occupiedSet, type CombatUnit, type TftBattleState } from './types';
@@ -22,74 +23,12 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
     u.facing = Math.atan2(dx, dz);
   };
 
-  // 0★, 1★ e 2★: Habilidade Base padrão da Classe (limpa e consistente!)
+  // 0★, 1★ e 2★: Habilidade Base do template da classe (sorteada pelo id da carta — ver baseSkills.ts)
   if (!u.powerId) {
     u.castDuration = 0.72;
     u.castGlow = 0.72;
     u.attackCount += 1;
-    switch (u.char.classe) {
-      case 'mago': {
-        if (!target) break;
-        const crit = state.rng() < u.critChance;
-        state.events.push({ kind: 'rasengan', fromX: u.x, fromZ: u.z, toX: target.x, toZ: target.z, crit });
-        state.events.push({ kind: 'shockwave', x: target.x, z: target.z, color: crit ? 0xff4fd8 : 0x38f2ff, radius: 2.8 });
-        const raw = u.atk * 1.95 * u.spellPower * (crit ? u.critMult : 1);
-        for (const e of aliveEnemies) {
-          const d = hexDistance(target.hex, e.hex);
-          if (d <= 1) applyDamage(state, e, d === 0 ? raw : raw * 0.68, { crit, magic: true, attacker: u });
-        }
-        break;
-      }
-      case 'guerreiro': {
-        if (!target) break;
-        lungeAt(target);
-        const crit = state.rng() < u.critChance + 0.18;
-        const raw = u.atk * 2.25 * (crit ? u.critMult : 1);
-        const dmg = applyDamage(state, target, raw, { crit, attacker: u });
-        state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: target.uid, crit, heavy: true, dmg });
-        state.events.push({ kind: 'shockwave', x: target.x, z: target.z, color: 0xffb703, radius: 2.0 });
-        break;
-      }
-      case 'tanque': {
-        const gain = Math.round(u.maxHp * 0.38);
-        u.shield += gain;
-        state.events.push({ kind: 'shield-pop', x: u.x, z: u.z, uid: u.uid });
-        state.events.push({ kind: 'shockwave', x: u.x, z: u.z, color: 0x38bdf8, radius: 2.5 });
-        state.events.push({ kind: 'dmg-number', x: u.x, z: u.z, value: gain, style: 'shield' });
-        for (const e of aliveEnemies) {
-          if (hexDistance(u.hex, e.hex) <= 1) {
-            applyDamage(state, e, u.atk * 1.25, { crit: false, magic: true, attacker: u });
-          }
-        }
-        break;
-      }
-      case 'assassino': {
-        const prey = aliveEnemies.slice().sort((a, b) => a.hp - b.hp)[0];
-        if (!prey) break;
-        const blocked = occupiedSet(state.units, u.uid);
-        const adj = hexNeighbors(prey.hex).filter((h) => !blocked.has(hexKey(h)));
-        if (adj.length > 0 && hexDistance(u.hex, prey.hex) > 1) {
-          const dest = adj[0];
-          const fromW = { x: u.x, z: u.z };
-          const toW = hexToWorld(dest);
-          u.hex = dest;
-          u.x = toW.x;
-          u.z = toW.z;
-          state.events.push({ kind: 'leap', uid: u.uid, fromX: fromW.x, fromZ: fromW.z, toX: toW.x, toZ: toW.z });
-        }
-        lungeAt(prey);
-        const dmg = applyDamage(state, prey, u.atk * 1.55 * u.critMult, { crit: true, attacker: u });
-        state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: prey.uid, crit: true, heavy: true, dmg });
-        break;
-      }
-      case 'curandeiro': {
-        const wounded = aliveAllies.slice().sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
-        if (!wounded) break;
-        const healAmt = Math.round((130 + u.atk * 2.0) * u.healPower);
-        applyHeal(state, u, wounded, healAmt, Math.round(healAmt * 0.35));
-        break;
-      }
-    }
+    castBaseSkill(state, u, target, aliveEnemies, aliveAllies);
     return;
   }
 
@@ -99,6 +38,8 @@ export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: Comb
   u.attackCount += 1;
   const def = SUPER_POWERS[u.powerId];
   state.events.push({ kind: 'status-tag', x: u.x, z: u.z, text: `★★★ ${def.nome}!`, color: '#ffd43b' });
+  // Coreografia visual exclusiva do poder (partículas, flash, tremor, banner) — ver render/superFx.ts
+  state.events.push({ kind: 'super-cast', powerId: u.powerId, uid: u.uid, x: u.x, z: u.z, tx: target?.x ?? u.x, tz: target?.z ?? u.z });
 
   switch (u.powerId) {
     // ==================== MAGO (11) ====================
