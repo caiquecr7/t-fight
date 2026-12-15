@@ -86,7 +86,22 @@ import { AwakeningModal } from '../components/AwakeningModal';
 import { OvertimeBanner, type OvertimeNotice } from '../components/OvertimeBanner';
 import { ItemRail } from '../components/ItemRail';
 import { ItemChips, ItemTooltip } from '../components/ItemVisuals';
-import { equipItem, combineItems, ITEM_INVENTORY_MAX, rollRoundItemDrops, type ItemId } from '../battle/items';
+import { equipItem, combineItems, isConsumableItem, ITEM_INVENTORY_MAX, rollRoundItemDrops, type ItemId } from '../battle/items';
+import { applyConsumableItem } from '../battle/consumables';
+import { ContextoModal } from '../components/ContextoModal';
+import { StageTimelineBar } from '../components/StageTimelineBar';
+import {
+  CONTEXTO_INTRO_MS,
+  CONTEXTO_PLAY_MS,
+  CONTEXTO_REVEAL_MS,
+  createContextoState,
+  revealContexto,
+  startContextoPlaying,
+  stepContextoState,
+  submitContextoGuess,
+  toPublicContextoView,
+  type TftContextoState,
+} from '../minigame/contexto';
 import { PoolModal } from '../components/PoolModal';
 import { StandingsPanel } from '../components/StandingsPanel';
 import { UnitHoverCard } from '../components/UnitHoverCard';
@@ -254,7 +269,13 @@ function TftArenaView({
   const botDrafts = useMemo(() => draftedPlayers.filter((p) => p.id !== meDraft.id), [draftedPlayers, meDraft.id]);
 
   const [round, setRound] = useState(1);
-  const [phase, setPhase] = useState<'prep' | 'combat' | 'result'>('prep');
+  const [phase, setPhase] = useState<'prep' | 'combat' | 'result' | 'minigame'>('prep');
+  const [contextoState, setContextoState] = useState<TftContextoState | null>(null);
+  const contextoStateRef = useRef<TftContextoState | null>(null);
+  contextoStateRef.current = contextoState;
+  const [contextoNow, setContextoNow] = useState(() => Date.now());
+  const usedContextoRef = useRef<string[]>([]);
+  const contextoRewardedRef = useRef<number | null>(null);
   const [scoutId, setScoutId] = useState<string | null>(null);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [showPoolModal, setShowPoolModal] = useState(false);
@@ -302,7 +323,6 @@ function TftArenaView({
   chosenPowersRef.current = chosenPowers;
   /** Fila de escolhas de Super Poder ★★★ pendentes (abre modal com 2 opções estilo Augment!). */
   const [pendingAwakenings, setPendingAwakenings] = useState<Array<{ char: Character; options: PowerId[] }>>([]);
-  const [forceAwakenOpen, setForceAwakenOpen] = useState(false);
 
   // Bots oponentes também preservam HP da Roleta Russa, estrelas e cópias extras + 5g de entrada no Estágio 1
   const [bots, setBots] = useState<BotMatchPlayer[]>(() =>
@@ -547,11 +567,45 @@ function TftArenaView({
     if (!hex) return null;
     return boardRef.current.find((p) => sameHex(p.hex, hex))?.uid ?? null;
   }, []);
+  const triggerFusionRef = useRef<(ev: { uid: string; char: Character; newStars: StarLevel; onBoard: boolean; copiesUsed: number }) => void>(() => {});
   const handleEquipItem = useCallback(
     (itemIdx: number, uid: string) => {
       if (phase !== 'prep' && phase !== 'combat') return;
       const item = itemsRef.current[itemIdx];
       if (!item) return;
+
+      if (isConsumableItem(item)) {
+        const applied = applyConsumableItem({
+          consumable: item,
+          itemIdx,
+          targetUid: uid,
+          board: boardRef.current,
+          bench: benchRef.current,
+          items: itemsRef.current,
+          inPrep: phase === 'prep',
+          uidPrefix: 'p',
+          seed: Date.now() + itemIdx * 17,
+        });
+        if (!applied.ok) {
+          showMergeToast(`⚠️ ${applied.erro}`, false);
+          return;
+        }
+        if (phase === 'combat') {
+          const updatedOnBoard = applied.board.find((p) => p.uid === uid);
+          if (updatedOnBoard) arenaRef.current?.setUnitItems(uid, updatedOnBoard.items ?? []);
+        }
+        setBoard(applied.board);
+        setBench(applied.bench);
+        setItems(applied.items);
+        if (applied.merged.length > 0) {
+          triggerFusionRef.current(applied.merged[applied.merged.length - 1]);
+        } else {
+          showMergeToast(applied.message, true);
+          playSound('carta-rara');
+        }
+        return;
+      }
+
       const onBoard = boardRef.current.find((p) => p.uid === uid);
       const target = onBoard ?? benchRef.current.find((b) => b.uid === uid);
       if (!target) return;
@@ -564,7 +618,7 @@ function TftArenaView({
       setItems((prev) => prev.filter((_, i) => i !== itemIdx));
       playSound(res.combined ? 'carta-rara' : 'carta');
     },
-    [phase],
+    [phase, showMergeToast],
   );
   const handleCombineItems = useCallback(
     (a: number, b: number) => {
@@ -866,13 +920,16 @@ function TftArenaView({
 
   const triggerFusionCelebration = useCallback(
     (ev: { uid: string; char: Character; newStars: StarLevel; onBoard: boolean; copiesUsed: number }) => {
-      const msg = `✨ EVOLUÇÃO ${'★'.repeat(ev.newStars)}! ${ev.char.nome} subiu para ${ev.newStars}★!`;
+      const msg =
+        ev.newStars === 3
+          ? `👑 DESPERTAR ★★★! ${ev.char.nome} alcançou 3 ESTRELAS!`
+          : `✨ FUSÃO ${'★'.repeat(ev.newStars)}! ${ev.char.nome} evoluiu para ${ev.newStars}★!`;
       showMergeToast(msg, ev.newStars >= 2);
       const key = Date.now();
       setFusionFx({ key, char: ev.char, newStars: ev.newStars, copiesUsed: ev.copiesUsed });
       window.setTimeout(() => {
         setFusionFx((cur) => (cur?.key === key ? null : cur));
-      }, 1900);
+      }, 2150);
       if (ev.onBoard) {
         window.requestAnimationFrame(() => {
           arenaRef.current?.playMergeFx(ev.uid, ev.newStars);
@@ -889,19 +946,22 @@ function TftArenaView({
     },
     [showMergeToast],
   );
+  triggerFusionRef.current = triggerFusionCelebration;
 
   const handleSelectAwakeningPower = useCallback(
     (char: Character, powerId: PowerId) => {
       const def = SUPER_POWERS[powerId];
       setChosenPowers((prev) => ({ ...prev, [char.id]: powerId }));
       setPendingAwakenings((prev) => prev.filter((q) => q.char.id !== char.id));
-      setForceAwakenOpen(false);
+      // Luta já em andamento: o poder vale no meio da batalha
+      arenaRef.current?.applyPowerChoice(0, char.id, powerId);
       showMergeToast(`⚡ DESPERTAR ★★★! ${char.nome} dominou ${def.icon} ${def.nome}!`, true);
     },
     [showMergeToast],
   );
+  triggerFusionRef.current = triggerFusionCelebration;
 
-  // Comprar carta na loja (cópias 0★ vão pro banco de 12 espaços; funde com animação ao bater 3 / 4 / 5!)
+  // Comprar carta na loja (cópias 0★ vão pro banco de 12 espaços; funde com animação ao somar 3 / 4 / 6 cópias!)
   function handleBuySlot(slotIdx: number) {
     if (round === 1) return;
     const slot = shop[slotIdx];
@@ -967,14 +1027,15 @@ function TftArenaView({
   }
 
   const activeAwakening = pendingAwakenings[0] ?? null;
-  const showAwakeningModal = Boolean(activeAwakening && (phase === 'prep' || forceAwakenOpen));
+  // O modal fica aberto até o jogador escolher (inclusive durante a luta)
+  const showAwakeningModal = Boolean(activeAwakening && !matchOver);
 
   // Atalhos clássicos de TFT: D = Reroll, F = Comprar XP
   const hotkeysRef = useRef({ reroll: handleReroll, buyXp: handleBuyXp, blocked: false });
   hotkeysRef.current = {
     reroll: handleReroll,
     buyXp: handleBuyXp,
-    blocked: Boolean(matchOver) || showPoolModal || showAwakeningModal,
+    blocked: Boolean(matchOver) || showPoolModal || showAwakeningModal || phase === 'minigame',
   };
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1025,8 +1086,140 @@ function TftArenaView({
     return () => window.clearInterval(id);
   }, [round, phase]);
 
+  const proceedToNextPrepRef = useRef<() => void>(() => {});
+
+  const grantContextoRewardsOffline = useCallback((mg: TftContextoState) => {
+    if (contextoRewardedRef.current === mg.startedAt) return;
+    contextoRewardedRef.current = mg.startedAt;
+    const meEntry = mg.players.find((p) => p.id === TFT_ME);
+    if (meEntry?.reward) {
+      const rewardItems = meEntry.reward.items;
+      const freeSpace = Math.max(0, ITEM_INVENTORY_MAX - itemsRef.current.length);
+      const overflow = Math.max(0, rewardItems.length - freeSpace);
+      const totalGold = meEntry.reward.gold + overflow * 4;
+      setItems((prev) => {
+        const out = prev.slice();
+        for (const it of rewardItems) {
+          if (out.length < ITEM_INVENTORY_MAX) out.push(it);
+        }
+        return out;
+      });
+      setGold((g) => g + totalGold);
+      if (totalGold > 0) {
+        setGoldDelta({ key: Date.now(), amount: totalGold });
+        window.setTimeout(() => setGoldDelta(null), 1600);
+      }
+      playSound('carta-rara');
+    }
+    setBots((prev) =>
+      prev.map((b) => {
+        const entry = mg.players.find((p) => p.id === b.id);
+        return entry?.reward ? { ...b, gold: b.gold + entry.reward.gold } : b;
+      }),
+    );
+  }, []);
+
+  // Relógio do Minigame Contexto no modo Offline (bots chutam ao vivo + revelação + transição automática!)
+  useEffect(() => {
+    if (phase !== 'minigame') return;
+    const id = window.setInterval(() => {
+      const cur = contextoStateRef.current;
+      if (!cur) return;
+      const now = Date.now();
+      setContextoNow(now);
+      const copy: TftContextoState = structuredClone(cur);
+      const step = stepContextoState(copy, now);
+      if (step.justRevealed) grantContextoRewardsOffline(copy);
+      if (step.finished) {
+        contextoStateRef.current = null;
+        setContextoState(null);
+        window.clearInterval(id);
+        proceedToNextPrepRef.current();
+        return;
+      }
+      if (step.changed) {
+        contextoStateRef.current = copy;
+        setContextoState(copy);
+      }
+    }, 120);
+    return () => window.clearInterval(id);
+  }, [phase, grantContextoRewardsOffline]);
+
+  const handleOfflineContextoGuess = useCallback(
+    (word: string): { ok: true } | { ok: false; erro: string } => {
+      if (!contextoState) return { ok: false, erro: 'Minigame inativo.' };
+      const now = Date.now();
+      const copy: TftContextoState = structuredClone(contextoState);
+      const res = submitContextoGuess(copy, TFT_ME, word, now);
+      if (!res.ok) return res;
+      if (res.allHumansSolved) {
+        revealContexto(copy, now);
+        grantContextoRewardsOffline(copy);
+      }
+      setContextoNow(now);
+      setContextoState(copy);
+      return { ok: true };
+    },
+    [contextoState, grantContextoRewardsOffline],
+  );
+
+  const handleOfflineContextoSkip = useCallback(() => {
+    const cur = contextoStateRef.current;
+    if (!cur) return;
+    const now = Date.now();
+    if (cur.status === 'intro') {
+      const copy: TftContextoState = structuredClone(cur);
+      startContextoPlaying(copy, now);
+      contextoStateRef.current = copy;
+      setContextoNow(now);
+      setContextoState(copy);
+    } else if (cur.status === 'playing') {
+      const copy: TftContextoState = structuredClone(cur);
+      revealContexto(copy, now);
+      grantContextoRewardsOffline(copy);
+      contextoStateRef.current = copy;
+      setContextoNow(now);
+      setContextoState(copy);
+    } else {
+      contextoStateRef.current = null;
+      setContextoState(null);
+      proceedToNextPrepRef.current();
+    }
+  }, [grantContextoRewardsOffline]);
+
+  function startOfflineContexto() {
+    const now = Date.now();
+    const aliveEntrants = [
+      { id: TFT_ME, nome: meDraft.nome, bot: false },
+      ...bots.filter((b) => !b.eliminated).map((b) => ({ id: b.id, nome: b.nome, bot: true })),
+    ];
+    const mg = createContextoState({
+      stage: stageOfRound(round),
+      players: aliveEntrants,
+      seed: now + round * 431,
+      now,
+      usedPuzzleIds: usedContextoRef.current,
+    });
+    usedContextoRef.current.push(mg.puzzleId);
+    contextoRewardedRef.current = null;
+    setContextoNow(now);
+    setContextoState(mg);
+    setRoundResult(null);
+    setPhase('minigame');
+    playSound('carta-rara');
+  }
+
   function advanceNextRound() {
     if (matchOver || !roundResult) return;
+    if (round % 3 === 0) {
+      startOfflineContexto();
+      return;
+    }
+    proceedToNextPrepRound();
+  }
+
+  function proceedToNextPrepRound() {
+    if (matchOver) return;
     const nextRound = round + 1;
 
     // 1. Aplica XP passivo da nova rodada (o ouro já foi creditado imediatamente no fim do combate!)
@@ -1095,6 +1288,7 @@ function TftArenaView({
     setPhase('prep');
     playSound(nextStage > prevStage || xpRes.leveledUp ? 'carta-rara' : 'carta');
   }
+  proceedToNextPrepRef.current = proceedToNextPrepRound;
 
   const { odds, focus: shopFocus } = shopOddsFor(round, level);
   const xpReq = XP_TO_NEXT[level];
@@ -1153,23 +1347,50 @@ function TftArenaView({
         <div className="tft-brand">
           <span className="tft-brand__logo">T-FIGHT</span>
           <span className="tft-brand__tag">TFT 3D</span>
-          <span className="tft-pill">
-            Estágio {stageOfRound(round)}-{((round - 1) % 3) + 1}
-          </span>
         </div>
 
-        <div className="tft-controls">
-          {activeAwakening && !showAwakeningModal && (
-            <button
-              type="button"
-              className="tft-awaken-pill keep-motion"
-              onClick={() => setForceAwakenOpen(true)}
-              title={`Escolher Super Poder ★★★ de ${activeAwakening.char.nome}`}
-            >
-              ✨ Escolher Poder ★★★
-            </button>
-          )}
+        <StageTimelineBar
+          round={round}
+          phase={matchOver ? 'fim' : phase}
+          seconds={
+            phase === 'minigame' && contextoState
+              ? Math.max(0, Math.ceil((contextoState.deadline - contextoNow) / 1000))
+              : phase === 'combat'
+                ? Math.floor(battleHud.elapsed)
+                : round === 1 && phase === 'prep'
+                  ? r1SecLeft
+                  : null
+          }
+          progress={
+            phase === 'minigame' && contextoState
+              ? Math.max(
+                  0,
+                  Math.min(
+                    1,
+                    (contextoState.deadline - contextoNow) /
+                      (contextoState.status === 'intro'
+                        ? CONTEXTO_INTRO_MS
+                        : contextoState.status === 'reveal'
+                          ? CONTEXTO_REVEAL_MS
+                          : CONTEXTO_PLAY_MS),
+                  ),
+                )
+              : round === 1 && phase === 'prep'
+                ? Math.max(0, Math.min(1, r1SecLeft / 10))
+                : null
+          }
+          subLabel={
+            phase === 'minigame'
+              ? contextoState?.status === 'intro'
+                ? 'PREPARE-SE'
+                : contextoState?.status === 'reveal'
+                  ? 'VENCEDOR'
+                  : undefined
+              : undefined
+          }
+        />
 
+        <div className="tft-controls">
           <span
             className="tft-gold-pill"
             title={`Ouro atual · Estágio ${stageOfRound(round)}: +${baseIncomeForStage(stageOfRound(round))}g base · Incoming: +${nextInterest}g (+2g a cada 5g, máx +16g em 40g) · Vitória: +5g`}
@@ -1596,6 +1817,18 @@ function TftArenaView({
           </div>
         </div>
       </footer>
+
+      {/* Modal do Minigame CONTEXTO (fim de cada estágio!) */}
+      {phase === 'minigame' && contextoState && (
+        <ContextoModal
+          minigame={toPublicContextoView(contextoState, TFT_ME)}
+          now={contextoNow}
+          myId={TFT_ME}
+          isHost
+          onSubmitGuess={handleOfflineContextoGuess}
+          onSkip={handleOfflineContextoSkip}
+        />
+      )}
 
       {/* Modal do Elenco da Partida */}
       {showPoolModal && (

@@ -4,8 +4,8 @@
 import { effectiveStats, type ClassId } from '../../../core/classes';
 import { hashSeed, mulberry32 } from '../../../core/rng';
 import { HEX_COLS, HEX_ROWS, hexDistance, hexKey, hexToWorld, nextStepToward, sameHex, type HexCoord } from './hex';
-import type { MatchPowerMap } from './powers';
-import { applyDamage, applyOvertimeDrain, clampShield, computeSynergies, occupiedSet, overtimeHealMult, OVERTIME_RAMP_START, OVERTIME_TIER1_PCT, OVERTIME_TIER1_SEC, OVERTIME_TIER2_PCT, OVERTIME_TIER2_SEC, STAR_ATK_MULT, STAR_DEF_MULT, STAR_HP_MULT, unitRangeOf, type CombatUnit, type PlacedPiece, type TeamSide, type TftBattleState, type VfxEvent } from './types';
+import type { MatchPowerMap, PowerId } from './powers';
+import { applyDamage, applyOvertimeDrain, clampShield, computeSynergies, occupiedSet, overtimeHealMult, OVERTIME_RAMP_START, OVERTIME_TIER1_PCT, OVERTIME_TIER1_SEC, OVERTIME_TIER2_PCT, OVERTIME_TIER2_SEC, STAR_ATK_MULT, STAR_DEF_MULT, STAR_HP_MULT, unitRangeOf, type BattlePowerEvent, type CombatUnit, type PlacedPiece, type TeamSide, type TftBattleState, type VfxEvent } from './types';
 import { baseSkillFor } from './baseSkills';
 import { itemSkillOverride, sumItemMods } from './items';
 import { castUltimate } from './ultimates';
@@ -18,6 +18,7 @@ export function createBattleState(
   seed: number = Date.now(),
   playerPowers?: MatchPowerMap,
   enemyPowers?: MatchPowerMap,
+  powerEvents: ReadonlyArray<BattlePowerEvent> = [],
 ): TftBattleState {
   const rng = mulberry32(hashSeed(`tft:${seed}`));
   const pSyn = new Map(computeSynergies(playerPieces).map((s) => [s.classe, s.tier]));
@@ -168,7 +169,16 @@ export function createBattleState(
     rampStart: OVERTIME_RAMP_START,
     rampBoost: 1,
     stallLog: [],
+    tick: 0,
+    powerEvents: powerEvents.map((e) => ({ ...e })),
   };
+}
+
+/** Aplica um Super Poder escolhido no meio da luta aos heróis ★★★ daquele time e carta (vale a partir da próxima skill). */
+export function applyPowerChoice(state: TftBattleState, team: TeamSide, charId: string, powerId: PowerId) {
+  for (const u of state.units) {
+    if (u.team === team && u.char.id === charId && u.stars >= 3) u.powerId = powerId;
+  }
 }
 
 /**
@@ -238,6 +248,10 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
   if (state.finished) return state.events;
 
   state.elapsed += dt;
+  state.tick += 1;
+  for (const pe of state.powerEvents) {
+    if (pe.tick === state.tick) applyPowerChoice(state, pe.team, pe.charId, pe.powerId);
+  }
 
   // No início da luta (0.12s), assassinos saltam para a linha de trás inimiga
   if (!state.leapDone && state.elapsed >= 0.12) {

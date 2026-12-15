@@ -310,6 +310,143 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
         rig.rightLeg.rotation.x = -Math.sin(time * 26) * 0.9;
         rig.leftKnee.rotation.x = 0.6;
         rig.rightKnee.rotation.x = 0.6;
+      } else if (skillAnim === 'arco') {
+        // Arco: braço da frente esticado, mão de trás puxa a corda até o rosto e solta na metade da animação
+        const pull = Math.min(1, p / 0.5);
+        const release = p > 0.5 ? Math.min(1, (p - 0.5) / 0.15) : 0;
+        bodyRotY = 0.45;
+        rig.leftArm.rotation.set(-1.55, 0, -0.1);
+        rig.leftElbow.rotation.x = -0.05;
+        rig.rightArm.rotation.set(-1.45 + release * 0.2, 0.2, 0.1 + release * 0.6);
+        rig.rightElbow.rotation.x = -1.7 * pull * (1 - release);
+        rig.leftLeg.rotation.x = -0.25;
+        rig.rightLeg.rotation.x = 0.2;
+        bodyY = -0.02;
+        scaleX = 1 + release * (1 - Math.min(1, (p - 0.65) / 0.2)) * 0.08;
+      } else if (skillAnim === 'feixe') {
+        // Feixe / Kamehameha: recua carregando as duas mãos juntas → dispara ambos os braços à frente!
+        if (p < 0.36) {
+          const c = easeOutCubic(p / 0.36);
+          bodyRotY = -0.42 * c;
+          bodyRotX = -0.16 * c;
+          bodyY = -0.04 * c;
+          rig.rightArm.rotation.set(-0.55 * c, 0.4 * c, -0.15);
+          rig.leftArm.rotation.set(-0.55 * c, -0.4 * c, 0.15);
+          rig.rightElbow.rotation.x = -1.35 * c;
+          rig.leftElbow.rotation.x = -1.35 * c;
+          rig.leftLeg.rotation.x = -0.3 * c;
+          rig.leftKnee.rotation.x = 0.55 * c;
+        } else {
+          const thrust = Math.min(1, (p - 0.36) / 0.18);
+          const shakeB = Math.sin(time * 55) * 0.04;
+          bodyRotY = -0.42 + thrust * 0.42;
+          bodyRotX = -0.16 + thrust * 0.38;
+          rig.rightArm.rotation.set(-1.55 + shakeB, 0.18, -0.12);
+          rig.leftArm.rotation.set(-1.55 - shakeB, -0.18, 0.12);
+          rig.rightElbow.rotation.x = -0.08;
+          rig.leftElbow.rotation.x = -0.08;
+          rig.leftLeg.rotation.x = -0.42;
+          rig.rightLeg.rotation.x = 0.32;
+          rig.leftKnee.rotation.x = 0.62;
+          scaleZ = 1 + strike * 0.15;
+          scaleY = 1 - strike * 0.08;
+        }
+      } else if (skillAnim === 'corte-x') {
+        // Corte em X: cruza os dois braços no peito e abre violentamente em tesoura com salto curto!
+        if (p < 0.36) {
+          const c = easeOutCubic(p / 0.36);
+          bodyY = 0.16 * c;
+          bodyRotX = -0.14 * c;
+          rig.rightArm.rotation.set(-1.15 * c, 0.65 * c, -0.45 * c);
+          rig.leftArm.rotation.set(-1.15 * c, -0.65 * c, 0.45 * c);
+          rig.rightElbow.rotation.x = -1.2 * c;
+          rig.leftElbow.rotation.x = -1.2 * c;
+        } else {
+          const k = easeOutCubic(Math.min(1, (p - 0.36) / 0.28));
+          bodyY = 0.16 * (1 - k) + strike * 0.12;
+          bodyRotX = -0.14 + k * 0.52;
+          rig.rightArm.rotation.set(-1.15 + k * 1.45, 0.65 - k * 1.1, -0.45 + k * 1.85);
+          rig.leftArm.rotation.set(-1.15 + k * 1.45, -0.65 + k * 1.1, 0.45 - k * 1.85);
+          rig.rightElbow.rotation.x = -1.2 * (1 - k * 0.85);
+          rig.leftElbow.rotation.x = -1.2 * (1 - k * 0.85);
+          scaleX = 1 + strike * 0.2;
+          scaleY = 1 - strike * 0.14;
+        }
+      } else if (skillAnim === 'grito') {
+        // Grito de Guerra / Provocação: agacha enchendo o peito → estufa o corpo jogando os braços abertos pro alto!
+        if (p < 0.3) {
+          const c = easeOutCubic(p / 0.3);
+          bodyY = -0.09 * c;
+          bodyRotX = 0.22 * c;
+          rig.rightArm.rotation.set(-0.6 * c, 0.3, 0.15);
+          rig.leftArm.rotation.set(-0.6 * c, -0.3, -0.15);
+          rig.rightElbow.rotation.x = -1.1 * c;
+          rig.leftElbow.rotation.x = -1.1 * c;
+          scaleY = 1 - 0.1 * c;
+          scaleX = 1 + 0.08 * c;
+        } else {
+          const roar = Math.sin(Math.min(1, (p - 0.3) / 0.55) * Math.PI);
+          bodyY = 0.14 * roar;
+          bodyRotX = -0.26 * roar;
+          rig.rightArm.rotation.set(-2.1 * roar, -0.25, 1.05 * roar);
+          rig.leftArm.rotation.set(-2.1 * roar, 0.25, -1.05 * roar);
+          rig.rightElbow.rotation.x = -0.45 * roar;
+          rig.leftElbow.rotation.x = -0.45 * roar;
+          rig.leftLeg.rotation.x = -0.25 * roar;
+          rig.rightLeg.rotation.x = 0.2 * roar;
+          scaleX = 1 + roar * 0.16;
+          scaleY = 1 + roar * 0.14;
+          scaleZ = 1 + roar * 0.16;
+        }
+      } else if (skillAnim === 'barreira') {
+        // Postura de Muralha / Bastião: firma a base, crava os braços e o escudo à frente!
+        const hold = Math.sin(Math.min(1, p / 0.85) * Math.PI);
+        bodyY = -0.08 * hold;
+        bodyRotX = 0.14 * hold;
+        rig.leftArm.rotation.set(-1.35 * hold, 0.65 * hold, -0.15);
+        rig.leftElbow.rotation.x = -0.95 * hold;
+        rig.rightArm.rotation.set(-1.15 * hold, -0.45 * hold, 0.2);
+        rig.rightElbow.rotation.x = -0.85 * hold;
+        rig.leftLeg.rotation.set(-0.35 * hold, 0, -0.18 * hold);
+        rig.rightLeg.rotation.set(-0.25 * hold, 0, 0.18 * hold);
+        rig.leftKnee.rotation.x = 0.65 * hold;
+        rig.rightKnee.rotation.x = 0.55 * hold;
+        scaleX = 1 + hold * 0.12;
+        scaleZ = 1 + hold * 0.12;
+      } else if (skillAnim === 'bencao') {
+        // Invocação Celeste / Bênção: flutua erguendo os dois braços abertos para o céu!
+        bodyY = 0.08 + arc * 0.45;
+        bodyRotX = -0.2 * arc;
+        bodyRotZ = Math.sin(p * Math.PI * 2) * 0.08;
+        rig.rightArm.rotation.set(-2.65 * arc, 0, 0.65 * arc);
+        rig.leftArm.rotation.set(-2.65 * arc, 0, -0.65 * arc);
+        rig.rightElbow.rotation.x = -0.2;
+        rig.leftElbow.rotation.x = -0.2;
+        rig.leftLeg.rotation.x = 0.25 * arc;
+        rig.rightLeg.rotation.x = 0.15 * arc;
+        rig.leftKnee.rotation.x = 0.42 * arc;
+        rig.rightKnee.rotation.x = 0.32 * arc;
+      } else if (skillAnim === 'puxao') {
+        // Lançar Corrente / Vórtice e Puxar: joga o braço direito à frente e dá um tranco forte para trás!
+        if (p < 0.45) {
+          const throwF = easeOutCubic(p / 0.45);
+          bodyRotX = 0.32 * throwF;
+          bodyRotY = 0.35 * throwF;
+          rig.rightArm.rotation.set(-1.65 * throwF, 0, 0.1);
+          rig.rightElbow.rotation.x = -0.1;
+          rig.leftArm.rotation.set(0.4 * throwF, 0, -0.4);
+        } else {
+          const yank = easeOutCubic(Math.min(1, (p - 0.45) / 0.32));
+          bodyRotX = 0.32 - yank * 0.65;
+          bodyRotY = 0.35 - yank * 0.85;
+          bodyY = 0.08 * strike;
+          rig.rightArm.rotation.set(-1.65 + yank * 2.1, -0.35 * yank, 0.25);
+          rig.rightElbow.rotation.x = -1.25 * yank;
+          rig.leftArm.rotation.set(-1.1 * yank, 0.3, -0.2);
+          rig.leftElbow.rotation.x = -1.1 * yank;
+          rig.leftLeg.rotation.x = -0.35 * yank;
+          rig.rightLeg.rotation.x = 0.4 * yank;
+        }
       } else {
         // invocar: agacha com as mãos no chão e se ergue quando a magia brota
         bodyRotX = 0.5 * (1 - strike * 0.6);

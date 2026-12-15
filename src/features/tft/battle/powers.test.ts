@@ -4,6 +4,7 @@ import { CLASS_IDS } from '../../../core/classes';
 import { buildVariedMatchRoster } from '../economy/liarsDraft';
 import { createBattleState, stepBattle } from './engine';
 import { POWERS_BY_CLASS, rollAwakeningChoices, SUPER_POWERS, type PowerId } from './powers';
+import { skillPowerMultFor } from './types';
 
 describe('Elenco Variado + 55 Super Poderes ★★★ (Escolha de 2)', () => {
   it('monta elenco balanceado e amplo (45/50/55 heróis, 9/10/11 por classe) com alta variedade entre seeds', () => {
@@ -122,5 +123,36 @@ describe('Elenco Variado + 55 Super Poderes ★★★ (Escolha de 2)', () => {
       { tier: 2, bonusPct: 60, atSec: 60 },
     ]);
     expect(state.overtimeTier).toBe(2);
+  });
+
+  it('escala potência dos Super Poderes 3★ por raridade e encadeia saltos em Assassino Lendário 3★', () => {
+    expect(skillPowerMultFor(3, 92)).toBeGreaterThan(skillPowerMultFor(3, 83));
+    expect(skillPowerMultFor(3, 83)).toBeGreaterThan(skillPowerMultFor(3, 74));
+    expect(skillPowerMultFor(3, 74)).toBeGreaterThan(skillPowerMultFor(3, 64));
+
+    const legAss = POOL.find((c) => c.classe === 'assassino' && c.ovr >= 89)!;
+    const targets = POOL.filter((c) => c.classe === 'mago' && c.ovr <= 77).slice(0, 3);
+    const s = createBattleState(
+      [{ uid: 'p0', char: legAss, stars: 3, hex: { col: 3, row: 1 } }],
+      [
+        { uid: 'e0', char: targets[0], stars: 0 as const, hex: { col: 3, row: 0 } },
+        { uid: 'e1', char: targets[1], stars: 0 as const, hex: { col: 0, row: 0 } },
+        { uid: 'e2', char: targets[2], stars: 0 as const, hex: { col: 6, row: 0 } },
+      ],
+      55,
+      { [legAss.id]: 'ass-execucao' as PowerId },
+    );
+    s.leapDone = true;
+    s.units[0].mana = s.units[0].maxMana;
+    s.units[0].cooldown = 0;
+
+    let leaps = 0;
+    for (let i = 0; i < 40; i++) {
+      const evs = stepBattle(s, 0.05);
+      leaps += evs.filter((e) => e.kind === 'leap').length;
+      if (s.finished) break;
+    }
+    expect(leaps).toBeGreaterThanOrEqual(2);
+    expect(s.units.filter((u) => u.team === 1 && !u.alive).length).toBe(3);
   });
 });

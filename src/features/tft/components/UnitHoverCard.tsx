@@ -7,6 +7,7 @@ import { imageFor } from '../../../ui/images';
 import { unitRangeOf, type BenchPiece, type PlacedPiece, type StarLevel, type TeamSide } from '../battle/engine';
 import { BASE_SKILLS, baseSkillFor, SKILL_ROLE_ICON } from '../battle/baseSkills';
 import { getHeroPower, type MatchPowerMap } from '../battle/powers';
+import { skillPowerMultFor, STAR_ATK_MULT } from '../battle/types';
 import { shopProgressFor } from '../economy/economy';
 import { ITEMS } from '../battle/items';
 import { ItemIcon } from './ItemVisuals';
@@ -44,6 +45,14 @@ export function UnitHoverCard({ hovered, myBoard, myBench, allyPowers, enemyPowe
   const baseSkill = BASE_SKILLS[baseSkillFor(hovered.char)];
   const powerMapForUnit = hovered.team === 1 ? enemyPowers : allyPowers;
   const chosenPower = hovered.stars >= 3 ? getHeroPower(hovered.char.id, powerMapForUnit) : null;
+  // Potência real da skill na estrela atual (ataque da estrela × bônus de skill) e preview do próximo nível
+  const starNow = hovered.stars;
+  const starNext = (Math.min(3, starNow + 1)) as StarLevel;
+  const skillPct = (s: StarLevel) => Math.round(STAR_ATK_MULT[s] * skillPowerMultFor(s, hovered.char.ovr) * 100);
+  const skillPowerLine =
+    starNow >= 3
+      ? `Potência ${skillPct(starNow)}% · Super ★★★ (${tierOf(hovered.char.ovr).toUpperCase()})`
+      : `Potência ${skillPct(starNow)}% → ${skillPct(starNext)}% na próxima ★`;
   // Itens equipados (só das cartas do próprio jogador: campo ou banco)
   const equipped = (hovered.uid ? [...myBoard, ...myBench].find((p) => p.uid === hovered.uid)?.items : undefined) ?? [];
 
@@ -89,6 +98,7 @@ export function UnitHoverCard({ hovered, myBoard, myBench, allyPowers, enemyPowe
             ))}
           </div>
         )}
+        <span className="tft-hover-card__ult3">⚡ {skillPowerLine}</span>
         {chosenPower ? (
           <span className="tft-hover-card__ult3">
             ★★★ {chosenPower.icon} <strong>{chosenPower.nome}:</strong> {chosenPower.desc}

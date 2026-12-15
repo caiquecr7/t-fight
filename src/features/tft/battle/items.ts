@@ -1,4 +1,4 @@
-// Sistema de Itens do T-Fight TFT: 5 itens base (componentes) que se combinam em 6 itens combinados.
+// Sistema de Itens do T-Fight TFT: 5 itens base (componentes) que se combinam em 6 itens combinados e 5 duplos (dois iguais).
 // Itens são equipados nas cartas (máx. 3 por carta) e valem no combate; ficam com a carta no banco/campo.
 // Tudo aqui é puro e determinístico (igual em todos os clientes online e no servidor).
 
@@ -6,8 +6,12 @@ import { hashSeed, mulberry32 } from '../../../core/rng';
 import type { BaseSkillId } from './baseSkills';
 
 export type BaseItemId = 'chinelo' | 'tijolo' | 'queijo' | 'pendrive' | 'chave';
-export type ComboItemId = 'queijadinha' | 'arquitetura' | 'engenharia' | 'linux' | 'kipa' | 'devorador';
-export type ItemId = BaseItemId | ComboItemId;
+export type ComboItemId =
+  | 'queijadinha' | 'arquitetura' | 'engenharia' | 'linux' | 'kipa' | 'devorador'
+  // Duplos: dois componentes IGUAIS (como no TFT do LoL)
+  | 'chinelao' | 'muro' | 'churrasquinho' | 'hdexterno' | 'kitferramentas';
+export type ConsumableItemId = 'duplicador' | 'duplicador_duplo' | 'removedor' | 'reforjador';
+export type ItemId = BaseItemId | ComboItemId | ConsumableItemId;
 
 /** Máximo de itens equipados por carta (um item combinado ocupa 1 espaço, como no TFT do LoL). */
 export const ITEM_MAX_PER_PIECE = 3;
@@ -43,7 +47,7 @@ export interface ItemDef {
   id: ItemId;
   nome: string;
   icone: string;
-  kind: 'base' | 'combo';
+  kind: 'base' | 'combo' | 'consumable';
   /** Efeito em palavras (o que o item realmente faz). */
   desc: string;
   /** Combinados: resumo curtinho do efeito (aparece na receita do componente). */
@@ -52,6 +56,8 @@ export interface ItemDef {
   piada: string;
   /** Cor de destaque da cartinha (CSS). */
   cor: string;
+  /** Duplo: feito de dois componentes iguais (receita [x, x]). */
+  duplo?: boolean;
   /** Combinados: os dois componentes. */
   recipe?: readonly [BaseItemId, BaseItemId];
   /** Combinados: troca a Habilidade Base da carta (vale de 0★ a 2★; ★★★ usa o Super Poder). */
@@ -136,10 +142,83 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     piada: 'Quanto mais bate, mais engorda. Ninguém sabe o que ele faz com as carolinas.',
     mods: { atkPct: 0.22, hpPct: 0.15, lifesteal: 0.18 },
   },
+
+  // ---- Duplos (dois componentes iguais) ----
+  chinelao: {
+    id: 'chinelao', nome: 'Chinelão da Vovó', icone: '👡', kind: 'combo', duplo: true, cor: '#f97316',
+    recipe: ['chinelo', 'chinelo'], skill: 'hb-gue-golpe',
+    desc: '+30% de ataque, +20% de chance de crítico e críticos causam +30% de dano. Skill: Golpe Devastador.',
+    resumo: 'Canhão de vidro: +ataque e crítico forte',
+    piada: 'Se a vovó pegou o chinelão, ninguém escapa.',
+    mods: { atkPct: 0.3, critChance: 0.2, critMult: 0.3 },
+  },
+  muro: {
+    id: 'muro', nome: 'Muro de Arrimo', icone: '🏰', kind: 'combo', duplo: true, cor: '#ef4444',
+    recipe: ['tijolo', 'tijolo'], skill: 'hb-tan-bastiao',
+    desc: '+45% de defesa, +15% de PV, escudo inicial de 18% do PV e devolve 15% do dano recebido. Skill: Bastião.',
+    resumo: 'Fortaleza: +DEF, escudo e espinhos',
+    piada: 'Tijolo em dobro: a obra de 2019 finalmente andou.',
+    mods: { defPct: 0.45, hpPct: 0.15, shieldPct: 0.18, thorns: 0.15 },
+  },
+  churrasquinho: {
+    id: 'churrasquinho', nome: 'Espetinho de Queijo', icone: '🍢', kind: 'combo', duplo: true, cor: '#eab308',
+    recipe: ['queijo', 'queijo'], skill: 'hb-cur-onda',
+    desc: '+30% de PV, +30% de cura recebida e dada e regenera 1% do PV por segundo. Skill: Onda Curativa.',
+    resumo: 'Sustain: +PV, +cura e regen',
+    piada: 'Na brasa da praia, ninguém passa fome.',
+    mods: { hpPct: 0.3, healPct: 0.3, regenPct: 0.01 },
+  },
+  hdexterno: {
+    id: 'hdexterno', nome: 'HD Externo 1TB', icone: '🗄️', kind: 'combo', duplo: true, cor: '#3b82f6',
+    recipe: ['pendrive', 'pendrive'], skill: 'hb-mago-esfera',
+    desc: '+30 de mana inicial e +45% de poder mágico. Skill: Esfera Arcana.',
+    resumo: 'Mago: skill vem rápido e bate forte',
+    piada: 'Guarda o TCC, a monografia e 800 GB de filme.',
+    mods: { mana: 30, spellPct: 0.45 },
+  },
+  kitferramentas: {
+    id: 'kitferramentas', nome: 'Kit de Ferramentas', icone: '🧰', kind: 'combo', duplo: true, cor: '#a8a29e',
+    recipe: ['chave', 'chave'], skill: 'hb-gue-giro',
+    desc: '+32% de vel. de ataque, +12% de ataque e +8% de roubo de vida. Skill: Corte Giratório.',
+    resumo: 'Bate muito rápido e se cura batendo',
+    piada: 'Tem chave pra tudo, menos a que você precisa.',
+    mods: { aspdPct: 0.32, atkPct: 0.12, lifesteal: 0.08 },
+  },
+
+  // ---- Consumíveis (arraste sobre uma carta para ativar o efeito — não ocupam espaço de item!) ----
+  duplicador: {
+    id: 'duplicador', nome: 'Duplicador Simples', icone: '🧬', kind: 'consumable', cor: '#38bdf8',
+    desc: 'Arraste em uma carta (campo ou banco) para criar 1 cópia 0★ dela no banco. Precisa de 1 espaço livre ou fusão imediata.',
+    piada: 'Um clonezinho honesto pra salvar aquela 2 estrelas.',
+    mods: {},
+  },
+  duplicador_duplo: {
+    id: 'duplicador_duplo', nome: 'Duplicador Duplo', icone: '🧬', kind: 'consumable', duplo: true, cor: '#f59e0b',
+    desc: 'Arraste em uma carta (campo ou banco) para criar 2 cópias 0★ dela no banco. Precisa de 2 espaços livres ou fusão imediata.',
+    piada: 'Clonagem em dobro aprovada pelo conselho do T-Fight.',
+    mods: {},
+  },
+  removedor: {
+    id: 'removedor', nome: 'Removedor Magnético', icone: '🧲', kind: 'consumable', cor: '#a78bfa',
+    desc: 'Arraste em uma carta equipada para devolver todos os itens dela para a Forja sem vender o boneco.',
+    piada: 'Tira o chinelo da mão dele sem precisar demitir o amigo.',
+    mods: {},
+  },
+  reforjador: {
+    id: 'reforjador', nome: 'Reforjador', icone: '🎲', kind: 'consumable', cor: '#fb7185',
+    desc: 'Arraste em uma carta equipada para trocar todos os itens dela por outros aleatórios do mesmo nível.',
+    piada: 'Saiu Tijolo no mago? Rola o dado e reza.',
+    mods: {},
+  },
 };
 
 export const BASE_ITEM_IDS: BaseItemId[] = ['chinelo', 'tijolo', 'queijo', 'pendrive', 'chave'];
-export const COMBO_ITEM_IDS: ComboItemId[] = ['queijadinha', 'arquitetura', 'engenharia', 'linux', 'kipa', 'devorador'];
+export const COMBO_ITEM_IDS: ComboItemId[] = ['queijadinha', 'arquitetura', 'engenharia', 'linux', 'kipa', 'devorador', 'chinelao', 'muro', 'churrasquinho', 'hdexterno', 'kitferramentas'];
+export const CONSUMABLE_ITEM_IDS: ConsumableItemId[] = ['duplicador', 'duplicador_duplo', 'removedor', 'reforjador'];
+
+export function isConsumableItem(id: ItemId): id is ConsumableItemId {
+  return ITEMS[id]?.kind === 'consumable';
+}
 
 export function isItemId(v: unknown): v is ItemId {
   return typeof v === 'string' && Object.prototype.hasOwnProperty.call(ITEMS, v);
@@ -161,6 +240,7 @@ export function combineItems(a: ItemId, b: ItemId): ComboItemId | null {
  * Retorna null quando não há espaço.
  */
 export function equipItem(current: readonly ItemId[], item: ItemId): { items: ItemId[]; result: ItemId; combined: boolean } | null {
+  if (ITEMS[item].kind === 'consumable') return null;
   if (ITEMS[item].kind === 'base') {
     for (let i = 0; i < current.length; i++) {
       const combo = ITEMS[current[i]].kind === 'base' ? combineItems(current[i], item) : null;
@@ -178,6 +258,21 @@ export function equipItem(current: readonly ItemId[], item: ItemId): { items: It
 /** Item de componente sorteado (uniforme) para os drops de rodada. */
 export function rollItemDrop(rng: () => number): BaseItemId {
   return BASE_ITEM_IDS[Math.floor(rng() * BASE_ITEM_IDS.length) % BASE_ITEM_IDS.length];
+}
+
+/** Item combinado sorteado (uniforme) para prêmios avançados de minigame. */
+export function rollComboItemDrop(rng: () => number): ComboItemId {
+  return COMBO_ITEM_IDS[Math.floor(rng() * COMBO_ITEM_IDS.length) % COMBO_ITEM_IDS.length];
+}
+
+/** Reforja todos os itens equipados em outros aleatórios do mesmo nível (base→base, combinado→combinado). */
+export function reforgeEquippedItems(current: readonly ItemId[], rng: () => number): ItemId[] {
+  return current.map((id) => {
+    const pool = ITEMS[id]?.kind === 'base' ? BASE_ITEM_IDS : COMBO_ITEM_IDS;
+    const alts = pool.filter((cand) => cand !== id);
+    const list = alts.length > 0 ? alts : pool;
+    return list[Math.floor(rng() * list.length) % list.length];
+  });
 }
 
 /** Quantos componentes caem no começo desta rodada: rodadas 2, 3, 4 e depois uma a cada 2 rodadas (6, 8, 10…). */

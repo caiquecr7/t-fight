@@ -501,6 +501,8 @@ export class Room {
       case 'tftCombinarItens':
       case 'tftEscolherPoder':
       case 'tftPronto':
+      case 'tftContextoChute':
+      case 'tftContextoPular':
         if (s.fase !== 'tft' || !s.tft) return fail('A partida TFT não está ativa.');
         return runTftOnlineCommand(s.tft, m.id, isHost, cmd, now, this.pool(), this.onlineIds());
       case 'vaga':

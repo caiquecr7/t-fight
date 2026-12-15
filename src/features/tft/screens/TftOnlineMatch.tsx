@@ -39,7 +39,10 @@ import { AwakeningModal } from '../components/AwakeningModal';
 import { OvertimeBanner, type OvertimeNotice } from '../components/OvertimeBanner';
 import { ItemRail } from '../components/ItemRail';
 import { ItemChips, ItemTooltip } from '../components/ItemVisuals';
-import { equipItem, type ItemId } from '../battle/items';
+import { equipItem, isConsumableItem, type ItemId } from '../battle/items';
+import { ContextoModal } from '../components/ContextoModal';
+import { StageTimelineBar } from '../components/StageTimelineBar';
+import { CONTEXTO_INTRO_MS, CONTEXTO_PLAY_MS, CONTEXTO_REVEAL_MS } from '../minigame/contexto';
 import { PoolModal } from '../components/PoolModal';
 import { StandingsPanel } from '../components/StandingsPanel';
 import { UnitHoverCard } from '../components/UnitHoverCard';
@@ -169,7 +172,9 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
   const viewedPlayer: TftOnlinePublicPlayer | null = tft.players.find((p) => p.id === activeViewId) ?? tft.players[0] ?? null;
 
   const [showPoolModal, setShowPoolModal] = useState(false);
-  const [forceAwakenOpen, setForceAwakenOpen] = useState(false);
+  const [mergeBanner, setMergeBanner] = useState<string | null>(null);
+  const [fusionFx, setFusionFx] = useState<{ key: number; char: Character; newStars: StarLevel } | null>(null);
+  const prevStarsRef = useRef<Map<string, StarLevel> | null>(null);
   const [hoveredCard, setHoveredCard] = useState<{
     char: Character;
     stars: StarLevel;
@@ -227,15 +232,30 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
   }, []);
   const handleEquipItem = useCallback((itemIdx: number, uid: string) => {
     if ((subfaseRef.current !== 'prep' && subfaseRef.current !== 'combat') || isScoutingRef.current) return;
-    playSound('carta');
+    const it = (meItemsRef.current ?? [])[itemIdx];
+    const consumable = Boolean(it && isConsumableItem(it));
+    playSound(consumable ? 'carta-rara' : 'carta');
     // Em luta: ícone aparece já; o efeito vale a partir da próxima luta (resultado foi simulado no início)
-    if (subfaseRef.current === 'combat') {
+    if (subfaseRef.current === 'combat' && !consumable) {
       const cur = meRef.current?.board.find((p) => p.uid === uid);
-      const it = (meItemsRef.current ?? [])[itemIdx];
       const res = cur && it ? equipItem(cur.items ?? [], it) : null;
       if (res) arenaRef.current?.setUnitItems(uid, res.items);
     }
-    void sendRef.current({ t: 'tftEquiparItem', itemIdx, uid });
+    void sendRef.current({ t: 'tftEquiparItem', itemIdx, uid }).then((r) => {
+      if (!r.ok) {
+        setMergeBanner(`⚠️ ${r.erro}`);
+      } else if (consumable && it) {
+        const msg =
+          it === 'duplicador_duplo'
+            ? '🧬 Duplicador Duplo usado (+2 cópias)!'
+            : it === 'duplicador'
+              ? '🧬 Duplicador usado (+1 cópia)!'
+              : it === 'removedor'
+                ? '🧲 Itens devolvidos para a Forja!'
+                : '🎲 Itens reforjados!';
+        setMergeBanner(msg);
+      }
+    });
   }, []);
   const handleCombineItems = useCallback((a: number, b: number) => {
     if ((subfaseRef.current !== 'prep' && subfaseRef.current !== 'combat') || isScoutingRef.current) return;
@@ -348,7 +368,8 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
 
   // Inicia combate 3D determinístico 100% IDÊNTICO AO SERVIDOR (sempre boardA × boardB com o mesmo seed!).
   // Usa viewedCombatRef para NUNCA reiniciar o combate no meio da luta quando chegar uma nova RoomView do servidor!
-  const activeCombatKey = viewedCombat ? `${tft.round}:${viewedCombat.id}:${isScouting ? 'scout' : 'me'}` : '';
+  // powerEvents na chave: escolha de Super Poder no meio da luta refaz a simulação (determinística) até o instante atual
+  const activeCombatKey = viewedCombat ? `${tft.round}:${viewedCombat.id}:${isScouting ? 'scout' : 'me'}:${viewedCombat.powerEvents?.length ?? 0}` : '';
   useEffect(() => {
     const combat = viewedCombatRef.current;
     if (tft.subfase !== 'combat' || !combat) return;
@@ -359,6 +380,7 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
       combat.seed,
       combat.powersA,
       combat.powersB,
+      combat.powerEvents ?? [],
     );
     const elapsedSec = Math.max(0, (serverNowRef.current - tft.phaseStartedAt) / 1000);
     const fixedStep = 1 / 60;
@@ -462,11 +484,12 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
 
   // Atalhos TFT: D (Reroll), F (XP), E (Vender)
   const activeAwakening = tft.mePendingAwakenings[0] ?? null;
-  const showAwakeningModal = Boolean(activeAwakening && (tft.subfase === 'prep' || forceAwakenOpen));
+  // O modal fica aberto até o jogador escolher (inclusive durante a luta; o servidor reaplica a luta com a escolha)
+  const showAwakeningModal = Boolean(activeAwakening && me && !me.eliminated);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !me || me.eliminated || showPoolModal || showAwakeningModal) return;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !me || me.eliminated || showPoolModal || showAwakeningModal || tft.subfase === 'minigame') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
@@ -499,13 +522,65 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
 
   const myBoard = me?.board ?? [];
   const myBench = me?.bench ?? [];
+
+  // Detecta evoluções (fusões ★ / ★★ / ★★★) do jogador no modo Online e dispara animação + toast + VFX 3D!
+  useEffect(() => {
+    if (!me) return;
+    const allNow = [
+      ...me.board.map((p) => ({ uid: p.uid, char: p.char, stars: p.stars, onBoard: true })),
+      ...me.bench.map((b) => ({ uid: b.uid, char: b.char, stars: b.stars, onBoard: false })),
+    ];
+    const nextMap = new Map<string, StarLevel>();
+    for (const p of allNow) nextMap.set(p.uid, p.stars);
+
+    const prev = prevStarsRef.current;
+    prevStarsRef.current = nextMap;
+    if (!prev) return;
+
+    const evolved = allNow
+      .filter((p) => {
+        const before = prev.get(p.uid);
+        return before !== undefined && p.stars > before;
+      })
+      .sort((a, b) => b.stars - a.stars)[0];
+
+    if (!evolved) return;
+
+    const isBig = evolved.stars >= 2;
+    const msg =
+      evolved.stars === 3
+        ? `👑 DESPERTAR ★★★! ${evolved.char.nome} alcançou 3 ESTRELAS!`
+        : `✨ FUSÃO ${'★'.repeat(evolved.stars)}! ${evolved.char.nome} evoluiu para ${evolved.stars}★!`;
+    setMergeBanner(msg);
+    playSound(isBig ? 'carta-lendaria' : 'carta-rara');
+    const key = Date.now();
+    setFusionFx({ key, char: evolved.char, newStars: evolved.stars });
+
+    if (evolved.onBoard && !isScoutingRef.current) {
+      window.requestAnimationFrame(() => {
+        arenaRef.current?.playMergeFx(evolved.uid, evolved.stars);
+      });
+    }
+  }, [me?.board, me?.bench]);
+
+  useEffect(() => {
+    if (!fusionFx) return;
+    const id = window.setTimeout(() => setFusionFx(null), 2150);
+    return () => window.clearTimeout(id);
+  }, [fusionFx]);
+
+  useEffect(() => {
+    if (!mergeBanner) return;
+    const id = window.setTimeout(() => setMergeBanner(null), 2900);
+    return () => window.clearTimeout(id);
+  }, [mergeBanner]);
   const myBenchView = normalizarSlotsBanco(myBench);
   const myGold = me?.gold ?? 0;
   const myLevel = me?.level ?? 3;
   const myXp = me?.xp ?? 0;
   const xpReq = XP_TO_NEXT[myLevel] ?? 0;
   const nextInterest = computeInterest(myGold);
-  const { odds, focus: shopFocus } = shopOddsFor(myLevel, tft.round);
+  const { odds, focus: shopFocus } = shopOddsFor(tft.round, myLevel);
 
   const standings = useMemo(
     () =>
@@ -520,6 +595,19 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
   );
 
   const timeLeftSec = tft.phaseDeadline ? Math.max(0, Math.ceil((tft.phaseDeadline - now) / 1000)) : 0;
+  const timelineTotalMs =
+    tft.subfase === 'minigame'
+      ? tft.minigame?.status === 'intro'
+        ? CONTEXTO_INTRO_MS
+        : tft.minigame?.status === 'reveal'
+          ? CONTEXTO_REVEAL_MS
+          : CONTEXTO_PLAY_MS
+      : tft.subfase === 'prep'
+        ? (tft.round === 1 ? 10 : tft.prepSec) * 1000
+        : tft.phaseDeadline
+          ? Math.max(1000, tft.phaseDeadline - tft.phaseStartedAt)
+          : 1000;
+  const timelineProgress = tft.phaseDeadline ? Math.max(0, Math.min(1, (tft.phaseDeadline - now) / timelineTotalMs)) : null;
   const activeDrag = draggingBoard
     ? { sellVal: sellValueOf(draggingBoard.char, draggingBoard.stars, 0) }
     : draggingBench
@@ -542,22 +630,25 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
         <div className="tft-brand">
           <span className="tft-brand__logo">T-FIGHT</span>
           <span className="tft-brand__tag">ONLINE · {view.code}</span>
-          <span className="tft-pill">
-            Estágio {stageOfRound(tft.round)}-{((tft.round - 1) % 3) + 1}
-          </span>
-          {tft.subfase === 'prep' && (
-            <span className="tft-pill" style={{ borderColor: timeLeftSec <= 8 ? '#f87171' : '#38e8d4', color: timeLeftSec <= 8 ? '#fecaca' : '#a5f3fc' }}>
-              ⏱ {timeLeftSec}s
-            </span>
-          )}
         </div>
 
+        <StageTimelineBar
+          round={tft.round}
+          phase={tft.subfase === 'leilao' ? 'prep' : tft.subfase}
+          seconds={tft.phaseDeadline ? timeLeftSec : null}
+          progress={timelineProgress}
+          subLabel={
+            tft.subfase === 'minigame'
+              ? tft.minigame?.status === 'intro'
+                ? 'PREPARE-SE'
+                : tft.minigame?.status === 'reveal'
+                  ? 'VENCEDOR'
+                  : undefined
+              : undefined
+          }
+        />
+
         <div className="tft-controls">
-          {activeAwakening && !showAwakeningModal && (
-            <button type="button" className="tft-awaken-pill keep-motion" onClick={() => setForceAwakenOpen(true)}>
-              ✨ Escolher Poder ★★★
-            </button>
-          )}
           {me && (
             <span
               className="tft-gold-pill"
@@ -598,7 +689,13 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
         <div className="tft-phase-card">
           <div className="tft-phase-card__top">
             <span className="tft-phase-card__badge" data-phase={tft.subfase}>
-              {tft.subfase === 'prep' ? 'PREPARAÇÃO' : tft.subfase === 'combat' ? '⚔️ COMBATE' : '🏆 FIM'}
+              {tft.subfase === 'prep'
+                ? 'PREPARAÇÃO'
+                : tft.subfase === 'combat'
+                  ? '⚔️ COMBATE'
+                  : tft.subfase === 'minigame'
+                    ? '🧠 CONTEXTO'
+                    : '🏆 FIM'}
             </span>
             <strong className="tft-phase-card__cap">
               {viewedPlayer?.board.length ?? 0}/{viewedPlayer?.level ?? 3}
@@ -673,6 +770,23 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
           allyPowers={viewedPlayer?.powers}
           enemyPowers={viewedOpp?.powers}
         />
+      )}
+
+      {/* Alerta e animação cinematográfica de Fusão ★ / ★★ / ★★★ no Online */}
+      {mergeBanner && <div className="tft-merge-toast">{mergeBanner}</div>}
+      {fusionFx && (
+        <div key={fusionFx.key} className="tft-fusion-fx keep-motion" data-star={fusionFx.newStars} aria-hidden="true">
+          <div className="tft-fusion-fx__rays keep-motion" />
+          <div className="tft-fusion-fx__flash keep-motion" />
+          <img src={imageFor(fusionFx.char.id)} alt="" className="tft-fusion-fx__ghost tft-fusion-fx__ghost--l keep-motion" />
+          <img src={imageFor(fusionFx.char.id)} alt="" className="tft-fusion-fx__ghost tft-fusion-fx__ghost--r keep-motion" />
+          <img src={imageFor(fusionFx.char.id)} alt="" className="tft-fusion-fx__ghost tft-fusion-fx__ghost--t keep-motion" />
+          <div className="tft-fusion-fx__hero keep-motion">
+            <img src={imageFor(fusionFx.char.id)} alt={fusionFx.char.nome} />
+            <span className="tft-fusion-fx__stars keep-motion">{'★'.repeat(fusionFx.newStars)}</span>
+            <strong>{fusionFx.char.nome}</strong>
+          </div>
+        </div>
       )}
 
       {/* Banner cinematográfico de OVERTIME · MORTE SÚBITA (25s +40% / 55s +80%) */}
@@ -942,6 +1056,18 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
         </footer>
       )}
 
+      {/* Modal do Minigame CONTEXTO (fim de cada estágio!) */}
+      {tft.subfase === 'minigame' && tft.minigame && (
+        <ContextoModal
+          minigame={tft.minigame}
+          now={now}
+          myId={myId}
+          isHost={Boolean(view.voce?.host)}
+          onSubmitGuess={(palavra) => send({ t: 'tftContextoChute', palavra })}
+          onSkip={() => void send({ t: 'tftContextoPular' })}
+        />
+      )}
+
       {/* Modal Pool */}
       {showPoolModal && (
         <PoolModal
@@ -959,7 +1085,6 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
           options={activeAwakening.options}
           onSelect={(char, pid) => {
             playSound('carta-lendaria');
-            setForceAwakenOpen(false);
             void send({ t: 'tftEscolherPoder', charId: char.id, powerId: pid as PowerId });
           }}
         />

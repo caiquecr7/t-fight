@@ -9,6 +9,7 @@ import { CLASSES, type ClassId } from '../../../core/classes';
 import { play as playSound, type SoundName } from '../../../ui/sound';
 import { animateChibiRig, createChibiRig, type ChibiRig, type SkinCustomization } from './chibi';
 import {
+  applyPowerChoice,
   stepBattle,
   type PlacedPiece,
   type StarLevel,
@@ -27,11 +28,12 @@ import {
   worldToHex,
   type HexCoord,
 } from '../battle/hex';
-import { SUPER_POWERS } from '../battle/powers';
+import { SUPER_POWERS, type PowerId } from '../battle/powers';
 import { skillAnimOf } from '../battle/baseSkills';
 import { playBaseFx } from './baseFx';
 import { playSuperFx } from './superFx';
 import { ITEMS, type ItemId } from '../battle/items';
+import { ITEM_IMAGE } from '../components/ItemVisuals';
 import { attachShieldOutline, attachStarOutline, createHexShieldMesh, VfxManager, type HexShieldVisual, type KiAuraVisual, type ShieldOutlineVisual } from './vfx';
 
 interface TotemVisual {
@@ -71,6 +73,8 @@ interface FloatingPopup {
   key?: string;
   total?: number;
   prefix?: string;
+  /** Velocidade de subida (unid./s). Padrão 1.4; o banner de Super Poder sobe devagar. */
+  rise?: number;
 }
 
 // Geometrias e materiais estáticos compartilhados entre todos os totens (ZERO vazamento de VRAM!)
@@ -170,10 +174,11 @@ export interface ArenaCallbacks {
   onItemHover?: (id: ItemId | null, clientX: number, clientY: number) => void;
 }
 
-/** Ícone 2D (emoji sobre degradê) de um item, em HTML puro para as barras e sprites projetados. */
+/** Ícone 2D (arte pintada) de um item, em HTML puro para as barras dos bonecos na Arena 3D. */
 function itemIconHtml(id: ItemId, size: number): string {
   const def = ITEMS[id];
-  return `<span class="tft-item-ico" data-kind="${def.kind}" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.58)}px;--item-cor:${def.cor}">${def.icone}</span>`;
+  const duplo = def.duplo ? ' data-duplo="true"' : '';
+  return `<span class="tft-item-ico" data-kind="${def.kind}"${duplo} style="width:${size}px;height:${size}px;--item-cor:${def.cor}"><img src="${ITEM_IMAGE[id]}" alt="" class="tft-item-ico__img" draggable="false" /></span>`;
 }
 
 export type GalleryAnimMode = 'idle' | 'walk' | 'attack' | 'ult';
@@ -307,6 +312,7 @@ export class Arena3D {
       this.buildArenaStage();
     }
     this.vfx = new VfxManager(this.scene);
+    this.vfx.tex.setCamera(this.camera);
     this.ambientParticles = this.buildAmbientParticles();
     this.dragBeam = this.buildDragBeam();
     this.scene.add(this.dragBeam);
@@ -735,6 +741,11 @@ export class Arena3D {
   }
 
   /** Inicia o combate em tempo real na arena 3D (reaproveitando os totens da preparação sem travar!). */
+  /** Escolha de Super Poder ★★★ feita com a luta em andamento (modo local): vale na hora. */
+  public applyPowerChoice(team: TeamSide, charId: string, powerId: PowerId) {
+    if (this.battleState) applyPowerChoice(this.battleState, team, charId, powerId);
+  }
+
   public startCombat(state: TftBattleState, opts?: { flipView?: boolean }) {
     this.mode = 'combat';
     this.overlayLayer.dataset.mode = 'combat';
@@ -1146,15 +1157,13 @@ export class Arena3D {
         break;
       }
       case 'shield-pop':
-        // Discreto: só um anel curto (sem faíscas nem luz forte)
-        this.vfx.spawnRuneRing(ev.x * flip, ev.z * flip, 0x7dd3fc, 1.3, 0.4);
+        // Proteção não leva anel de chão
         playSound('carta-rara');
         break;
       case 'shockwave':
-        this.vfx.spawnRuneRing(ev.x * flip, ev.z * flip, ev.color, ev.radius, 0.5);
+        // O anel de impacto vem de superFx (só em poder de impacto real, no momento do impacto)
         break;
       case 'leap':
-        this.vfx.spawnRuneRing(ev.fromX * flip, ev.fromZ * flip, 0xc084fc, 1.35, 0.42);
         this.vfx.spawnSparks(ev.fromX * flip, 0.65, ev.fromZ * flip, 0xc084fc, 10, 3.6);
         break;
       case 'dmg-number':
@@ -1164,7 +1173,6 @@ export class Arena3D {
         const sx = ev.x * flip;
         const sz = ev.z * flip;
         if (ev.text.startsWith('★★★')) {
-          this.vfx.spawnRuneRing(sx, sz, 0xffd43b, 2.35, 0.72);
           this.vfx.spawnSparks(sx, 1.0, sz, 0xffd43b, 16, 4.8);
           this.vfx.spawnFlashLight(sx, 1.5, sz, 0xffd43b, 5.2, 8.5, 0.38);
           this.shakeTime = Math.max(this.shakeTime, 0.18);
@@ -1201,7 +1209,7 @@ export class Arena3D {
             },
             sound: (name) => playSound(name),
           },
-          { skillId: ev.skillId, x: ev.x, z: ev.z, tx: ev.tx, tz: ev.tz, pts: ev.pts },
+          { skillId: ev.skillId, stars: ev.stars, x: ev.x, z: ev.z, tx: ev.tx, tz: ev.tz, pts: ev.pts },
         );
         break;
       }
@@ -1221,31 +1229,30 @@ export class Arena3D {
               const el = document.createElement('div');
               el.className = 'tft-super-flash';
               el.style.setProperty('--tft-super-color', css(c));
-              el.style.setProperty('--tft-super-strength', String(Math.min(1, strength)));
+              el.style.setProperty('--tft-super-strength', String(Math.min(1, strength) * 0.35));
               this.overlayLayer.appendChild(el);
               window.setTimeout(() => el.remove(), 700);
             },
-            banner: (powerId, c) => {
-              this.overlayLayer.querySelectorAll('.tft-super-banner').forEach((n) => n.remove());
+            banner: (powerId, c, bx, bz) => {
+              // Banner ancorado acima da cabeça de quem usou o Super Poder (segue o boneco; sem anúncio de tela cheia)
               const def = SUPER_POWERS[powerId];
               const el = document.createElement('div');
               el.className = 'tft-super-banner';
               el.dataset.classe = def.classe;
               el.style.setProperty('--tft-super-color', css(c));
-              el.innerHTML =
-                `<span class="tft-super-banner__stars">★★★</span>` +
-                `<span class="tft-super-banner__icon">${def.icon}</span>` +
-                `<span class="tft-super-banner__name">${def.nome}</span>` +
-                `<span class="tft-super-banner__tag">${def.tag}</span>`;
+              // Só o nome da skill (sem ★, ícone ou tag)
+              el.textContent = def.nome;
               this.overlayLayer.appendChild(el);
-              window.setTimeout(() => el.remove(), 1500);
+              // Várias etiquetas ao mesmo tempo: desloca na vertical para não empilhar uma sobre a outra
+              const ativos = this.popups.filter((p) => p.el.classList.contains('tft-super-banner')).length;
+              this.popups.push({ el, worldPos: new THREE.Vector3(bx, 3.0 + ativos * 0.45, bz), elapsed: 0, dur: 1.4, rise: 0.2 });
             },
             after: (delay, fn) => {
               this.fxTimers.push({ t: delay, fn });
             },
             sound: (name) => playSound(name),
           },
-          { powerId: ev.powerId, x: ev.x, z: ev.z, tx: ev.tx, tz: ev.tz },
+          { powerId: ev.powerId, tier: ev.tier, x: ev.x, z: ev.z, tx: ev.tx, tz: ev.tz, radius: ev.radius },
         );
         break;
       }
@@ -1579,7 +1586,7 @@ export class Arena3D {
       const pop = this.popups[i];
       pop.elapsed += rawDt;
       const t = Math.min(1, pop.elapsed / pop.dur);
-      pop.worldPos.y += rawDt * 1.4;
+      pop.worldPos.y += rawDt * (pop.rise ?? 1.4);
       const pos = this.projectToScreen(pop.worldPos);
       pop.el.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px) scale(${t < 0.18 ? 0.7 + t * 2.6 : 1.05 - t * 0.15})`;
       pop.el.style.opacity = String(t > 0.65 ? Math.max(0, 1 - (t - 0.65) / 0.35) : 1);

@@ -3,6 +3,7 @@
 // Sem texto: o tooltip curto e o popup de receitas vêm do pai (onHover / onPreview).
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { combineItems, ITEM_INVENTORY_MAX, ITEMS, type ItemId } from '../battle/items';
 import { ItemIcon } from './ItemVisuals';
 
@@ -24,6 +25,8 @@ interface Props {
 
 export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, onHover, onPreview, onDragPoint }: Props) {
   const [dragging, setDragging] = useState<{ idx: number; x: number; y: number } | null>(null);
+  const [dragState, setDragState] = useState<'idle' | 'equip' | 'combine'>('idle');
+  const [dragComboName, setDragComboName] = useState<string | null>(null);
   const ghostRef = useRef<HTMLDivElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState(-1); // slot sob o mouse: destaca os que combinam com ele
   // Callbacks sempre frescos sem reiniciar o arraste a cada render do pai
@@ -37,14 +40,26 @@ export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, on
     let raf = false;
     let lx = dragging.x;
     let ly = dragging.y;
+    let prevX = lx;
+    let tilt = 0;
     let previewIdx = -1;
+    let curState: 'idle' | 'equip' | 'combine' = 'idle';
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = 'grabbing';
+
     const overSlot = (x: number, y: number): number => {
       const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-item-idx]');
       return el ? Number(el.dataset.itemIdx) : -1;
     };
     const flush = () => {
       raf = false;
-      if (ghostRef.current) ghostRef.current.style.transform = `translate3d(${lx}px, ${ly}px, 0) translate(-50%, -50%)`;
+      const vx = lx - prevX;
+      prevX = lx;
+      const targetTilt = Math.max(-14, Math.min(14, vx * 0.55));
+      tilt = tilt * 0.55 + targetTilt * 0.45;
+      if (ghostRef.current) {
+        ghostRef.current.style.transform = `translate3d(${lx}px, ${ly}px, 0) translate(-50%, -50%) rotate(${tilt.toFixed(1)}deg)`;
+      }
       cbRef.current.onDragPoint?.(lx, ly);
       // Prévia do combinado ao passar sobre um item que combina (avisa só quando muda o alvo)
       const o = overSlot(lx, ly);
@@ -53,6 +68,17 @@ export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, on
       if (next !== previewIdx) {
         previewIdx = next;
         cbRef.current.onPreview?.(combo, lx, ly);
+      }
+      let nextState: 'idle' | 'equip' | 'combine' = 'idle';
+      if (combo) {
+        nextState = 'combine';
+      } else if (o < 0 && cbRef.current.resolveUnitAt(lx, ly)) {
+        nextState = 'equip';
+      }
+      if (nextState !== curState) {
+        curState = nextState;
+        setDragState(nextState);
+        setDragComboName(combo ? ITEMS[combo].nome : null);
       }
     };
     const onMove = (e: PointerEvent) => {
@@ -65,9 +91,12 @@ export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, on
     };
     const finish = (e: PointerEvent | null) => {
       const cb = cbRef.current;
+      document.body.style.cursor = prevCursor;
       cb.onDragPoint?.(null, null);
       cb.onPreview?.(null, 0, 0);
       setDragging(null);
+      setDragState('idle');
+      setDragComboName(null);
       if (!e) return;
       const o = overSlot(e.clientX, e.clientY);
       if (o >= 0) {
@@ -83,6 +112,7 @@ export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, on
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
     return () => {
+      document.body.style.cursor = prevCursor;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
@@ -90,14 +120,25 @@ export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, on
   }, [dragging?.idx]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dragId = dragging ? items[dragging.idx] : null;
+  // Detecta se já há algum par combinável na mochila para destacar sutilmente o cabeçalho
+  let hasComboReady = false;
+  for (let i = 0; i < items.length && !hasComboReady; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      if (combineItems(items[i], items[j])) {
+        hasComboReady = true;
+        break;
+      }
+    }
+  }
   return (
-    <div className="tft-itemrail" aria-label="Itens" data-locked={!enabled || undefined}>
+    <div className="tft-itemrail" aria-label="Itens" data-locked={!enabled || undefined} data-ready={hasComboReady || undefined}>
       <div className="tft-itemrail__head">
-        <span>Itens</span>
-        <span>
+        <span className="tft-itemrail__label">FORJA</span>
+        <span className="tft-itemrail__count">
           {items.length}/{ITEM_INVENTORY_MAX}
         </span>
       </div>
+      {hasComboReady && enabled && <div className="tft-itemrail__hint">✨ Arraste p/ combinar</div>}
       <div className="tft-itemrail__grid">
         {Array.from({ length: ITEM_INVENTORY_MAX }, (_, i) => {
           const id = items[i];
@@ -111,10 +152,11 @@ export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, on
               className="tft-itemrail__slot"
               data-item-idx={i}
               data-kind={ITEMS[id].kind}
+              data-duplo={ITEMS[id].duplo || undefined}
               data-dragging={dragging?.idx === i || undefined}
               data-combina={combina || undefined}
               data-dica={dica ? true : undefined}
-              style={dica ? ({ '--dica-cor': ITEMS[dica].cor } as CSSProperties) : undefined}
+              style={{ '--item-cor': ITEMS[id].cor, ...(dica ? { '--dica-cor': ITEMS[dica].cor } : {}) } as CSSProperties}
               onMouseEnter={(e) => {
                 if (!dragging) {
                   setHoverIdx(i);
@@ -133,20 +175,45 @@ export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, on
                 setDragging({ idx: i, x: e.clientX, y: e.clientY });
               }}
             >
-              <ItemIcon id={id} size={44} />
+              <ItemIcon id={id} size={46} />
             </div>
           );
         })}
       </div>
-      {dragging && dragId && (
-        <div
-          ref={ghostRef}
-          className="tft-item-ghost"
-          style={{ transform: `translate3d(${dragging.x}px, ${dragging.y}px, 0) translate(-50%, -50%)` }}
-        >
-          <ItemIcon id={dragId} size={56} />
-        </div>
-      )}
+      {dragging &&
+        dragId &&
+        createPortal(
+          <div
+            ref={ghostRef}
+            className="tft-item-ghost"
+            data-state={dragState}
+            style={
+              {
+                transform: `translate3d(${dragging.x}px, ${dragging.y}px, 0) translate(-50%, -50%)`,
+                '--item-cor': ITEMS[dragId].cor,
+              } as CSSProperties
+            }
+          >
+            <div className="tft-item-ghost__aura" />
+            <ItemIcon id={dragId} size={64} />
+            <span className="tft-item-ghost__tag">
+              {dragState === 'combine'
+                ? `✨ ${dragComboName ?? 'Combinar!'}`
+                : dragState === 'equip'
+                  ? dragId === 'duplicador_duplo'
+                    ? '🧬 Solte p/ clonar x2!'
+                    : dragId === 'duplicador'
+                      ? '🧬 Solte p/ clonar!'
+                      : dragId === 'removedor'
+                        ? '🧲 Solte p/ remover itens'
+                        : dragId === 'reforjador'
+                          ? '🎲 Solte p/ reforjar itens'
+                          : '✓ Solte p/ equipar'
+                  : ITEMS[dragId].nome}
+            </span>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

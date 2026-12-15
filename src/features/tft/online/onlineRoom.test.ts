@@ -104,4 +104,81 @@ describe('T-Fight TFT Online Multiplayer (Room)', () => {
     const vAfterBuy = room.viewFor(host.playerId, now);
     expect(vAfterBuy.tft!.players.find((p) => p.id === host.playerId)!.gold).toBeLessThan(goldBefore);
   });
+
+  it('entra no Minigame Contexto após a rodada 3 com 12 jogadores, processa chutes e entrega prêmios na Rodada 4', () => {
+    let now = 2_000_000;
+    const { room, cred: host } = Room.create({
+      code: 'CTX12P',
+      seed: 9001,
+      now,
+      host: { nome: 'Edu', avatar: '' },
+      config: { bots: 8, tftPrepSec: 25, tftStartHp: 100, tftSkipAuction: true },
+    });
+
+    const humans = [host];
+    for (let i = 0; i < 3; i++) {
+      const joined = room.join(null, { nome: `Amigo${i + 1}`, avatar: '' }, now);
+      expect('erro' in joined).toBe(false);
+      if (!('erro' in joined)) humans.push(joined.cred);
+    }
+
+    expect(room.command(host.playerId, { t: 'iniciarTft' }, now).ok).toBe(true);
+    expect(room.viewFor(host.playerId, now).tft?.players.length).toBe(12);
+
+    // Avança rodadas 1, 2 e 3 (prep -> combat)
+    for (let r = 1; r <= 3; r++) {
+      const vPrep = room.viewFor(host.playerId, now).tft!;
+      expect(vPrep.subfase).toBe('prep');
+      expect(vPrep.round).toBe(r);
+      now = (vPrep.phaseDeadline ?? now) + 200;
+      room.tick(now);
+
+      const vComb = room.viewFor(host.playerId, now).tft!;
+      expect(vComb.subfase).toBe('combat');
+      now = (vComb.phaseDeadline ?? now) + 200;
+      room.tick(now);
+    }
+
+    // Fim da Rodada 3 -> entra no Minigame CONTEXTO (Estágio 1-4) na fase 'intro' (banner + 5s)!
+    const vIntro = room.viewFor(host.playerId, now).tft!;
+    expect(vIntro.subfase).toBe('minigame');
+    expect(vIntro.minigame?.stage).toBe(1);
+    expect(vIntro.minigame?.status).toBe('intro');
+    expect(vIntro.minigame?.secretWord).toBeNull();
+    expect(vIntro.minigame?.standings.length).toBe(12);
+
+    // Passa o banner + contagem regressiva de 5s -> abre os chutes ('playing')!
+    now = (vIntro.phaseDeadline ?? now) + 200;
+    room.tick(now);
+    const vMg = room.viewFor(host.playerId, now).tft!;
+    expect(vMg.minigame?.status).toBe('playing');
+
+    // Todos os humanos chutam palavras ao mesmo tempo
+    const words = ['comida', 'agua', 'casa', 'futebol'];
+    humans.forEach((h, idx) => {
+      expect(room.command(h.playerId, { t: 'tftContextoChute', palavra: words[idx] }, now).ok).toBe(true);
+    });
+
+    const vAfterGuess = room.viewFor(host.playerId, now).tft!;
+    expect(vAfterGuess.minigame?.meGuesses.length).toBe(1);
+    expect(vAfterGuess.minigame?.meGuesses[0].rank).toBeGreaterThanOrEqual(1);
+
+    // Tempo do Contexto acaba -> entra em 'reveal', revela palavra e premia SOMENTE o 1º lugar!
+    now = (vAfterGuess.phaseDeadline ?? now) + 200;
+    room.tick(now);
+    const vReveal = room.viewFor(host.playerId, now).tft!;
+    expect(vReveal.subfase).toBe('minigame');
+    expect(vReveal.minigame?.status).toBe('reveal');
+    expect(vReveal.minigame?.secretWord).toBeTruthy();
+    const rewardedCount = vReveal.minigame!.standings.filter((s) => s.reward !== null).length;
+    expect(rewardedCount).toBe(1);
+
+    // Fim do reveal -> avança para Rodada 4 (Estágio 2-1, prep)
+    now = (vReveal.phaseDeadline ?? now) + 200;
+    room.tick(now);
+    const vRound4 = room.viewFor(host.playerId, now).tft!;
+    expect(vRound4.subfase).toBe('prep');
+    expect(vRound4.round).toBe(4);
+    expect(vRound4.minigame).toBeNull();
+  });
 });

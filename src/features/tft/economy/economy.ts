@@ -1,6 +1,6 @@
 // Economia completa do T-Fight TFT (Fase 2):
 // Pool compartilhada por raridade, custos (1/2/3/5g), chances por nível (3..8),
-// XP, juros até 50g, streaks, venda, fusão automática 1★→2★→3★, 100 HP e IA dos bots.
+// XP, juros até 50g, streaks, venda, fusão automática por cópias (3→★, 4→★★, 6→★★★), 100 HP e IA dos bots.
 
 import type { Character } from '../../../core/characters';
 import { tierOf, type ClassId, type Tier } from '../../../core/classes';
@@ -28,42 +28,50 @@ export const TIER_COST: Record<Tier, number> = {
   lendario: 5,
 };
 
-/** Decaimento de peso por cópia já em jogo na mesa (quanto menor a raridade, menos sofre disputa). */
+/** Decaimento de peso por cópia já em jogo na mesa (Raros e Lendários sofrem disputa real estilo TFT). */
 export const TIER_DEMAND_DECAY: Record<Tier, number> = {
-  tirica: 0.05,
-  comum: 0.07,
-  raro: 0.1,
-  lendario: 0.15,
+  tirica: 0.06,
+  comum: 0.09,
+  raro: 0.16,
+  lendario: 0.28,
 };
 
-/** Piso mínimo de peso: nenhuma carta jamais zera ou fica bloqueada na loja! */
+/** Piso mínimo de peso: nenhuma carta zera completamente, mas Raro/Lendário ficam bem mais disputados. */
 export const TIER_MIN_FLOOR: Record<Tier, number> = {
-  tirica: 0.4,
-  comum: 0.3,
-  raro: 0.2,
-  lendario: 0.12,
-};
-
-/** Leve bônus de afinidade para cartas que o jogador já possui (suavizado para manter a loja variada e fresca!). */
-export const TIER_AFFINITY_BONUS: Record<Tier, number> = {
-  tirica: 0.15,
-  comum: 0.15,
-  raro: 0.12,
+  tirica: 0.35,
+  comum: 0.24,
+  raro: 0.14,
   lendario: 0.06,
 };
 
-/**
- * Cópias 0★ extras necessárias para evoluir de uma estrela para a próxima:
- * - 0★ → ★: 3 cartas 0★ (total de 3 na fusão)
- * - ★ → ★★: a carta ★ existente + mais 3 cartas 0★ (total de 4 na fusão)
- * - ★★ → ★★★: a carta ★★ existente + mais 4 cartas 0★ (total de 5 na fusão)
- */
-export const NEXT_STAR_COPIES: Record<StarLevel, number> = {
-  0: 3,
-  1: 3,
-  2: 4,
-  3: 0,
+/** Leve bônus de afinidade só para Tiriça/Comum/Raro (Lendário 3★ exige sorte e economia de verdade!). */
+export const TIER_AFFINITY_BONUS: Record<Tier, number> = {
+  tirica: 0.12,
+  comum: 0.1,
+  raro: 0.05,
+  lendario: 0,
 };
+
+/**
+ * Cópias 0★ acumuladas (equivalentes) que cada nível de estrela "vale":
+ * - ★ = 3 cópias, ★★ = 5 cópias, ★★★ = 8 cópias (1 → 3 → 5 → 8).
+ * Uma carta ★ conta como 3 cópias, ★★ como 5. Banco e campo contam juntos, e as cópias
+ * podem pular níveis (ex.: 5 cópias 0★ viram ★★ direto; 8 viram ★★★ direto).
+ */
+export const STAR_COPIES: Record<StarLevel, number> = {
+  0: 1,
+  1: 3,
+  2: 5,
+  3: 8,
+};
+
+/** Maior nível de estrela que um total de cópias equivalentes consegue formar. */
+export function starForCopies(total: number): StarLevel {
+  if (total >= STAR_COPIES[3]) return 3;
+  if (total >= STAR_COPIES[2]) return 2;
+  if (total >= STAR_COPIES[1]) return 1;
+  return 0;
+}
 
 /** XP necessário para subir do nível atual para o próximo. */
 export const XP_TO_NEXT: Record<number, number> = {
@@ -77,35 +85,32 @@ export const XP_TO_NEXT: Record<number, number> = {
   10: 0,
 };
 
-/** Chances (%) base por nível (3..10) para [tirica, comum, raro, lendario]. */
+/** Chances (%) base por nível (3..10) para [tirica, comum, raro, lendario] — Lendário raro no mid game, alto nos níveis 8–10. */
 export const LEVEL_ODDS: Record<number, Record<Tier, number>> = {
-  3: { tirica: 52, comum: 36, raro: 12, lendario: 0 },
-  4: { tirica: 40, comum: 40, raro: 18, lendario: 2 },
-  5: { tirica: 28, comum: 40, raro: 26, lendario: 6 },
-  6: { tirica: 18, comum: 30, raro: 38, lendario: 14 },
-  7: { tirica: 12, comum: 22, raro: 42, lendario: 24 },
-  8: { tirica: 8, comum: 16, raro: 40, lendario: 36 },
-  9: { tirica: 5, comum: 12, raro: 38, lendario: 45 },
-  10: { tirica: 3, comum: 7, raro: 30, lendario: 60 },
+  3: { tirica: 60, comum: 34, raro: 6, lendario: 0 },
+  4: { tirica: 48, comum: 38, raro: 14, lendario: 0 },
+  5: { tirica: 36, comum: 40, raro: 22, lendario: 2 },
+  6: { tirica: 24, comum: 38, raro: 33, lendario: 5 },
+  7: { tirica: 18, comum: 30, raro: 40, lendario: 12 },
+  8: { tirica: 12, comum: 24, raro: 42, lendario: 22 },
+  9: { tirica: 8, comum: 18, raro: 40, lendario: 34 },
+  10: { tirica: 5, comum: 12, raro: 35, lendario: 48 },
 };
 
 /**
  * Curva combinada de Rodada + Nível:
- * - Rodadas 1–3: foco em Tiriça (fácil fechar ★★ cedo)
- * - Rodadas 4–5: foco em Comum + começo de Raro
- * - Rodadas 6–8+: foco em Raro e Lendário
- * Subir de nível antes da curva acelera o acesso às raridades mais altas!
+ * Subir de nível é o caminho principal para destravar Raros e Lendários em volume (estilo TFT).
  */
 export function shopOddsFor(round: number, level: number): { odds: Record<Tier, number>; focus: string } {
-  const roundTierLevel = round <= 3 ? 3 : round <= 5 ? 5 : round <= 7 ? 6 : 7;
+  const roundTierLevel = round <= 3 ? 3 : round <= 6 ? 4 : round <= 9 ? 5 : 6;
   const effLevel = Math.max(TFT_MIN_LEVEL, Math.min(TFT_MAX_LEVEL, Math.max(level, roundTierLevel)));
   const odds = LEVEL_ODDS[effLevel];
   const focus =
-    effLevel <= 3
-      ? 'Tiriça'
-      : effLevel <= 5
-        ? 'Comum'
-        : effLevel <= 6
+    effLevel <= 4
+      ? 'Tiriça / Comum'
+      : effLevel <= 6
+        ? 'Comum / Raro'
+        : effLevel <= 7
           ? 'Raro'
           : 'Raro / Lendário';
   return { odds, focus };
@@ -156,12 +161,9 @@ export function costOf(char: Character): number {
   return TIER_COST[tierOf(char.ovr)];
 }
 
-/** Total de cópias 0★ investidas numa peça (★ = 3, ★★ = 6, ★★★ = 10). */
-export function copiesInStar(stars: StarLevel, progress = 0): number {
-  if (stars === 0) return 1;
-  if (stars === 1) return 3 + progress;
-  if (stars === 2) return 6 + progress;
-  return 10;
+/** Total de cópias 0★ investidas numa peça (★ = 3, ★★ = 4, ★★★ = 6). */
+export function copiesInStar(stars: StarLevel, _progress = 0): number {
+  return STAR_COPIES[stars];
 }
 
 /** Regra de venda: 0★ ou Custo 1 devolve 100%; Custo 2+ evoluído (1★+) devolve total - 1. */
@@ -325,12 +327,12 @@ export function computePlayerDamage(round: number, survivingEnemies: number): nu
 }
 
 /**
- * Fusão física (cópias 0★ ficam visíveis no banco de 12 espaços até fechar a evolução):
- * - 3 cópias 0★ → fundem em ★ (3 cartas na fusão)
- * - 1 carta ★ + 3 cópias 0★ → fundem em ★★ (4 cartas na fusão)
- * - 1 carta ★★ + 4 cópias 0★ → fundem em ★★★ (5 cartas na fusão)
- * Importante: quando o jogador já possui ★ ou ★★ daquele personagem, cópias 0★ no banco
- * NUNCA viram um segundo ★ separado — elas aguardam completar a fusão da carta principal!
+ * Fusão por cópias acumuladas (banco + campo contam juntos), por personagem:
+ * - 3 cópias → ★, 4 → ★★, 6 → ★★★ (uma carta ★ vale 3 cópias, ★★ vale 4).
+ * - Pode pular níveis: 4 cópias 0★ viram ★★ direto; 6 viram ★★★ direto.
+ * - A carta que evolui é a de maior estrela (prefere a do campo); as demais são consumidas
+ *   (0★ primeiro) e as cópias que sobrarem continuam no banco/campo para a próxima fusão.
+ * - ★★★ não evolui mais: cópias extras ficam paradas.
  */
 export function resolveAutoMerges(
   boardIn: readonly PlacedPiece[],
@@ -353,91 +355,54 @@ export function resolveAutoMerges(
     return { ...host, items };
   };
 
+  type Ref = { loc: 'board' | 'bench'; uid: string; stars: StarLevel };
   let changed = true;
   while (changed) {
     changed = false;
 
-    // 1. Primeiro: checa se alguma carta ★ ou ★★ já tem cópias 0★ suficientes (+3 para ★★, +4 para ★★★)
-    const starredHosts = [
-      ...board
-        .filter((p) => p.stars === 1 || p.stars === 2)
-        .map((p) => ({ loc: 'board' as const, uid: p.uid, char: p.char, stars: p.stars })),
-      ...bench
-        .filter((b) => b.stars === 1 || b.stars === 2)
-        .map((b) => ({ loc: 'bench' as const, uid: b.uid, char: b.char, stars: b.stars })),
-    ].sort((a, b) => b.stars - a.stars);
+    const charIds = new Set<string>([...board.map((p) => p.char.id), ...bench.map((b) => b.char.id)]);
+    for (const charId of charIds) {
+      const refs: Ref[] = [
+        ...board.filter((p) => p.char.id === charId).map((p) => ({ loc: 'board' as const, uid: p.uid, stars: p.stars })),
+        ...bench.filter((b) => b.char.id === charId).map((b) => ({ loc: 'bench' as const, uid: b.uid, stars: b.stars })),
+      ];
+      if (refs.length < 2) continue;
+      const total = refs.reduce((n, r) => n + STAR_COPIES[r.stars], 0);
+      const target = starForCopies(total);
+      // Carta que evolui: maior estrela, preferindo o campo (board vem primeiro na lista)
+      const host = refs.slice().sort((a, b) => b.stars - a.stars)[0];
+      if (target <= host.stars) continue;
 
-    for (const host of starredHosts) {
-      const needed = NEXT_STAR_COPIES[host.stars];
-      const benchDonors = bench.filter((b) => b.char.id === host.char.id && b.stars === 0);
-      const boardDonors = board.filter((p) => p.char.id === host.char.id && p.stars === 0);
-      if (benchDonors.length + boardDonors.length < needed) continue;
-
-      // Consome cópias do banco primeiro, e do tabuleiro se precisar completar
-      const removeBenchIds = new Set(benchDonors.slice(0, needed).map((b) => b.uid));
-      const remFromBoard = needed - removeBenchIds.size;
-      const removeBoardIds = new Set(boardDonors.slice(0, remFromBoard).map((p) => p.uid));
-
-      const nextStars = (host.stars + 1) as StarLevel;
-      const donorPieces = [...bench.filter((b) => removeBenchIds.has(b.uid)), ...board.filter((p) => removeBoardIds.has(p.uid))];
-      bench = bench.filter((b) => !removeBenchIds.has(b.uid));
-      board = board.filter((p) => !removeBoardIds.has(p.uid));
+      // Doadoras: cópias 0★ primeiro (banco antes do campo), depois cartas ★ de menor para maior
+      const donors = refs
+        .filter((r) => r.uid !== host.uid)
+        .sort((a, b) => a.stars - b.stars || (a.loc === b.loc ? 0 : a.loc === 'bench' ? -1 : 1));
+      let need = STAR_COPIES[target] - STAR_COPIES[host.stars];
+      const used: Ref[] = [];
+      for (const d of donors) {
+        if (need <= 0) break;
+        used.push(d);
+        need -= STAR_COPIES[d.stars];
+      }
+      const usedBench = new Set(used.filter((d) => d.loc === 'bench').map((d) => d.uid));
+      const usedBoard = new Set(used.filter((d) => d.loc === 'board').map((d) => d.uid));
+      const donorPieces = [...bench.filter((b) => usedBench.has(b.uid)), ...board.filter((p) => usedBoard.has(p.uid))];
+      bench = bench.filter((b) => !usedBench.has(b.uid));
+      board = board.filter((p) => !usedBoard.has(p.uid));
 
       if (host.loc === 'board') {
-        board = board.map((p) => (p.uid === host.uid ? absorb({ ...p, stars: nextStars, progress: 0 }, donorPieces) : p));
+        board = board.map((p) => (p.uid === host.uid ? absorb({ ...p, stars: target, progress: 0 }, donorPieces) : p));
       } else {
-        bench = bench.map((b) => (b.uid === host.uid ? absorb({ ...b, stars: nextStars, progress: 0 }, donorPieces) : b));
+        bench = bench.map((b) => (b.uid === host.uid ? absorb({ ...b, stars: target, progress: 0 }, donorPieces) : b));
       }
-
+      const hostPiece = [...board, ...bench].find((x) => x.uid === host.uid)!;
       merged.push({
         uid: host.uid,
-        char: host.char,
-        newStars: nextStars,
+        char: hostPiece.char,
+        newStars: target,
         onBoard: host.loc === 'board',
-        copiesUsed: needed + 1,
+        copiesUsed: STAR_COPIES[target],
       });
-      changed = true;
-      break;
-    }
-    if (changed) continue;
-
-    // 2. Segundo: 3 cópias 0★ iguais fundem em ★ — SOMENTE se o jogador ainda não tiver ★/★★/★★★ desse personagem!
-    const counts0 = new Map<string, number>();
-    for (const p of board) if (p.stars === 0) counts0.set(p.char.id, (counts0.get(p.char.id) ?? 0) + 1);
-    for (const b of bench) if (b.stars === 0) counts0.set(b.char.id, (counts0.get(b.char.id) ?? 0) + 1);
-
-    for (const [charId, cnt] of counts0.entries()) {
-      if (cnt < NEXT_STAR_COPIES[0]) continue;
-      const alreadyHasStarred =
-        board.some((p) => p.char.id === charId && p.stars >= 1) ||
-        bench.some((b) => b.char.id === charId && b.stars >= 1);
-      if (alreadyHasStarred) continue;
-
-      const onBoard = board.filter((p) => p.char.id === charId && p.stars === 0);
-      const onBench = bench.filter((b) => b.char.id === charId && b.stars === 0);
-
-      if (onBoard.length > 0) {
-        const keeper = onBoard[0];
-        const removeBenchIds = new Set(onBench.slice(0, 2).map((b) => b.uid));
-        const remFromBoard = 2 - removeBenchIds.size;
-        const removeBoardIds = new Set(onBoard.slice(1, 1 + remFromBoard).map((p) => p.uid));
-
-        const donorPieces = [...bench.filter((b) => removeBenchIds.has(b.uid)), ...board.filter((p) => removeBoardIds.has(p.uid))];
-        board = board
-          .filter((p) => !removeBoardIds.has(p.uid))
-          .map((p) => (p.uid === keeper.uid ? absorb({ ...p, stars: 1 as StarLevel, progress: 0 }, donorPieces) : p));
-        bench = bench.filter((b) => !removeBenchIds.has(b.uid));
-        merged.push({ uid: keeper.uid, char: keeper.char, newStars: 1, onBoard: true, copiesUsed: 3 });
-      } else {
-        const keeper = onBench[0];
-        const removeBenchIds = new Set(onBench.slice(1, 3).map((b) => b.uid));
-        const donorPieces = bench.filter((b) => removeBenchIds.has(b.uid));
-        bench = bench
-          .filter((b) => !removeBenchIds.has(b.uid))
-          .map((b) => (b.uid === keeper.uid ? absorb({ ...b, stars: 1 as StarLevel, progress: 0 }, donorPieces) : b));
-        merged.push({ uid: keeper.uid, char: keeper.char, newStars: 1, onBoard: false, copiesUsed: 3 });
-      }
-
       changed = true;
       break;
     }
@@ -446,7 +411,7 @@ export function resolveAutoMerges(
   return { board, bench, merged, spill };
 }
 
-/** Retorna o estado de evolução de um personagem no elenco do jogador (baseado nas cópias 0★ físicas no banco/tabuleiro). */
+/** Retorna o estado de evolução de um personagem no elenco do jogador (cópias equivalentes no banco + campo). */
 export function shopProgressFor(
   board: readonly PlacedPiece[],
   bench: readonly BenchPiece[],
@@ -455,45 +420,39 @@ export function shopProgressFor(
   const all = [...board, ...bench].filter((x) => x.char.id === charId);
   if (all.length === 0) return { label: null, willEvolve: false, hasCopy: false, maxed: false, targetStar: null };
 
-  const count0 = all.filter((x) => x.stars === 0).length;
-  const highest = all.slice().sort((a, b) => b.stars - a.stars)[0];
+  const total = all.reduce((n, x) => n + STAR_COPIES[x.stars], 0);
+  const highest = all.reduce<StarLevel>((m, x) => (x.stars > m ? x.stars : m), 0);
 
-  if (highest.stars >= 3) {
+  if (highest >= 3) {
     return { label: '★★★ MÁX', willEvolve: false, hasCopy: true, maxed: true, targetStar: null };
   }
-  if (highest.stars === 1 || highest.stars === 2) {
-    const needed = NEXT_STAR_COPIES[highest.stars];
-    const targetStar = (highest.stars + 1) as 2 | 3;
-    const nextStarsStr = '★'.repeat(targetStar);
-    const willEvolve = count0 + 1 >= needed;
+  const afterBuy = starForCopies(total + 1);
+  if (afterBuy > highest) {
     return {
-      label: willEvolve ? `Evolui agora para ${nextStarsStr}!` : `${count0}/${needed} cópias no banco para ${nextStarsStr}`,
-      willEvolve,
+      label: `Evolui agora para ${'★'.repeat(afterBuy)}!`,
+      willEvolve: true,
       hasCopy: true,
       maxed: false,
-      targetStar,
+      targetStar: afterBuy as 1 | 2 | 3,
     };
   }
-
-  const willEvolve = count0 >= 2;
+  const targetStar = (highest + 1) as 1 | 2 | 3;
   return {
-    label: willEvolve ? 'Evolui agora para ★!' : `${count0}/3 cópias para ★`,
-    willEvolve,
+    label: `${total}/${STAR_COPIES[targetStar]} cópias para ${'★'.repeat(targetStar)}`,
+    willEvolve: false,
     hasCopy: true,
     maxed: false,
-    targetStar: 1,
+    targetStar,
   };
 }
 
 /** Retorna true quando comprar 1 cópia 0★ fecha uma fusão na hora (permite comprar mesmo com os 12 slots cheios!). */
 export function wouldMergeOnBuy(board: readonly PlacedPiece[], bench: readonly BenchPiece[], charId: string): boolean {
   const all = [...board, ...bench].filter((x) => x.char.id === charId);
-  const count0 = all.filter((x) => x.stars === 0).length;
-  const highest = all.slice().sort((a, b) => b.stars - a.stars)[0];
-  if (!highest || highest.stars >= 3) return false;
-  if (highest.stars === 1) return count0 + 1 >= NEXT_STAR_COPIES[1];
-  if (highest.stars === 2) return count0 + 1 >= NEXT_STAR_COPIES[2];
-  return count0 >= 2;
+  if (all.length === 0) return false;
+  const total = all.reduce((n, x) => n + STAR_COPIES[x.stars], 0);
+  const highest = all.reduce<StarLevel>((m, x) => (x.stars > m ? x.stars : m), 0);
+  return starForCopies(total + 1) > highest;
 }
 
 /** Encontra um hexágono livre no lado do jogador (linhas 3..5). */

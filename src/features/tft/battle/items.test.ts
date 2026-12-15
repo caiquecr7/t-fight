@@ -1,14 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { combineItems, equipItem, itemDropsForRound, rollRoundItemDrops, sumItemMods, COMBO_ITEM_IDS, ITEMS } from './items';
+import type { Character } from '../../../core/characters';
+import { applyConsumableItem } from './consumables';
+import { combineItems, equipItem, itemDropsForRound, rollRoundItemDrops, sumItemMods, COMBO_ITEM_IDS, ITEMS, type ItemId } from './items';
+
+const DEMO_CHAR: Character = {
+  id: 'demo-hero',
+  nome: 'Heroi Demo',
+  classe: 'guerreiro',
+  ovr: 75,
+};
 
 describe('itens combináveis', () => {
-  it('combina os 6 pares de receita em qualquer ordem e recusa os demais', () => {
+  it('combina todas as receitas (incluindo duplos) em qualquer ordem e recusa os demais', () => {
     for (const id of COMBO_ITEM_IDS) {
       const [a, b] = ITEMS[id].recipe!;
       expect(combineItems(a, b)).toBe(id);
       expect(combineItems(b, a)).toBe(id);
     }
-    expect(combineItems('chinelo', 'chinelo')).toBeNull();
+    expect(combineItems('chinelo', 'chinelo')).toBe('chinelao');
+    expect(combineItems('chinelo', 'pendrive')).toBeNull();
   });
 
   it('componente equipado funde com outro e ocupa só 1 espaço; limite de 3 itens', () => {
@@ -30,5 +40,91 @@ describe('itens combináveis', () => {
     expect(itemDropsForRound(5)).toBe(0);
     expect(itemDropsForRound(6)).toBe(1);
     expect(rollRoundItemDrops('a', 3)).toEqual(rollRoundItemDrops('a', 3));
+  });
+
+  it('consumíveis não ocupam slots de item e funcionam (duplicador x2, removedor, reforjador)', () => {
+    expect(equipItem([], 'duplicador_duplo')).toBeNull();
+    expect(equipItem([], 'removedor')).toBeNull();
+
+    // Duplicador Duplo cria 2 cópias e já funde 1 + 2 = 3 cópias -> 1★!
+    const dup = applyConsumableItem({
+      consumable: 'duplicador_duplo',
+      itemIdx: 0,
+      targetUid: 'u1',
+      board: [{ uid: 'u1', char: DEMO_CHAR, stars: 0, progress: 0, hex: { col: 1, row: 4 } }],
+      bench: [],
+      items: ['duplicador_duplo'],
+      inPrep: true,
+      uidPrefix: 'p1',
+      seed: 10,
+    });
+    expect(dup.ok).toBe(true);
+    if (dup.ok) {
+      expect(dup.board[0].stars).toBe(1);
+      expect(dup.bench).toHaveLength(0);
+      expect(dup.items).toHaveLength(0);
+    }
+
+    // Bloqueia duplicador x2 quando banco só tem 1 vaga e não há fusão (carta já está 3★)
+    const fullBench = Array.from({ length: 11 }, (_, i) => ({
+      uid: `b${i}`,
+      char: { ...DEMO_CHAR, id: `other-${i}` },
+      stars: 0 as const,
+      progress: 0,
+      slot: i,
+    }));
+    const blocked = applyConsumableItem({
+      consumable: 'duplicador_duplo',
+      itemIdx: 0,
+      targetUid: 'u3',
+      board: [{ uid: 'u3', char: DEMO_CHAR, stars: 3, progress: 0, hex: { col: 1, row: 4 } }],
+      bench: fullBench,
+      items: ['duplicador_duplo'],
+      inPrep: true,
+      uidPrefix: 'p1',
+      seed: 11,
+    });
+    expect(blocked.ok).toBe(false);
+
+    // Removedor devolve itens equipados para a Forja
+    const rem = applyConsumableItem({
+      consumable: 'removedor',
+      itemIdx: 0,
+      targetUid: 'u1',
+      board: [{ uid: 'u1', char: DEMO_CHAR, stars: 0, progress: 0, items: ['linux', 'chinelo'], hex: { col: 1, row: 4 } }],
+      bench: [],
+      items: ['removedor', 'queijo'],
+      inPrep: true,
+      uidPrefix: 'p1',
+      seed: 12,
+    });
+    expect(rem.ok).toBe(true);
+    if (rem.ok) {
+      expect(rem.board[0].items).toEqual([]);
+      expect(rem.items).toEqual(['queijo', 'linux', 'chinelo']);
+    }
+
+    // Reforjador troca base->base e combo->combo por outros diferentes
+    const orig: ItemId[] = ['chinelo', 'linux'];
+    const ref = applyConsumableItem({
+      consumable: 'reforjador',
+      itemIdx: 0,
+      targetUid: 'u1',
+      board: [{ uid: 'u1', char: DEMO_CHAR, stars: 0, progress: 0, items: orig, hex: { col: 1, row: 4 } }],
+      bench: [],
+      items: ['reforjador'],
+      inPrep: true,
+      uidPrefix: 'p1',
+      seed: 13,
+    });
+    expect(ref.ok).toBe(true);
+    if (ref.ok) {
+      const next = ref.board[0].items ?? [];
+      expect(next).toHaveLength(2);
+      expect(ITEMS[next[0]].kind).toBe('base');
+      expect(next[0]).not.toBe('chinelo');
+      expect(ITEMS[next[1]].kind).toBe('combo');
+      expect(next[1]).not.toBe('linux');
+    }
   });
 });

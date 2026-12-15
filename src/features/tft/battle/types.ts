@@ -1,7 +1,7 @@
 // Tipos, constantes de sinergia/estrelas e helpers de dano/cura do motor de combate TFT.
 
 import type { Character } from '../../../core/characters';
-import { CLASSES, type ClassId } from '../../../core/classes';
+import { CLASSES, tierOf, type ClassId, type Tier } from '../../../core/classes';
 import { hexKey, type HexCoord } from './hex';
 import type { BaseSkillId } from './baseSkills';
 import type { PowerId } from './powers';
@@ -205,8 +205,8 @@ export type VfxEvent =
   | { kind: 'dmg-number'; x: number; z: number; value: number; style: 'normal' | 'crit' | 'magic' | 'heal' | 'shield' }
   | { kind: 'status-tag'; x: number; z: number; text: string; color: string }
   | { kind: 'ko'; uid: string; x: number; z: number; nome: string }
-  | { kind: 'skill-cast'; skillId: BaseSkillId; uid: string; x: number; z: number; tx: number; tz: number; pts: ReadonlyArray<readonly [number, number]> }
-  | { kind: 'super-cast'; powerId: PowerId; uid: string; x: number; z: number; tx: number; tz: number }
+  | { kind: 'skill-cast'; skillId: BaseSkillId; uid: string; stars: StarLevel; x: number; z: number; tx: number; tz: number; pts: ReadonlyArray<readonly [number, number]> }
+  | { kind: 'super-cast'; powerId: PowerId; uid: string; tier: Tier; x: number; z: number; tx: number; tz: number; radius: number }
   | { kind: 'overtime'; tier: 1 | 2; bonusPct: number; atSec: number };
 
 export interface TftBattleState {
@@ -225,12 +225,56 @@ export interface TftBattleState {
   rampBoost: number;
   /** Amostras (1/s) do PV+escudo total dos dois times, usadas para detectar impasse. */
   stallLog: Array<{ t: number; total: number }>;
+  /** Contador de ticks fixos já simulados (usado para aplicar escolhas de Super Poder no meio da luta, de forma determinística). */
+  tick: number;
+  /** Escolhas de Super Poder ★★★ feitas durante a luta: aplicadas quando `tick` chega ao valor indicado. */
+  powerEvents: BattlePowerEvent[];
+}
+
+/** Escolha de Super Poder feita com a luta em andamento (vale a partir do tick indicado). */
+export interface BattlePowerEvent {
+  tick: number;
+  team: TeamSide;
+  charId: string;
+  powerId: PowerId;
 }
 
 // Vida cresce mais que o ataque por estrela (como no TFT do LoL) para as lutas durarem mais; defesa também escala.
 export const STAR_HP_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.6, 2: 2.5, 3: 4.0 };
 export const STAR_ATK_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.3, 2: 1.7, 3: 2.2 };
 export const STAR_DEF_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.2, 2: 1.45, 3: 1.8 };
+
+/**
+ * Potência extra das habilidades por estrela (0★–2★) e escalonamento estilo TFT por raridade no 3★:
+ * Tiriça/Comum 3★ ficam fortes no mid game; Raro 3★ vira carry dominante; Lendário 3★ vira nível "Exódia"!
+ */
+export const SKILL_STAR_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.08, 2: 1.22, 3: 1.4 };
+
+export const SUPER_TIER_MULT: Record<Tier, number> = {
+  tirica: 1.35,
+  comum: 1.55,
+  raro: 2.15,
+  lendario: 3.8,
+};
+
+/** Alcance extra (em hexágonos) para Super Poderes 3★ de área conforme a raridade da carta. */
+export const SUPER_TIER_AOE_BONUS: Record<Tier, number> = {
+  tirica: 0,
+  comum: 0,
+  raro: 1,
+  lendario: 2,
+};
+
+export function skillPowerMultFor(stars: StarLevel, ovr: number): number {
+  if (stars >= 3) return SUPER_TIER_MULT[tierOf(ovr)];
+  return SKILL_STAR_MULT[stars] ?? 1;
+}
+
+/** Multiplicador de potência ativo durante a conjuração de uma skill (castUltimate liga e desliga; síncrono e determinístico). */
+let activeCastMul = 1;
+export function setCastMul(m: number) {
+  activeCastMul = m;
+}
 
 /** Morte Súbita: patamares em segundos e bônus de dano (%). Depois de OVERTIME_RAMP_START o dano sobe e a cura cai progressivamente, sem limite de tempo. */
 export const OVERTIME_TIER1_SEC = 40;
@@ -277,18 +321,28 @@ export function overtimeDrainRate(state: OvertimeClock): number {
   return 0.004 * (1 + ramp / 10);
 }
 
-/** Teto do escudo total de uma unidade (fração do PV máximo): escudos novos renovam até o teto, nunca acumulam sem limite. */
+/** Teto do escudo total de uma unidade (fração do PV máximo). Cartas 3★ Raras/Lendárias rompem o teto para escudos épicos! */
 export const SHIELD_CAP_FRAC = 0.65;
 
-export function clampShield(u: { shield: number; maxHp: number }) {
-  const cap = Math.round(u.maxHp * SHIELD_CAP_FRAC);
+export function shieldCapFracFor(u: { stars?: StarLevel; char?: Pick<Character, 'ovr'> }): number {
+  if (u.stars === 3 && u.char) {
+    const t = tierOf(u.char.ovr);
+    if (t === 'lendario') return 2.5;
+    if (t === 'raro') return 1.25;
+    return 0.85;
+  }
+  return SHIELD_CAP_FRAC;
+}
+
+export function clampShield(u: { shield: number; maxHp: number; stars?: StarLevel; char?: Pick<Character, 'ovr'> }) {
+  const cap = Math.round(u.maxHp * shieldCapFracFor(u));
   if (u.shield > cap) u.shield = cap;
 }
 
 /** Concede escudo respeitando a anti-cura da Morte Súbita (escudos novos também encolhem depois de 90s). */
 export function addShield(state: { elapsed: number }, target: { shield: number; alive: boolean }, amount: number): number {
   if (!target.alive) return 0;
-  const gain = Math.max(0, Math.round(amount * overtimeHealMult(state)));
+  const gain = Math.max(0, Math.round(amount * activeCastMul * overtimeHealMult(state)));
   target.shield += gain;
   return gain;
 }
@@ -305,8 +359,11 @@ export function applyOvertimeDrain(state: TftBattleState, u: CombatUnit, dt: num
   }
 }
 
+// Alcance ranged: base 3 +3 hexágonos (pedido da pessoa)
+export const RANGED_RANGE = 6;
+
 export function unitRangeOf(classe: ClassId): number {
-  if (classe === 'mago' || classe === 'curandeiro') return 3;
+  if (classe === 'mago' || classe === 'curandeiro') return RANGED_RANGE;
   return 1;
 }
 
@@ -326,6 +383,8 @@ export function applyDamage(
 ): number {
   if (!target.alive) return 0;
   clampShield(target);
+  // Skill conjurada: potência por estrela (reflexos de espinhos não escalam)
+  if (opts.attacker && !opts.skipReflect) rawDmg *= activeCastMul;
   const overtimeMult = overtimeDamageMult(state);
   // Depois de 90s o dano vira verdadeiro aos poucos (ignora armadura e escudo)
   const trueFrac = overtimeTrueFrac(state);
@@ -380,7 +439,7 @@ export function applyDamage(
 export function applyPoison(target: CombatUnit, sec: number, dps: number, bleed = false) {
   if (!target.alive) return;
   target.poisonTimer = Math.max(target.poisonTimer, sec);
-  target.poisonDps = Math.max(target.poisonDps, dps);
+  target.poisonDps = Math.max(target.poisonDps, Math.round(dps * activeCastMul));
   target.poisonBleed = bleed;
 }
 
@@ -388,12 +447,12 @@ export function applyPoison(target: CombatUnit, sec: number, dps: number, bleed 
 export function applyBurn(target: CombatUnit, sec: number, dps: number) {
   if (!target.alive) return;
   target.burnTimer = Math.max(target.burnTimer, sec);
-  target.burnDps = Math.max(target.burnDps, dps);
+  target.burnDps = Math.max(target.burnDps, Math.round(dps * activeCastMul));
 }
 
 export function applyStun(state: TftBattleState, target: CombatUnit, dur: number) {
   if (!target.alive) return;
-  target.stunTimer = Math.max(target.stunTimer, dur * (1 - target.stunResist));
+  target.stunTimer = Math.max(target.stunTimer, dur * (1 + (activeCastMul - 1) * 0.5) * (1 - target.stunResist));
   state.events.push({ kind: 'status-tag', x: target.x, z: target.z, text: '💫 STUN!', color: '#ffe45e' });
 }
 
@@ -403,8 +462,8 @@ export function applyHeal(state: TftBattleState, from: CombatUnit, target: Comba
   // Depois de 90s a cura cai progressivamente (anti-cura da Morte Súbita)
   // Queimadura reduz a cura recebida em 30%
   const healMult = overtimeHealMult(state) * (target.burnTimer > 0 ? 0.7 : 1);
-  const finalHeal = Math.max(1, Math.round(amount * 0.65 * healMult));
-  const finalShield = Math.round(shieldBonus * 0.65 * healMult);
+  const finalHeal = Math.max(1, Math.round(amount * activeCastMul * 0.65 * healMult));
+  const finalShield = Math.round(shieldBonus * activeCastMul * 0.65 * healMult);
   target.hp = Math.min(target.maxHp, target.hp + finalHeal);
   if (finalShield > 0) target.shield += finalShield;
   state.events.push({

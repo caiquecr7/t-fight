@@ -34,6 +34,7 @@ import {
   rollShop,
   runBotPrepTurn,
   sellValueOf,
+  stageOfRound,
   TFT_BENCH_SLOTS,
   TFT_MAX_LEVEL,
   TFT_PASSIVE_XP,
@@ -47,13 +48,24 @@ import {
   type IncomeBreakdown,
   type ShopSlot,
 } from '../economy/economy';
-import { createBattleState, stepBattle, type BenchPiece, type PlacedPiece, type TeamSide } from '../battle/engine';
+import { createBattleState, stepBattle, type BattlePowerEvent, type BenchPiece, type PlacedPiece, type TeamSide } from '../battle/engine';
 import { HEX_COLS, HEX_ROWS, isPlayerHex, sameHex, type HexCoord } from '../battle/hex';
 import { pairRoundMatchups, type RoundPairing } from '../battle/matchmaking';
-import { combineItems, equipItem, ITEM_INVENTORY_MAX, rollRoundItemDrops, type ItemId } from '../battle/items';
+import { combineItems, equipItem, isConsumableItem, ITEM_INVENTORY_MAX, rollRoundItemDrops, type ItemId } from '../battle/items';
+import { applyConsumableItem } from '../battle/consumables';
 import { rollAwakeningChoices, SUPER_POWERS, type MatchPowerMap, type PowerId } from '../battle/powers';
+import {
+  createContextoState,
+  revealContexto,
+  startContextoPlaying,
+  stepContextoState,
+  submitContextoGuess,
+  toPublicContextoView,
+  type TftContextoPublicView,
+  type TftContextoState,
+} from '../minigame/contexto';
 
-export type TftOnlineSubfase = 'leilao' | 'prep' | 'combat' | 'fim';
+export type TftOnlineSubfase = 'leilao' | 'prep' | 'combat' | 'minigame' | 'fim';
 
 export interface TftPendingAwakening {
   char: Character;
@@ -103,6 +115,8 @@ export interface TftOnlineCombatMatch {
   boardB: PlacedPiece[];
   powersA: MatchPowerMap;
   powersB: MatchPowerMap;
+  /** Super Poderes ★★★ escolhidos com a luta em andamento (tick fixo de 1/60s). Entram na simulação do servidor e do cliente. */
+  powerEvents: BattlePowerEvent[];
   winnerSide: TeamSide;
   survivors: number;
   dmg: number;
@@ -121,6 +135,8 @@ export interface TftOnlineState {
   players: TftOnlinePlayer[];
   pairings: RoundPairing[];
   combats: TftOnlineCombatMatch[];
+  minigame: TftContextoState | null;
+  usedContextoPuzzles: string[];
   phaseStartedAt: number;
   phaseDeadline: number | null;
   elimCounter: number;
@@ -161,6 +177,7 @@ export interface TftOnlineView {
   mePendingAwakenings: TftPendingAwakeningsList;
   pairings: RoundPairing[];
   combats: TftOnlineCombatMatch[];
+  minigame: TftContextoPublicView | null;
   phaseStartedAt: number;
   phaseDeadline: number | null;
   championId: string | null;
@@ -215,6 +232,8 @@ export function createTftOnlineState(opts: {
     players: [],
     pairings: [],
     combats: [],
+    minigame: null,
+    usedContextoPuzzles: [],
     phaseStartedAt: opts.now,
     phaseDeadline: null,
     elimCounter: 0,
@@ -318,6 +337,11 @@ export function tftNextWakeAt(s: TftOnlineState): number | null {
     if (s.draft.nextBotAt !== null) ts.push(s.draft.nextBotAt);
     return ts.length ? Math.min(...ts) : null;
   }
+  if (s.subfase === 'minigame' && s.minigame) {
+    const ts: number[] = [s.minigame.deadline];
+    if (s.minigame.nextBotGuessAt !== null) ts.push(s.minigame.nextBotGuessAt);
+    return Math.min(...ts);
+  }
   if (s.subfase === 'prep' || s.subfase === 'combat') {
     return s.phaseDeadline;
   }
@@ -352,19 +376,51 @@ export function stepTftOnline(s: TftOnlineState, now: number, pool: readonly Cha
     return true;
   }
 
+  if (s.subfase === 'minigame' && s.minigame) {
+    const res = stepContextoState(s.minigame, now);
+    if (res.justStarted) {
+      s.phaseStartedAt = s.minigame.startedAt;
+      s.phaseDeadline = s.minigame.deadline;
+    }
+    if (res.justRevealed) {
+      applyContextoRewardsOnline(s);
+      s.phaseDeadline = s.minigame.deadline;
+    }
+    if (res.finished) {
+      s.minigame = null;
+      startNextPrepRound(s, now);
+      return true;
+    }
+    return res.changed;
+  }
+
   return false;
 }
 
+/** Simula a luta inteira (determinística) e devolve o resultado; `powerEvents` = escolhas de Super Poder feitas durante a luta. */
+function simulateTftCombat(
+  round: number,
+  boardA: PlacedPiece[],
+  boardB: PlacedPiece[],
+  seed: number,
+  powersA: MatchPowerMap,
+  powersB: MatchPowerMap,
+  powerEvents: BattlePowerEvent[],
+) {
+  const sim = createBattleState(boardA, boardB, seed, powersA, powersB, powerEvents);
+  for (let step = 0; step < 10800 && !sim.finished; step++) {
+    stepBattle(sim, 1 / 60);
+  }
+  const winnerSide: TeamSide = sim.winner ?? 0;
+  const survivors = sim.units.filter((u) => u.alive && u.team === winnerSide).length;
+  const dmg = computePlayerDamage(round, survivors);
+  return { winnerSide, survivors, dmg, durationSec: Math.max(2, sim.elapsed) };
+}
+
 function startTftCombatRound(s: TftOnlineState, now: number) {
-  // 1. Auto-escolhe Super Poder ★★★ pra quem não escolheu a tempo
+  // 1. Sem auto-escolha: o modal de Super Poder ★★★ fica aberto até o jogador escolher (vale mesmo com a luta rolando)
   for (const p of s.players) {
     if (p.eliminated) continue;
-    for (const q of p.pendingAwakenings) {
-      if (!p.powers[q.char.id] && q.options.length > 0) {
-        p.powers[q.char.id] = q.options[0];
-      }
-    }
-    p.pendingAwakenings = [];
     p.ready = false;
   }
 
@@ -413,16 +469,8 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
     const boardB = mirrorBoardPieces(pB.board, 'opp-');
     const matchSeed = s.seed + s.round * 1009 + i * 97;
 
-    const sim = createBattleState(boardA, boardB, matchSeed, pA.powers, pB.powers);
-    for (let step = 0; step < 10800 && !sim.finished; step++) {
-      stepBattle(sim, 1 / 60);
-    }
-
-    const winnerSide: TeamSide = sim.winner ?? 0;
-    const survivors = sim.units.filter((u) => u.alive && u.team === winnerSide).length;
-    const dmg = computePlayerDamage(s.round, survivors);
+    const { winnerSide, survivors, dmg, durationSec } = simulateTftCombat(s.round, boardA, boardB, matchSeed, pA.powers, pB.powers, []);
     // Aguarda 100% de todas as lutas terminarem em nocaute real!
-    const durationSec = Math.max(2, sim.elapsed);
     if (durationSec > maxDuration) maxDuration = durationSec;
 
     combats.push({
@@ -435,6 +483,7 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
       boardB,
       powersA: { ...pA.powers },
       powersB: { ...pB.powers },
+      powerEvents: [],
       winnerSide,
       survivors,
       dmg,
@@ -507,6 +556,48 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
     return;
   }
 
+  // Ao fechar cada Estágio (rodadas 3, 6, 9, 12...), entra o Minigame CONTEXTO valendo prêmios!
+  if (s.round % 3 === 0) {
+    startContextoMinigame(s, now, alive);
+    return;
+  }
+
+  startNextPrepRound(s, now);
+}
+
+function startContextoMinigame(s: TftOnlineState, now: number, alive: TftOnlinePlayer[]) {
+  const stage = stageOfRound(s.round);
+  const mg = createContextoState({
+    stage,
+    players: alive.map((p) => ({ id: p.id, nome: p.nome, bot: p.bot })),
+    seed: s.seed + s.round * 431,
+    now,
+    usedPuzzleIds: s.usedContextoPuzzles,
+  });
+  s.usedContextoPuzzles.push(mg.puzzleId);
+  s.minigame = mg;
+  s.combats = [];
+  s.subfase = 'minigame';
+  s.phaseStartedAt = now;
+  s.phaseDeadline = mg.deadline;
+}
+
+function applyContextoRewardsOnline(s: TftOnlineState) {
+  if (!s.minigame) return;
+  const byId = new Map(s.players.map((p) => [p.id, p]));
+  for (const mp of s.minigame.players) {
+    const p = byId.get(mp.id);
+    if (!p || p.eliminated || !mp.reward) continue;
+    p.gold += mp.reward.gold;
+    for (const it of mp.reward.items) {
+      if (p.items.length < ITEM_INVENTORY_MAX) p.items.push(it);
+      else p.gold += 4;
+    }
+  }
+}
+
+function startNextPrepRound(s: TftOnlineState, now: number) {
+  const alive = s.players.filter((p) => !p.eliminated);
   // 2. Avança rodada: +XP passivo, fusões pendentes, nova loja e novos confrontos
   const nextRound = s.round + 1;
   s.round = nextRound;
@@ -590,7 +681,9 @@ export type TftOnlineCommand =
   | { t: 'tftEquiparItem'; itemIdx: number; uid: string }
   | { t: 'tftCombinarItens'; a: number; b: number }
   | { t: 'tftEscolherPoder'; charId: string; powerId: PowerId }
-  | { t: 'tftPronto'; pronto: boolean };
+  | { t: 'tftPronto'; pronto: boolean }
+  | { t: 'tftContextoChute'; palavra: string }
+  | { t: 'tftContextoPular' };
 
 /** Executa o comando e mantém os slots do banco sempre únicos e estáveis. */
 export function runTftOnlineCommand(
@@ -764,6 +857,25 @@ function runTftOnlineCommandInner(
       }
       p.powers[cmd.charId] = cmd.powerId;
       p.pendingAwakenings = p.pendingAwakenings.filter((q) => q.char.id !== cmd.charId);
+
+      // Escolha com a luta em andamento: registra o tick e refaz a simulação do confronto (servidor e clientes convergem)
+      if (s.subfase === 'combat') {
+        const tick = Math.max(1, Math.floor(((now - s.phaseStartedAt) / 1000) * 60));
+        for (const c of s.combats) {
+          const team: TeamSide | null = c.aId === p.id ? 0 : !c.bIsGhost && c.bId === p.id ? 1 : null;
+          if (team === null) continue;
+          const board = team === 0 ? c.boardA : c.boardB;
+          if (!board.some((x) => x.char.id === cmd.charId && x.stars >= 3)) continue;
+          c.powerEvents.push({ tick, team, charId: cmd.charId, powerId: cmd.powerId });
+          const r = simulateTftCombat(s.round, c.boardA, c.boardB, c.seed, c.powersA, c.powersB, c.powerEvents);
+          c.winnerSide = r.winnerSide;
+          c.survivors = r.survivors;
+          c.dmg = r.dmg;
+          c.durationSec = r.durationSec;
+        }
+        const maxDur = Math.max(6, ...s.combats.map((c) => c.durationSec));
+        s.phaseDeadline = Math.max(s.phaseDeadline ?? 0, s.phaseStartedAt + Math.ceil(maxDur + 4) * 1000);
+      }
       return { ok: true };
     }
 
@@ -856,10 +968,29 @@ function runTftOnlineCommandInner(
     }
 
     case 'tftEquiparItem': {
-      if (s.subfase !== 'prep' && s.subfase !== 'combat') return fail('Só dá para equipar itens na preparação ou na luta.');
+      if (s.subfase !== 'prep' && s.subfase !== 'combat') return fail('Só dá para usar itens na preparação ou na luta.');
       const idx = Math.trunc(Number(cmd.itemIdx));
       const item = p.items[idx];
       if (!item) return fail('Item não encontrado no inventário.');
+      if (isConsumableItem(item)) {
+        const applied = applyConsumableItem({
+          consumable: item,
+          itemIdx: idx,
+          targetUid: cmd.uid,
+          board: p.board,
+          bench: p.bench,
+          items: p.items,
+          inPrep: s.subfase === 'prep',
+          uidPrefix: p.id,
+          seed: now + idx * 31,
+        });
+        if (!applied.ok) return fail(applied.erro);
+        p.board = applied.board;
+        p.bench = applied.bench;
+        p.items = applied.items;
+        queueAwakeningsIfNeeded(p, applied.merged);
+        return { ok: true };
+      }
       // Em luta o resultado já foi simulado no servidor (cópia do tabuleiro): o item fica na carta e vale a partir da próxima luta
       const target = p.board.find((x) => x.uid === cmd.uid) ?? p.bench.find((b) => b.uid === cmd.uid);
       if (!target) return fail('Carta não encontrada.');
@@ -889,6 +1020,36 @@ function runTftOnlineCommandInner(
       const aliveHumans = s.players.filter((x) => !x.bot && !x.eliminated);
       if (aliveHumans.length > 0 && aliveHumans.every((x) => x.ready)) {
         startTftCombatRound(s, now);
+      }
+      return { ok: true };
+    }
+
+    case 'tftContextoChute': {
+      if (s.subfase !== 'minigame' || !s.minigame) return fail('O minigame Contexto não está ativo.');
+      const res = submitContextoGuess(s.minigame, p.id, String(cmd.palavra ?? ''), now);
+      if (!res.ok) return fail(res.erro);
+      if (res.allHumansSolved) {
+        revealContexto(s.minigame, now);
+        applyContextoRewardsOnline(s);
+        s.phaseDeadline = s.minigame.deadline;
+      }
+      return { ok: true };
+    }
+
+    case 'tftContextoPular': {
+      if (!isHost) return fail('Só o host pode avançar o minigame.');
+      if (s.subfase !== 'minigame' || !s.minigame) return fail('O minigame Contexto não está ativo.');
+      if (s.minigame.status === 'intro') {
+        startContextoPlaying(s.minigame, now);
+        s.phaseStartedAt = s.minigame.startedAt;
+        s.phaseDeadline = s.minigame.deadline;
+      } else if (s.minigame.status === 'playing') {
+        revealContexto(s.minigame, now);
+        applyContextoRewardsOnline(s);
+        s.phaseDeadline = s.minigame.deadline;
+      } else {
+        s.minigame = null;
+        startNextPrepRound(s, now);
       }
       return { ok: true };
     }
@@ -930,6 +1091,7 @@ export function tftViewFor(s: TftOnlineState, viewerId: string | null): TftOnlin
     mePendingAwakenings: me ? structuredClone(me.pendingAwakenings) : [],
     pairings: structuredClone(s.pairings),
     combats: structuredClone(s.combats),
+    minigame: s.subfase === 'minigame' && s.minigame ? toPublicContextoView(s.minigame, viewerId) : null,
     phaseStartedAt: s.phaseStartedAt,
     phaseDeadline: s.phaseDeadline,
     championId: s.championId,
