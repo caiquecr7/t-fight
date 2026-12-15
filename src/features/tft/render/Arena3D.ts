@@ -8,6 +8,8 @@ import type { Character } from '../../../core/characters';
 import { CLASSES, type ClassId } from '../../../core/classes';
 import { play as playSound, type SoundName } from '../../../ui/sound';
 import { animateChibiRig, createChibiRig, type ChibiRig, type SkinCustomization } from './chibi';
+import { animateMonsterRig, createMonsterRig, disposeMonsterRig, type MonsterRig } from './monsters3d';
+import { pveRoleOf } from '../battle/pve';
 import {
   applyPowerChoice,
   stepBattle,
@@ -47,7 +49,10 @@ interface TotemVisual {
   group: THREE.Group;
   cardPivot: THREE.Group;
   hitbox: THREE.Mesh;
-  rig: ChibiRig;
+  rig: ChibiRig | null;
+  monsterRig: MonsterRig | null;
+  barHeight: number;
+  baseScale: number;
   baseRingMat: THREE.MeshBasicMaterial;
   shield: HexShieldVisual;
   kiAura: KiAuraVisual | null;
@@ -495,10 +500,11 @@ export class Arena3D {
 
   private createTotem(uid: string, char: Character, stars: StarLevel, team: TeamSide): TotemVisual {
     const group = new THREE.Group();
-    const scale = stars === 3 ? 1.28 : stars === 2 ? 1.18 : stars === 1 ? 1.08 : 0.98;
+    const pveRole = pveRoleOf(char.id);
+    const scale = pveRole ? 1.0 : stars === 3 ? 1.28 : stars === 2 ? 1.18 : stars === 1 ? 1.08 : 0.98;
     group.scale.setScalar(scale);
 
-    const teamColor = team === 0 ? 0x38bdf8 : 0xff3b5c;
+    const teamColor = pveRole === 'dragon' ? 0xff6b1a : pveRole === 'golem' ? 0xf59e0b : team === 0 ? 0x38bdf8 : 0xff3b5c;
 
     // Sombra suave de contato no chão (geometria e material compartilhados!)
     if (!sharedContactShadowMat) {
@@ -510,6 +516,8 @@ export class Arena3D {
     }
     const shadowMesh = new THREE.Mesh(TOTEM_SHADOW_GEO, sharedContactShadowMat);
     shadowMesh.position.y = 0.02;
+    if (pveRole === 'dragon') shadowMesh.scale.setScalar(2.45);
+    else if (pveRole === 'golem') shadowMesh.scale.setScalar(1.45);
     group.add(shadowMesh);
 
     let baseRingMat: THREE.MeshBasicMaterial;
@@ -537,37 +545,52 @@ export class Arena3D {
       group.add(groundRing);
     }
 
-    // Bonequinho 3D Chibi articulado pisando direto no chão na Arena (ou sobre o pedestal em /skins)
-    const rig = createChibiRig(uid, char, team, this.skinOverrides[char.id]);
-    const cardPivot = rig.root;
-    cardPivot.position.y = this.galleryMode ? 0.2 : 0.02;
-    group.add(cardPivot);
+    // Bonequinho 3D Chibi (heróis) OU Monstro/Dragão 3D articulado (eventos PvE!)
+    let rig: ChibiRig | null = null;
+    let monsterRig: MonsterRig | null = null;
+    let cardPivot: THREE.Group;
+    let barHeight = 2.38;
+
+    if (pveRole) {
+      monsterRig = createMonsterRig(pveRole, char.id);
+      cardPivot = monsterRig.root;
+      barHeight = monsterRig.barHeight;
+      cardPivot.position.y = 0.02;
+      group.add(cardPivot);
+    } else {
+      rig = createChibiRig(uid, char, team, this.skinOverrides[char.id]);
+      cardPivot = rig.root;
+      cardPivot.position.y = this.galleryMode ? 0.2 : 0.02;
+      group.add(cardPivot);
+    }
 
     // Hitbox cilíndrica invisível cobrindo dos pés até o topo da cabeça/chapéu (pega clique em qualquer parte do boneco!)
     const hitbox = new THREE.Mesh(TOTEM_HITBOX_GEO, TOTEM_HITBOX_MAT);
-    hitbox.position.y = this.galleryMode ? 1.28 : 1.12;
+    hitbox.position.y = pveRole === 'dragon' ? 2.2 : this.galleryMode ? 1.28 : 1.12;
+    if (pveRole === 'dragon') hitbox.scale.set(2.1, 1.5, 2.1);
+    else if (pveRole === 'golem') hitbox.scale.set(1.4, 1.2, 1.4);
     hitbox.userData = { unitUid: uid };
     group.add(hitbox);
 
     // Domo de Escudo Hextech com Shader GLSL (Fresnel + colmeia hexagonal + flash dourado ao tomar dano)
-    // Tanque = aro fino (os demais usam o contorno verde de silhueta)
     const shield = createHexShieldMesh('ring', 0x7dd3fc);
+    if (pveRole === 'golem') shield.mesh.scale.setScalar(1.45);
     group.add(shield.mesh);
 
-    // Contorno luminoso fluido na silhueta (★ prata fino | ★★ azul Instinto Superior | ★★★ arco-íris prismático!)
-    const kiAura = stars >= 1 ? attachStarOutline(rig.root, stars as 1 | 2 | 3) : null;
+    // Contorno luminoso fluido na silhueta (apenas para heróis com estrelas)
+    const kiAura = !pveRole && rig && stars >= 1 ? attachStarOutline(rig.root, stars as 1 | 2 | 3) : null;
 
-    // Escudo de não-Tanques: contorno verde fino que abraça o corpo (Tanque usa só o aro acima)
-    const shieldOutline = char.classe === 'tanque' ? null : attachShieldOutline(rig.root, 0x4ade80);
+    // Escudo de não-Tanques: contorno verde fino que abraça o corpo
+    const shieldOutline = !pveRole && rig && char.classe !== 'tanque' ? attachShieldOutline(rig.root, 0x4ade80) : null;
 
     this.scene.add(group);
 
     // Barra DOM projetada (Ícone colorido da Classe + Estrelas + Nome + HP + Escudo + Mana)
     const barEl = document.createElement('div');
-    barEl.className = `tft-unitbar tft-unitbar--${team === 0 ? 'ally' : 'enemy'}`;
-    // Emblema de nível colado à esquerda da vida (estilo TFT): bronze 1 chevron, prata 2, ouro 3
+    const bossCls = pveRole === 'dragon' ? ' tft-unitbar--boss' : pveRole === 'golem' ? ' tft-unitbar--miniboss' : '';
+    barEl.className = `tft-unitbar tft-unitbar--${team === 0 ? 'ally' : 'enemy'}${bossCls}`;
     const chev = Array.from({ length: stars }, (_, i) => `<path d="M2 ${10 - i * 3.4} L6 ${7.4 - i * 3.4} L10 ${10 - i * 3.4}"/>`).join('');
-    const starsHtml = stars > 0
+    const starsHtml = !pveRole && stars > 0
       ? `<span class="tft-unitbar__lvl" data-stars="${stars}" title="${stars}★"><svg viewBox="0 0 12 14" aria-hidden="true"><path class="tft-unitbar__lvl-bg" d="M1 1 H11 V9 L6 13 L1 9 Z"/>${chev}</svg></span>`
       : '';
     barEl.innerHTML = `
@@ -607,6 +630,9 @@ export class Arena3D {
       cardPivot,
       hitbox,
       rig,
+      monsterRig,
+      barHeight,
+      baseScale: scale,
       baseRingMat,
       shield,
       kiAura,
@@ -634,9 +660,14 @@ export class Arena3D {
   private disposeTotem(t: TotemVisual) {
     this.scene.remove(t.group);
     t.baseRingMat.dispose();
-    t.rig.headFaceMat.dispose();
-    t.rig.headRimMat.dispose();
-    for (const mat of t.rig.disposableMaterials) mat.dispose();
+    if (t.rig) {
+      t.rig.headFaceMat.dispose();
+      t.rig.headRimMat.dispose();
+      for (const mat of t.rig.disposableMaterials) mat.dispose();
+    }
+    if (t.monsterRig) {
+      disposeMonsterRig(t.monsterRig);
+    }
     t.shield.mat.dispose();
     t.kiAura?.dispose();
     t.shieldOutline?.dispose();
@@ -716,8 +747,7 @@ export class Arena3D {
         existing.homeHex = { ...p.hex };
         existing.currentFacing = this.galleryMode ? 0 : team === 0 ? Math.PI : 0;
         existing.group.visible = true;
-        const baseScale = p.stars === 3 ? 1.28 : p.stars === 2 ? 1.18 : p.stars === 1 ? 1.08 : 0.98;
-        existing.group.scale.setScalar(baseScale);
+        existing.group.scale.setScalar(existing.baseScale);
         existing.shield.mesh.visible = false;
         existing.shieldOutline?.setVisible(false);
         existing.hpFillEl.style.width = '100%';
@@ -776,8 +806,7 @@ export class Arena3D {
       const existing = this.totems.get(u.uid);
       if (existing) {
         existing.group.visible = true;
-        const baseScale = u.stars === 3 ? 1.28 : u.stars === 2 ? 1.18 : u.stars === 1 ? 1.08 : 0.98;
-        existing.group.scale.setScalar(baseScale);
+        existing.group.scale.setScalar(existing.baseScale);
         existing.group.position.set(vx(u.x), 0, vz(u.z));
         existing.currentFacing = vf(u.facing);
         existing.shield.mesh.visible = u.shield > 0 && !existing.shieldOutline;
@@ -1406,7 +1435,7 @@ export class Arena3D {
             const p = 1 - nextSpin / 0.95;
             t.cardPivot.position.y = 0.2 + Math.sin(p * Math.PI) * 1.15;
             t.cardPivot.rotation.set(0, p * Math.PI * 2, 0);
-            t.rig.headFaceMat.emissiveIntensity = 0.5 + Math.sin(p * Math.PI) * 1.4;
+            if (t.rig) t.rig.headFaceMat.emissiveIntensity = 0.5 + Math.sin(p * Math.PI) * 1.4;
           } else if (this.galleryMode) {
             t.cardPivot.position.y = 0.2;
             t.cardPivot.rotation.set(0, this.galleryYaw, 0);
@@ -1432,34 +1461,47 @@ export class Arena3D {
                 castProgress = local;
               }
             }
-            animateChibiRig(t.rig, this.clockElapsed, 0, {
-              walking,
-              attackProgress,
-              attackCount: this.galleryAttackCount,
-              castGlow,
-              castProgress,
-              isStar3Cast: t.stars === 3,
-              hitFlash: 0,
-              facingY: 0,
-            });
+            if (t.rig) {
+              animateChibiRig(t.rig, this.clockElapsed, 0, {
+                walking,
+                attackProgress,
+                attackCount: this.galleryAttackCount,
+                castGlow,
+                castProgress,
+                isStar3Cast: t.stars === 3,
+                hitFlash: 0,
+                facingY: 0,
+              });
+            }
           } else {
-            // Animação idle viva do bonequinho Chibi (corpo encarando o lado inimigo + foto do meme pra câmera!)
+            // Animação idle viva do bonequinho Chibi OU dos Monstros/Dragão 3D (já batendo asas na preparação!)
             t.cardPivot.position.y = this.galleryMode ? 0.2 : 0.02;
             t.cardPivot.rotation.set(0, t.currentFacing, 0);
-            animateChibiRig(t.rig, this.clockElapsed, t.homePos.x * 0.9 + t.homePos.z, {
-              walking: false,
-              attackProgress: 0,
-              castGlow: 0,
-              hitFlash: 0,
-              facingY: t.currentFacing,
-            });
+            if (t.monsterRig) {
+              animateMonsterRig(t.monsterRig, this.clockElapsed, t.homePos.x * 0.9 + t.homePos.z, {
+                walking: false,
+                attackProgress: 0,
+                castGlow: 0,
+                castProgress: 0,
+                hitFlash: 0,
+                stunned: false,
+              });
+            } else if (t.rig) {
+              animateChibiRig(t.rig, this.clockElapsed, t.homePos.x * 0.9 + t.homePos.z, {
+                walking: false,
+                attackProgress: 0,
+                castGlow: 0,
+                hitFlash: 0,
+                facingY: t.currentFacing,
+              });
+            }
           }
         }
         if (t.kiAura) t.kiAura.uniforms.uTime.value = this.clockElapsed;
         if (this.galleryMode) {
           t.barEl.style.display = 'none';
         } else {
-          this.projVec.set(t.group.position.x, t.group.position.y + 2.38, t.group.position.z);
+          this.projVec.set(t.group.position.x, t.group.position.y + t.barHeight, t.group.position.z);
           const pos = this.projectToScreen(this.projVec);
           t.barEl.style.display = pos.visible ? 'flex' : 'none';
           t.barEl.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
@@ -1476,7 +1518,7 @@ export class Arena3D {
           const popY = Math.sin(k * Math.PI) * 0.65;
           t.group.position.set((u.x - u.lungeDirX * k * 0.45) * flip, popY, (u.z - u.lungeDirZ * k * 0.45) * flip);
           t.cardPivot.rotation.set(-k * 2.1, k * Math.PI * 2.5, k * 0.6);
-          const baseScale = u.stars === 3 ? 1.28 : u.stars === 2 ? 1.18 : u.stars === 1 ? 1.08 : 0.98;
+          const baseScale = t.baseScale;
           t.group.scale.setScalar(Math.max(0.01, (1 - k * k) * baseScale));
           t.group.visible = k < 0.98;
           t.barEl.style.display = 'none';
@@ -1511,20 +1553,31 @@ export class Arena3D {
         t.currentFacing += angleDiff * Math.min(1, rawDt * 15);
         t.cardPivot.rotation.set(0, t.currentFacing, 0);
 
-        // Anima pernas, tronco, braços, armas, ults exclusivas por classe e reações de impacto!
-        animateChibiRig(t.rig, this.clockElapsed, u.uid.charCodeAt(u.uid.length - 1), {
-          walking: Boolean(u.moveTo),
-          attackProgress,
-          attackCount: u.attackCount,
-          castGlow: u.castGlow,
-          castProgress,
-          isStar3Cast: Boolean(u.powerId && u.stars >= 3),
-          skillAnim: u.powerId ? undefined : skillAnimOf(u.skillId),
-          hitFlash: u.hitFlash,
-          stunned: u.stunTimer > 0,
-          hasted: u.hasteTimer > 0,
-          facingY: t.currentFacing,
-        });
+        // Anima pernas, tronco, braços, armas, ults exclusivas OU monstros/Dragão 3D voador!
+        if (t.monsterRig) {
+          animateMonsterRig(t.monsterRig, this.clockElapsed, u.uid.charCodeAt(u.uid.length - 1), {
+            walking: Boolean(u.moveTo),
+            attackProgress,
+            castGlow: u.castGlow,
+            castProgress,
+            hitFlash: u.hitFlash,
+            stunned: u.stunTimer > 0,
+          });
+        } else if (t.rig) {
+          animateChibiRig(t.rig, this.clockElapsed, u.uid.charCodeAt(u.uid.length - 1), {
+            walking: Boolean(u.moveTo),
+            attackProgress,
+            attackCount: u.attackCount,
+            castGlow: u.castGlow,
+            castProgress,
+            isStar3Cast: Boolean(u.powerId && u.stars >= 3),
+            skillAnim: u.powerId ? undefined : skillAnimOf(u.skillId),
+            hitFlash: u.hitFlash,
+            stunned: u.stunTimer > 0,
+            hasted: u.hasteTimer > 0,
+            facingY: t.currentFacing,
+          });
+        }
 
         // Status persistentes: fogo (queimadura), fumaça verde (veneno) e gotas vermelhas (sangramento) saindo do alvo
         if ((u.burnTimer > 0 || u.poisonTimer > 0) && this.hitStopLeft <= 0) {
@@ -1571,7 +1624,7 @@ export class Arena3D {
         t.manaFillEl.style.width = `${Math.min(100, (u.mana / u.maxMana) * 100).toFixed(1)}%`;
 
         if (t.kiAura) t.kiAura.uniforms.uTime.value = this.clockElapsed;
-        this.projVec.set(t.group.position.x, t.group.position.y + 2.38, t.group.position.z);
+        this.projVec.set(t.group.position.x, t.group.position.y + t.barHeight, t.group.position.z);
         const pos = this.projectToScreen(this.projVec);
         t.barEl.style.display = pos.visible ? 'flex' : 'none';
         t.barEl.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;

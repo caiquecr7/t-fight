@@ -64,7 +64,10 @@ export type BaseSkillId =
   | 'hb-cur-chuva'
   | 'hb-cur-prece'
   | 'hb-cur-santuario'
-  | 'hb-cur-pilar';
+  | 'hb-cur-pilar'
+  // PvE Bosses (Golem & Dragão)
+  | 'hb-pve-golem-slam'
+  | 'hb-pve-dragon-breath';
 
 export const SKILL_ROLE_ICON: Record<SkillRole, string> = {
   alvo: '🎯',
@@ -142,6 +145,8 @@ export const BASE_SKILLS: Record<BaseSkillId, BaseSkillDef> = {
   'hb-cur-passo': S('hb-cur-passo', 'curandeiro', 'Passo de Luz', 'mobilidade', 'Teleporta para longe dos inimigos e cura o aliado mais ferido (90% da cura base).'),
   'hb-cur-santuario': S('hb-cur-santuario', 'curandeiro', 'Santuário Sagrado', 'sustain', 'Consagra um selo mágico sob o aliado mais ferido: cura todos a até 1 casa dele e regenera vida por 3s.'),
   'hb-cur-pilar': S('hb-cur-pilar', 'curandeiro', 'Pilar Solar', 'area', 'Pilar de luz do céu no alvo: 185% do ataque mágico (95% nos vizinhos) e cura o aliado mais próximo.'),
+  'hb-pve-golem-slam': S('hb-pve-golem-slam', 'tanque', 'Tremor Colossal', 'area', 'Golpeia o chão causando 155% do ataque em área (2 casas), atordoando adjacentes e ganhando escudo de 12% do PV.'),
+  'hb-pve-dragon-breath': S('hb-pve-dragon-breath', 'mago', 'Bafo Infernal', 'area', 'Cospe um cone gigante de fogo: 195% do ataque mágico em área (2 casas do alvo) e queimadura intensa por 4s.'),
 };
 
 /** Pool de skills de cada classe (a ordem é parte da regra determinística: não reordene). */
@@ -208,6 +213,8 @@ const SKILL_POSE: Partial<Record<BaseSkillId, { anim: SkillAnim; dur?: number }>
   'hb-cur-prece': { anim: 'bencao', dur: 0.82 },
   'hb-cur-santuario': { anim: 'invocar', dur: 0.82 },
   'hb-cur-pilar': { anim: 'feixe', dur: 0.84 },
+  'hb-pve-golem-slam': { anim: 'soco', dur: 0.9 },
+  'hb-pve-dragon-breath': { anim: 'feixe', dur: 1.15 },
 };
 
 export const skillAnimOf = (id: BaseSkillId): SkillAnim | undefined => SKILL_POSE[id]?.anim;
@@ -598,8 +605,10 @@ export function castBaseSkill(
     }
 
     // ==================== TANQUE ====================
+    // Escudos base de Tanque escalam por estrela (0★ mais contido no early game, 2★+ cheio estilo TFT!)
     case 'hb-tan-bastiao': {
-      shieldPop(u, u.maxHp * 0.3);
+      const sMul = u.stars === 0 ? 0.62 : u.stars === 1 ? 0.82 : 1;
+      shieldPop(u, u.maxHp * 0.3 * sMul);
       for (const e of enemies) {
         if (dist(u, e) <= 1) {
           applyDamage(state, e, u.atk * 1.25, { crit: false, magic: true, attacker: u });
@@ -609,13 +618,14 @@ export function castBaseSkill(
       break;
     }
     case 'hb-tan-provocar': {
+      const sMul = u.stars === 0 ? 0.62 : u.stars === 1 ? 0.82 : 1;
       for (const e of enemies) {
         if (dist(u, e) > 2) continue;
         e.targetUid = u.uid;
         applyDamage(state, e, u.atk * 0.8, { crit: false, magic: true, attacker: u });
         hit(e);
       }
-      shieldPop(u, u.maxHp * 0.18);
+      shieldPop(u, u.maxHp * 0.18 * sMul);
       break;
     }
     case 'hb-tan-abalo': {
@@ -633,9 +643,10 @@ export function castBaseSkill(
       break;
     }
     case 'hb-tan-guarda': {
+      const sMul = u.stars === 0 ? 0.62 : u.stars === 1 ? 0.82 : 1;
       for (const a of allies) {
         if (dist(u, a) > 2) continue;
-        shieldPop(a, u.maxHp * (a.uid === u.uid ? 0.2 : 0.12));
+        shieldPop(a, u.maxHp * (a.uid === u.uid ? 0.2 : 0.12) * sMul);
         thorns(a, 0.2, 4);
       }
       break;
@@ -650,13 +661,14 @@ export function castBaseSkill(
       break;
     }
     case 'hb-tan-escudada': {
+      const sMul = u.stars === 0 ? 0.65 : u.stars === 1 ? 0.84 : 1;
       if (!target) break;
       lungeAt(target);
       strike(target, 1.3);
       applyStun(state, target, 0.6);
       const back = second(target);
       if (back) strike(back, 1.0);
-      shieldPop(u, u.maxHp * 0.12);
+      shieldPop(u, u.maxHp * 0.12 * sMul);
       break;
     }
     case 'hb-tan-martelo': {
@@ -682,6 +694,7 @@ export function castBaseSkill(
       break;
     }
     case 'hb-tan-corrente': {
+      const sMul = u.stars === 0 ? 0.65 : u.stars === 1 ? 0.84 : 1;
       const prey = farthest() ?? target;
       if (!prey) break;
       lungeAt(prey);
@@ -690,13 +703,14 @@ export function castBaseSkill(
       pullToward(prey, u.hex, 0.38);
       applyDamage(state, prey, u.atk * 1.4, { crit: false, magic: true, attacker: u });
       applyStun(state, prey, 0.9);
-      shieldPop(u, u.maxHp * 0.15);
+      shieldPop(u, u.maxHp * 0.15 * sMul);
       break;
     }
     case 'hb-tan-muralha': {
-      shieldPop(u, u.maxHp * 0.26);
+      const sMul = u.stars === 0 ? 0.62 : u.stars === 1 ? 0.82 : 1;
+      shieldPop(u, u.maxHp * 0.26 * sMul);
       for (const a of allies) {
-        if (a.uid !== u.uid && dist(u, a) <= 1) shieldPop(a, u.maxHp * 0.12);
+        if (a.uid !== u.uid && dist(u, a) <= 1) shieldPop(a, u.maxHp * 0.12 * sMul);
       }
       for (const e of enemies) {
         if (dist(u, e) <= 1) {
@@ -894,6 +908,32 @@ export function castBaseSkill(
       if (w) {
         applyHeal(state, u, w, Math.round(healAmt * 0.55));
         pts.push([w.x, w.z]);
+      }
+      break;
+    }
+
+    // ==================== BOSSES PvE (GOLEM & DRAGÃO) ====================
+    case 'hb-pve-golem-slam': {
+      shieldPop(u, u.maxHp * 0.12);
+      for (const e of enemies) {
+        const d = dist(u, e);
+        if (d > 2) continue;
+        applyDamage(state, e, u.atk * (d <= 1 ? 1.55 : 1.05), { crit: false, magic: true, attacker: u });
+        if (d <= 1) applyStun(state, e, 0.55);
+        hit(e);
+      }
+      break;
+    }
+    case 'hb-pve-dragon-breath': {
+      if (!target) break;
+      const center = target.hex;
+      for (const e of enemies) {
+        const d = hexDistance(center, e.hex);
+        if (d > 2) continue;
+        const mult = d === 0 ? 1.95 : d === 1 ? 1.55 : 1.1;
+        applyDamage(state, e, u.atk * mult, { crit: false, magic: true, attacker: u });
+        applyBurn(e, 4, Math.round(u.atk * 0.45));
+        hit(e);
       }
       break;
     }

@@ -8,6 +8,7 @@ import type { MatchPowerMap, PowerId } from './powers';
 import { applyDamage, applyOvertimeDrain, clampShield, computeSynergies, occupiedSet, overtimeHealMult, OVERTIME_RAMP_START, OVERTIME_TIER1_PCT, OVERTIME_TIER1_SEC, OVERTIME_TIER2_PCT, OVERTIME_TIER2_SEC, STAR_ATK_MULT, STAR_DEF_MULT, STAR_HP_MULT, unitRangeOf, type BattlePowerEvent, type CombatUnit, type PlacedPiece, type TeamSide, type TftBattleState, type VfxEvent } from './types';
 import { baseSkillFor } from './baseSkills';
 import { itemSkillOverride, sumItemMods } from './items';
+import { pveStatsFor } from './pve';
 import { castUltimate } from './ultimates';
 
 export * from './types';
@@ -30,12 +31,81 @@ export function createBattleState(
     syn: Map<ClassId, 0 | 1 | 2 | 3>,
     teamPowers?: MatchPowerMap,
   ): CombatUnit => {
-    const base = effectiveStats(p.char.classe, p.char.ovr);
     const w = hexToWorld(p.hex);
-    let maxHp = Math.round((320 + base.vida * 58) * 1.8 * STAR_HP_MULT[p.stars]);
+    const pve = pveStatsFor(p.char.id);
+    if (pve) {
+      return {
+        uid: p.uid,
+        char: p.char,
+        team,
+        stars: p.stars,
+        powerId: null,
+        skillId: pve.skillId,
+        hex: { ...p.hex },
+        x: w.x,
+        z: w.z,
+        moveFrom: null,
+        moveTo: null,
+        moveProgress: 0,
+        moveDuration: 0.46,
+        leapHeight: 0,
+        hp: pve.maxHp,
+        maxHp: pve.maxHp,
+        shield: 0,
+        mana: pve.startMana,
+        maxMana: pve.maxMana,
+        atk: pve.atk,
+        def: pve.def,
+        range: pve.range,
+        attackInterval: pve.attackInterval,
+        critChance: 0.1,
+        critMult: 1.45,
+        spellPower: 1,
+        healPower: 1,
+        items: [],
+        itemLifesteal: 0,
+        itemThorns: 0,
+        itemRegen: 0,
+        stunResist: pve.stunResist,
+        cooldown: 0.45 + rng() * 0.2,
+        facing: team === 0 ? Math.PI : 0,
+        alive: true,
+        targetUid: null,
+        hitFlash: 0,
+        lungeTimer: 0,
+        attackDuration: 0.42,
+        attackCount: 0,
+        lungeDirX: 0,
+        lungeDirZ: 0,
+        castGlow: 0,
+        castDuration: 0.95,
+        deathTimer: 0,
+        stunTimer: 0,
+        poisonTimer: 0,
+        poisonDps: 0,
+        poisonAcc: 0,
+        poisonBleed: false,
+        burnTimer: 0,
+        burnDps: 0,
+        burnAcc: 0,
+        hasteTimer: 0,
+        hasteBonus: 0,
+        slowTimer: 0,
+        thornsTimer: 0,
+        thornsRatio: 0,
+        lifestealTimer: 0,
+        lifestealRatio: 0,
+        regenTimer: 0,
+        regenHps: 0,
+        regenAcc: 0,
+      };
+    }
+
+    const base = effectiveStats(p.char.classe, p.char.ovr);
+    let maxHp = Math.round((260 + base.vida * 54) * 1.35 * STAR_HP_MULT[p.stars]);
     if (p.char.classe === 'assassino') maxHp = Math.round(maxHp * 0.88);
-    let atk = Math.round((26 + base.ataque * 6.5) * STAR_ATK_MULT[p.stars]);
-    let def = Math.round((14 + base.defesa * 4.5) * STAR_DEF_MULT[p.stars] * (p.char.classe === 'tanque' ? 1.18 : 1));
+    let atk = Math.round((32 + base.ataque * 7.8) * STAR_ATK_MULT[p.stars]);
+    let def = Math.round((12 + base.defesa * 3.8) * STAR_DEF_MULT[p.stars] * (p.char.classe === 'tanque' ? 1.12 : 1));
     const spd = Math.max(0.55, Math.min(1.55, 0.65 + base.velocidade * 0.085));
     let critChance = p.char.classe === 'assassino' ? 0.25 : 0.14;
     let critMult = 1.5;
@@ -48,8 +118,8 @@ export function createBattleState(
     // Aplica sinergias ativas do time (patamares 2 / 4 / 6)
     const tankTier = syn.get('tanque') ?? 0;
     if (tankTier > 0 && p.char.classe === 'tanque') {
-      shield = Math.round(maxHp * (tankTier === 3 ? 0.5 : tankTier === 2 ? 0.3 : 0.15));
-      def = Math.round(def * (tankTier === 3 ? 1.75 : tankTier === 2 ? 1.42 : 1.22));
+      shield = Math.round(maxHp * (tankTier === 3 ? 0.48 : tankTier === 2 ? 0.28 : 0.12));
+      def = Math.round(def * (tankTier === 3 ? 1.7 : tankTier === 2 ? 1.38 : 1.18));
     }
     const warTier = syn.get('guerreiro') ?? 0;
     if (warTier > 0 && p.char.classe === 'guerreiro') {
@@ -433,14 +503,15 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
       const dmg = applyDamage(state, target, raw, { crit, magic: false, attacker: u });
       state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: target.uid, crit, heavy: false, dmg });
     } else {
+      const isDragon = u.char.id.startsWith('pve-dragao');
       state.events.push({
         kind: 'projectile',
         fromX: u.x,
         fromZ: u.z,
         toX: target.x,
         toZ: target.z,
-        color: isMagic ? (crit ? 0xff4fd8 : 0x38f2ff) : 0x5ef278,
-        isCrit: crit,
+        color: isDragon ? (crit ? 0xffd43b : 0xff5a14) : isMagic ? (crit ? 0xff4fd8 : 0x38f2ff) : 0x5ef278,
+        isCrit: crit || isDragon,
         isMagic,
       });
       applyDamage(state, target, raw * (isMagic ? u.spellPower : 1), { crit, magic: isMagic, attacker: u });

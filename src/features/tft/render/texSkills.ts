@@ -700,6 +700,41 @@ const BASE_TEX: Record<BaseSkillId, (c: BaseTexCtx) => void> = {
     c.T.spawn({ id: 'selo', x: c.tx, z: c.tz, ground: true, w: 1.2, w1: 2.2, dur: 0.9, delay: D0 + 0.1, spin: 2.5, tint: 0xffe45e, alpha: 0.82, fadeOut: 0.45 });
     c.T.spawn({ id: 'luz', x: c.tx, z: c.tz, base: true, w: 1.5, w1: 2.0, dur: 0.7, delay: D0 + 0.24, alpha: 0.72, fadeIn: 0.1, fadeOut: 0.45 });
   },
+  // === BOSSES PvE ===
+  'hb-pve-golem-slam': (c) => {
+    c.T.spawn({ id: 'cratera', x: c.cx, z: c.cz, ground: true, w: 1.8, w1: 4.4, dur: 1.15, delay: D0 + 0.12, fadeOut: 0.45 });
+    c.T.spawn({ id: 'rocha', x: c.cx, z: c.cz, base: true, w: 1.2, w1: 2.4, dur: 0.7, delay: D0 + 0.14, fadeOut: 0.5 });
+    for (const [px, pz] of c.pts.slice(0, 5)) {
+      c.T.spawn({ id: 'fogo', x: px, y: 0.75, z: pz, w: 1.0, w1: 2.0, dur: 0.48, delay: D0 + 0.18, fadeOut: 0.5 });
+    }
+  },
+  'hb-pve-dragon-breath': (c) => {
+    // Leque épico de 10 rajadas de fogo saindo da boca do Dragão (y=2.3) até o cone de impacto!
+    for (let i = 0; i < 10; i++) {
+      const spread = ((i % 5) - 2) * 0.78;
+      const dx = c.tx - c.cx;
+      const dz = c.tz - c.cz;
+      const len = Math.hypot(dx, dz) || 1;
+      const px = -dz / len;
+      const pz = dx / len;
+      const ex = clampX(c.tx + px * spread + rnd(0.45));
+      const ez = clampZ(c.tz + pz * spread + rnd(0.45));
+      c.T.spawn({
+        id: 'fogo',
+        x: c.cx + dx * 0.12,
+        y: 2.35,
+        z: c.cz + dz * 0.12,
+        to: { x: ex, y: 0.65, z: ez },
+        w: 1.35,
+        w1: 3.1,
+        dur: 0.46,
+        delay: D0 + 0.08 + i * 0.045,
+        alpha: 0.94,
+        fadeOut: 0.42,
+      });
+    }
+    c.T.spawn({ id: 'cratera', x: c.tx, z: c.tz, ground: true, w: 1.8, w1: 4.8, dur: 1.25, delay: D0 + 0.22, tint: 0xff6b1a, fadeOut: 0.45 });
+  },
 };
 
 /** Habilidade base: receita própria garantida para todas as 50 skills, escalada pelo nível de estrela! */

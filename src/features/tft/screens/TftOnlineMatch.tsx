@@ -357,14 +357,18 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
     arenaRef.current?.setGoldOrbs(Math.min(8, Math.floor((viewedPlayer?.gold ?? 0) / 5)));
   }, [viewedPlayer?.gold]);
 
-  // Sincroniza peças na preparação
+  // Sincroniza peças na preparação (PvP espelhado OU Monstros/Dragão 3D nos eventos PvE!)
   useEffect(() => {
     if (tft.subfase !== 'prep' || !viewedPlayer) return;
     setLocalCombatEnded(null);
     setOvertime(null);
-    const enemyMirrored = viewedOpp ? mirrorBoardPieces(viewedOpp.board, 'opp-') : [];
-    arenaRef.current?.setPrepPieces(viewedPlayer.board, enemyMirrored);
-  }, [tft.subfase, viewedPlayer, viewedOpp]);
+    const enemyPieces = tft.pveEvent
+      ? tft.pveEvent.pieces
+      : viewedOpp
+        ? mirrorBoardPieces(viewedOpp.board, 'opp-')
+        : [];
+    arenaRef.current?.setPrepPieces(viewedPlayer.board, enemyPieces);
+  }, [tft.subfase, viewedPlayer, viewedOpp, tft.pveEvent]);
 
   // Inicia combate 3D determinístico 100% IDÊNTICO AO SERVIDOR (sempre boardA × boardB com o mesmo seed!).
   // Usa viewedCombatRef para NUNCA reiniciar o combate no meio da luta quando chegar uma nova RoomView do servidor!
@@ -594,6 +598,18 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
     [tft.players],
   );
 
+  const lastPveToastRef = useRef<string | null>(null);
+  useEffect(() => {
+    const rew = me?.lastResult?.pveReward;
+    if (!rew || tft.pveEvent) return;
+    const key = `${tft.round}:${rew.label}:${rew.gold}:${rew.items.join(',')}`;
+    if (lastPveToastRef.current === key) return;
+    lastPveToastRef.current = key;
+    const itemsTxt = rew.items.length > 0 ? ` + ${rew.items.length} item(ns) na Forja` : '';
+    setMergeBanner(`🎁 ${rew.label} (+${rew.gold}g${itemsTxt})`);
+    playSound(rew.fastestBonus ? 'carta-lendaria' : 'carta-rara');
+  }, [me?.lastResult, tft.round, tft.pveEvent]);
+
   const timeLeftSec = tft.phaseDeadline ? Math.max(0, Math.ceil((tft.phaseDeadline - now) / 1000)) : 0;
   const timelineTotalMs =
     tft.subfase === 'minigame'
@@ -603,7 +619,7 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
           ? CONTEXTO_REVEAL_MS
           : CONTEXTO_PLAY_MS
       : tft.subfase === 'prep'
-        ? (tft.round === 1 ? 10 : tft.prepSec) * 1000
+        ? (tft.pveEvent ? 22 : tft.round === 1 ? 10 : tft.prepSec) * 1000
         : tft.phaseDeadline
           ? Math.max(1000, tft.phaseDeadline - tft.phaseStartedAt)
           : 1000;
@@ -635,6 +651,7 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
         <StageTimelineBar
           round={tft.round}
           phase={tft.subfase === 'leilao' ? 'prep' : tft.subfase}
+          isPveEvent={Boolean(tft.pveEvent)}
           seconds={tft.phaseDeadline ? timeLeftSec : null}
           progress={timelineProgress}
           subLabel={
@@ -688,25 +705,31 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
       <aside className="tft-left-hud">
         <div className="tft-phase-card">
           <div className="tft-phase-card__top">
-            <span className="tft-phase-card__badge" data-phase={tft.subfase}>
-              {tft.subfase === 'prep'
-                ? 'PREPARAÇÃO'
-                : tft.subfase === 'combat'
-                  ? '⚔️ COMBATE'
-                  : tft.subfase === 'minigame'
-                    ? '🧠 CONTEXTO'
-                    : '🏆 FIM'}
+            <span className="tft-phase-card__badge" data-phase={tft.pveEvent ? 'pve' : tft.subfase}>
+              {tft.pveEvent
+                ? tft.pveEvent.kind === 'dragon'
+                  ? '🐉 BOSS DRAGÃO'
+                  : '🐺 MONSTROS PvE'
+                : tft.subfase === 'prep'
+                  ? 'PREPARAÇÃO'
+                  : tft.subfase === 'combat'
+                    ? '⚔️ COMBATE'
+                    : tft.subfase === 'minigame'
+                      ? '🧠 CONTEXTO'
+                      : '🏆 FIM'}
             </span>
             <strong className="tft-phase-card__cap">
               {viewedPlayer?.board.length ?? 0}/{viewedPlayer?.level ?? 3}
             </strong>
           </div>
           <div className="tft-phase-card__sub">
-            {isScouting && viewedPlayer && viewedOpp
-              ? `🔵 ${viewedPlayer.nome} × 🔴 ${viewedMatchup?.againstGhost ? '👻 ' : ''}${viewedOpp.nome}`
-              : viewedOpp
-                ? `Próx. duelo: ${viewedMatchup?.againstGhost ? '👻 ' : ''}${viewedOpp.nome}`
-                : 'Aguardando rodada...'}
+            {tft.pveEvent
+              ? `${tft.pveEvent.enemyName} · Sem perda de HP!`
+              : isScouting && viewedPlayer && viewedOpp
+                ? `🔵 ${viewedPlayer.nome} × 🔴 ${viewedMatchup?.againstGhost ? '👻 ' : ''}${viewedOpp.nome}`
+                : viewedOpp
+                  ? `Próx. duelo: ${viewedMatchup?.againstGhost ? '👻 ' : ''}${viewedOpp.nome}`
+                  : 'Aguardando rodada...'}
           </div>
         </div>
 
@@ -770,6 +793,15 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
           allyPowers={viewedPlayer?.powers}
           enemyPowers={viewedOpp?.powers}
         />
+      )}
+
+      {/* Banner flutuante de Evento PvE (Monstros 1-4 ou Dragão 3D 3-4+) */}
+      {tft.pveEvent && tft.subfase === 'prep' && (
+        <div className="tft-pve-banner" data-kind={tft.pveEvent.kind} role="status">
+          <strong>{tft.pveEvent.title}</strong>
+          <span>{tft.pveEvent.subtitle}</span>
+          <em>{tft.pveEvent.rewardPreview}</em>
+        </div>
       )}
 
       {/* Alerta e animação cinematográfica de Fusão ★ / ★★ / ★★★ no Online */}

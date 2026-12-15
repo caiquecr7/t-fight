@@ -7271,3 +7271,92 @@
     transform: rotate(360deg);
   }
 }
+
+/* ==========================================================================
+   EVENTOS PvE (MONSTROS 1-4 & BOSS DRAGÃO 3D 3-4+) — BANNER + BARRAS BOSS
+   ========================================================================== */
+.tft-timeline[data-phase='dragon'] .tft-timeline__body {
+  background: linear-gradient(180deg, rgba(72, 16, 18, 0.96) 0%, rgba(28, 8, 16, 0.98) 100%);
+  border-color: rgba(255, 115, 36, 0.9);
+}
+.tft-timeline[data-phase='monsters'] .tft-timeline__body {
+  background: linear-gradient(180deg, rgba(46, 26, 12, 0.96) 0%, rgba(22, 12, 24, 0.98) 100%);
+  border-color: rgba(251, 191, 36, 0.85);
+}
+.tft-timeline__node[data-kind='dragon'][data-state='next'] {
+  color: #fb923c;
+  background: rgba(249, 115, 22, 0.16);
+}
+.tft-timeline__node[data-kind='dragon'][data-state='active'] {
+  color: #ff6b1a;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 90, 20, 0.36), rgba(250, 204, 21, 0.08));
+  filter: drop-shadow(0 0 10px rgba(255, 90, 20, 0.9));
+}
+.tft-timeline__node[data-kind='dragon'][data-state='active']::after {
+  border-bottom-color: #ff6b1a;
+}
+.tft-timeline__node[data-kind='monsters'][data-state='next'] {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.14);
+}
+
+.tft-pve-banner {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 18px;
+  border-radius: 13px;
+  background: linear-gradient(160deg, rgba(28, 14, 18, 0.92), rgba(12, 10, 24, 0.94));
+  border: 1.5px solid rgba(251, 191, 36, 0.7);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 24px rgba(251, 146, 60, 0.25);
+  text-align: center;
+  max-width: min(560px, 76vw);
+}
+.tft-pve-banner[data-kind='dragon'] {
+  border-color: rgba(255, 90, 20, 0.85);
+  background: linear-gradient(160deg, rgba(58, 14, 14, 0.94), rgba(18, 8, 22, 0.95));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75), 0 0 34px rgba(255, 90, 20, 0.38);
+}
+.tft-pve-banner strong {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #fef08a;
+}
+.tft-pve-banner span {
+  font-size: 11.5px;
+  color: #e2e8f0;
+  line-height: 1.3;
+}
+.tft-pve-banner em {
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #5eead4;
+}
+
+.tft-unitbar--boss {
+  width: 142px !important;
+  padding: 4px 6px !important;
+  border: 1.5px solid rgba(255, 115, 36, 0.85) !important;
+  box-shadow: 0 0 18px rgba(255, 90, 20, 0.55) !important;
+}
+.tft-unitbar--boss .tft-unitbar__hp {
+  height: 9px !important;
+}
+.tft-unitbar--boss .tft-unitbar__name {
+  font-size: 11.5px !important;
+  font-weight: 900 !important;
+  color: #fde047 !important;
+}
+.tft-unitbar--miniboss {
+  width: 116px !important;
+  border: 1px solid rgba(251, 191, 36, 0.7) !important;
+}

@@ -70,7 +70,9 @@ import {
   type PlacedPiece,
   type StarLevel,
   type TeamSide,
+  type TftBattleState,
 } from '../battle/engine';
+import { buildPveEncounter, rollPveReward, stageEventFor, type PveEncounterInfo, type PveReward } from '../battle/pve';
 import { isPlayerHex, sameHex, type HexCoord } from '../battle/hex';
 import { findMatchupFor, pairRoundMatchups, type RoundPairing } from '../battle/matchmaking';
 import { mirrorBoardPieces } from '../online/onlineRoom';
@@ -85,8 +87,8 @@ import { buildTftEntrants, TFT_ME, TftLiarsDraftView } from '../components/TftLi
 import { AwakeningModal } from '../components/AwakeningModal';
 import { OvertimeBanner, type OvertimeNotice } from '../components/OvertimeBanner';
 import { ItemRail } from '../components/ItemRail';
-import { ItemChips, ItemTooltip } from '../components/ItemVisuals';
-import { equipItem, combineItems, isConsumableItem, ITEM_INVENTORY_MAX, rollRoundItemDrops, type ItemId } from '../battle/items';
+import { ItemChips, ItemIcon, ItemTooltip } from '../components/ItemVisuals';
+import { equipItem, combineItems, isConsumableItem, ITEM_INVENTORY_MAX, ITEMS, rollRoundItemDrops, type ItemId } from '../battle/items';
 import { applyConsumableItem } from '../battle/consumables';
 import { ContextoModal } from '../components/ContextoModal';
 import { StageTimelineBar } from '../components/StageTimelineBar';
@@ -276,6 +278,11 @@ function TftArenaView({
   const [contextoNow, setContextoNow] = useState(() => Date.now());
   const usedContextoRef = useRef<string[]>([]);
   const contextoRewardedRef = useRef<number | null>(null);
+  const [pveEvent, setPveEvent] = useState<PveEncounterInfo | null>(null);
+  const pveEventRef = useRef<PveEncounterInfo | null>(null);
+  pveEventRef.current = pveEvent;
+  const pveBattleRef = useRef<TftBattleState | null>(null);
+  const [pveResult, setPveResult] = useState<{ won: boolean; enemyName: string; reward: PveReward } | null>(null);
   const [scoutId, setScoutId] = useState<string | null>(null);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [showPoolModal, setShowPoolModal] = useState(false);
@@ -670,8 +677,49 @@ function TftArenaView({
     return () => window.removeEventListener('keydown', onKey);
   }, [hoveredCard, phase, sellUnit]);
 
-  // Fim de combate: calcula dano aos jogadores, simulação de todos os confrontos paralelos (incluindo 👻 Fantasma), economia e eliminação
+  // Fim de combate: calcula dano aos jogadores (ou saque PvE sem dano de HP nos Monstros/Dragão!)
   const handleBattleEnd = useCallback((winner: TeamSide) => {
+    const curPve = pveEventRef.current;
+    if (curPve) {
+      const won = winner === 0;
+      const sim = pveBattleRef.current;
+      const enemies = sim ? sim.units.filter((u) => u.team === 1) : [];
+      const enemiesKilled = enemies.filter((u) => !u.alive).length;
+      const totalMax = enemies.reduce((s, u) => s + u.maxHp, 0);
+      const totalLeft = enemies.reduce((s, u) => s + (u.alive ? u.hp : 0), 0);
+      const bossHpLostFrac = totalMax > 0 ? Math.max(0, Math.min(1, (totalMax - totalLeft) / totalMax)) : won ? 1 : 0;
+
+      const reward = rollPveReward({
+        kind: curPve.kind,
+        stage: curPve.stage,
+        won,
+        enemiesKilled,
+        bossHpLostFrac,
+        seedKey: `local:${Date.now()}`,
+      });
+      const freeSpace = Math.max(0, ITEM_INVENTORY_MAX - itemsRef.current.length);
+      const overflow = Math.max(0, reward.items.length - freeSpace);
+      const totalGold = reward.gold + overflow * 4;
+      setItems((prev) => {
+        const out = prev.slice();
+        for (const it of reward.items) {
+          if (out.length < ITEM_INVENTORY_MAX) out.push(it);
+        }
+        return out;
+      });
+      setGold((g) => g + totalGold);
+      if (totalGold > 0) {
+        setGoldDelta({ key: Date.now(), amount: totalGold });
+        window.setTimeout(() => setGoldDelta(null), 1600);
+      }
+      // Bots também recebem ouro de PvE para acompanhar a economia
+      setBots((prev) => prev.map((b) => (b.eliminated ? b : { ...b, gold: b.gold + (curPve.kind === 'dragon' ? 7 : 5) })));
+      setPveResult({ won, enemyName: curPve.enemyName, reward: { ...reward, gold: totalGold } });
+      setPhase('result');
+      playSound(won ? 'vitoria' : 'derrota');
+      return;
+    }
+
     const { round: curRound, hp: curHp, gold: curGold, streak: curStreak, bots: curBots, opponentId: curOppId, againstGhost: curGhost, roundPairings: curPairings } = stateRef.current;
     const { alive0, alive1 } = battleAliveRef.current;
     const won = winner === 0;
@@ -812,8 +860,13 @@ function TftArenaView({
   }, [gold]);
 
   useEffect(() => {
-    if (phase !== 'prep' || !currentOpponent) return;
+    if (phase !== 'prep') return;
     setOvertime(null);
+    if (pveEvent && !scoutId) {
+      arenaRef.current?.setPrepPieces(board, pveEvent.pieces);
+      return;
+    }
+    if (!currentOpponent) return;
     if (scoutId) {
       const botA = bots.find((b) => b.id === scoutId && !b.eliminated);
       const pair = roundPairings.find((p) => p.a === scoutId || (!p.bIsGhost && p.b === scoutId));
@@ -825,7 +878,7 @@ function TftArenaView({
       }
     }
     arenaRef.current?.setPrepPieces(board, currentOpponent.board);
-  }, [phase, board, currentOpponent, scoutId, bots, roundPairings]);
+  }, [phase, board, currentOpponent, scoutId, bots, roundPairings, pveEvent]);
 
   // Arraste do banco para o tabuleiro 3D (ZERO re-renders do React durante o movimento → 120 FPS cravados!)
   useEffect(() => {
@@ -1056,8 +1109,22 @@ function TftArenaView({
   }, []);
 
   function startFight() {
-    if (phase !== 'prep' || board.length === 0 || !currentOpponent) return;
+    if (phase !== 'prep' || board.length === 0) return;
     setScoutId(null);
+    if (pveEvent) {
+      const state = createBattleState(board, pveEvent.pieces, Date.now(), chosenPowers, {});
+      pveBattleRef.current = state;
+      battleAliveRef.current = { alive0: board.length, alive1: pveEvent.pieces.length };
+      setBattleHud({ elapsed: 0, alive0: board.length, alive1: pveEvent.pieces.length });
+      setPveResult(null);
+      setRoundResult(null);
+      setPhase('combat');
+      playSound('apito');
+      arenaRef.current?.startCombat(state);
+      return;
+    }
+    if (!currentOpponent) return;
+    pveBattleRef.current = null;
     const state = createBattleState(board, currentOpponent.board, Date.now(), chosenPowers, currentOpponent.powers);
     battleAliveRef.current = { alive0: board.length, alive1: currentOpponent.board.length };
     setBattleHud({ elapsed: 0, alive0: board.length, alive1: currentOpponent.board.length });
@@ -1209,10 +1276,34 @@ function TftArenaView({
     playSound('carta-rara');
   }
 
+  function startOfflinePve(kind: 'monsters' | 'dragon') {
+    const mergedNow = resolveAutoMerges(board, bench);
+    setBoard(mergedNow.board);
+    setBench(mergedNow.bench);
+    if (mergedNow.spill.length > 0) setItems((prev) => [...prev, ...mergedNow.spill]);
+    if (mergedNow.merged.length > 0) triggerFusionCelebration(mergedNow.merged[mergedNow.merged.length - 1]);
+    setScoutId(null);
+    setRoundResult(null);
+    setPveResult(null);
+    setPveEvent(buildPveEncounter(kind, stageOfRound(round)));
+    setPhase('prep');
+    playSound('carta-lendaria');
+  }
+
   function advanceNextRound() {
-    if (matchOver || !roundResult) return;
+    if (matchOver) return;
+    if (pveEvent) {
+      setPveEvent(null);
+      setPveResult(null);
+      pveBattleRef.current = null;
+      proceedToNextPrepRound();
+      return;
+    }
+    if (!roundResult) return;
     if (round % 3 === 0) {
-      startOfflineContexto();
+      const kind = stageEventFor(stageOfRound(round));
+      if (kind === 'contexto') startOfflineContexto();
+      else startOfflinePve(kind);
       return;
     }
     proceedToNextPrepRound();
@@ -1352,6 +1443,7 @@ function TftArenaView({
         <StageTimelineBar
           round={round}
           phase={matchOver ? 'fim' : phase}
+          isPveEvent={Boolean(pveEvent)}
           seconds={
             phase === 'minigame' && contextoState
               ? Math.max(0, Math.ceil((contextoState.deadline - contextoNow) / 1000))
@@ -1427,6 +1519,15 @@ function TftArenaView({
         </div>
       </header>
 
+      {/* Banner flutuante de Evento PvE (Monstros 1-4 ou Dragão 3D 3-4+) */}
+      {pveEvent && phase === 'prep' && (
+        <div className="tft-pve-banner" data-kind={pveEvent.kind} role="status">
+          <strong>{pveEvent.title}</strong>
+          <span>{pveEvent.subtitle}</span>
+          <em>{pveEvent.rewardPreview}</em>
+        </div>
+      )}
+
       {/* Banner de anúncio de Estágio (Estágio 1 começando / Estágio 2 +10g / Estágio 3 +15g) */}
       {stageBanner && (
         <div className="tft-stage-banner" role="status">
@@ -1479,30 +1580,47 @@ function TftArenaView({
           {phase === 'prep' ? (
             <>
               <div className="tft-round-card__head">
-                <span className="tft-matchbar__status">PREPARAÇÃO</span>
+                <span className="tft-matchbar__status">
+                  {pveEvent ? (pveEvent.kind === 'dragon' ? '🐉 BOSS DRAGÃO' : '🐺 MONSTROS PvE') : 'PREPARAÇÃO'}
+                </span>
                 <span className="tft-round-card__cap">
                   {board.length}/{level}
                 </span>
               </div>
               <div className="tft-round-card__sub">
-                Próx. duelo:{' '}
-                <strong>
-                  {againstGhost ? `👻 Fantasma de ${currentOpponent?.nome}` : currentOpponent?.nome}
-                </strong>{' '}
-                (Nv.{currentOpponent?.level})
+                {pveEvent ? (
+                  <>
+                    Desafio: <strong>{pveEvent.enemyName}</strong> (Sem perda de HP!)
+                  </>
+                ) : (
+                  <>
+                    Próx. duelo:{' '}
+                    <strong>
+                      {againstGhost ? `👻 Fantasma de ${currentOpponent?.nome}` : currentOpponent?.nome}
+                    </strong>{' '}
+                    (Nv.{currentOpponent?.level})
+                  </>
+                )}
               </div>
             </>
           ) : (
             <>
               <div className="tft-round-card__head">
-                <span className="tft-matchbar__status">⚔️ COMBATE</span>
+                <span className="tft-matchbar__status">
+                  {pveEvent ? (pveEvent.kind === 'dragon' ? '🐉 BOSS DRAGÃO' : '🐺 MONSTROS') : '⚔️ COMBATE'}
+                </span>
                 <span className="tft-matchbar__vs">{Math.floor(battleHud.elapsed)}s</span>
               </div>
               <div className="tft-round-card__duel">
                 <span className="tft-matchbar__team tft-matchbar__team--ally">VOCÊ ({battleHud.alive0})</span>
                 <span className="tft-muted">×</span>
                 <span className="tft-matchbar__team tft-matchbar__team--enemy">
-                  {againstGhost ? `👻 ${currentOpponent?.nome}` : currentOpponent?.nome} ({battleHud.alive1})
+                  {pveEvent
+                    ? pveEvent.enemyName
+                    : againstGhost
+                      ? `👻 ${currentOpponent?.nome}`
+                      : currentOpponent?.nome}{' '}
+                  ({battleHud.alive1})
                 </span>
               </div>
             </>
@@ -1546,6 +1664,30 @@ function TftArenaView({
           allyPowers={chosenPowers}
           enemyPowers={currentOpponent?.powers}
         />
+      )}
+
+      {/* Banner de Resultado de Evento PvE (Monstros / Dragão — zero dano de HP!) */}
+      {phase === 'result' && pveResult && !matchOver && (
+        <div className="tft-result-banner" data-win={pveResult.won || undefined}>
+          <div className="tft-result-banner__title">
+            {pveResult.won ? `🏆 ${pveResult.enemyName.toUpperCase()} DERROTADO!` : `🛡️ ${pveResult.enemyName.toUpperCase()} RESISTIU`}
+          </div>
+          <p className="tft-result-banner__sub">{pveResult.reward.label} · Seu HP não sofreu dano!</p>
+          <div className="tft-income-breakdown" style={{ alignItems: 'center' }}>
+            <strong>🪙 +{pveResult.reward.gold}g</strong>
+            {pveResult.reward.items.map((id, idx) => (
+              <span key={`${id}-${idx}`} className="tft-ctx-loot-item" title={ITEMS[id].nome}>
+                <ItemIcon id={id} size={24} />
+                <span>{ITEMS[id].nome}</span>
+              </span>
+            ))}
+          </div>
+          <div className="tft-result-banner__actions">
+            <button type="button" className="btn" onClick={advanceNextRound}>
+              Avançar para Estágio {stageOfRound(round) + 1} →
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Banner de Resultado da Rodada (com detalhamento da economia!) */}
@@ -1805,7 +1947,7 @@ function TftArenaView({
           <div className="tft-dock__cta">
             {phase === 'prep' ? (
               <button type="button" className="tft-fight-btn" onClick={startFight} disabled={board.length === 0}>
-                ⚔️ LUTAR!
+                {pveEvent ? (pveEvent.kind === 'dragon' ? '🐉 ENFRENTAR!' : '🐺 CAÇAR!') : '⚔️ LUTAR!'}
               </button>
             ) : phase === 'combat' ? (
               <div className="tft-combat-pill">⚔️ Em combate...</div>

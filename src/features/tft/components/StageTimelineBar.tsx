@@ -1,6 +1,7 @@
-// Barra superior de Estágios estilo TFT (estágio atual, ícones das rodadas + minigame Contexto, contador e barra de tempo).
+// Barra superior de Estágios estilo TFT (estágio atual, ícones das rodadas + eventos 🐺 Monstros / 🧠 Contexto / 🐉 Dragão, contador e barra de tempo).
 // Usada tanto no modo Online (até 12 jogadores) quanto no modo Offline.
 
+import { stageEventFor } from '../battle/pve';
 import { stageOfRound } from '../economy/economy';
 
 export type TimelinePhase = 'prep' | 'combat' | 'minigame' | 'result' | 'fim';
@@ -8,25 +9,49 @@ export type TimelinePhase = 'prep' | 'combat' | 'minigame' | 'result' | 'fim';
 interface Props {
   round: number;
   phase: TimelinePhase;
+  /** True quando estamos no encontro PvE de fim de estágio (1-4 Monstros, 3-4 Dragão, 5-4 Dragão Ancião...). */
+  isPveEvent?: boolean;
   /** Segundos restantes (ou decorridos no combate offline). Null quando não há timer fixo (ex.: prep offline). */
   seconds: number | null;
   /** Progresso de 0 a 1 da barra azul de tempo abaixo do painel (null = barra cheia estática). */
   progress: number | null;
-  /** Texto curto extra opcional (ex.: 'REVELAÇÃO' no Contexto). */
+  /** Texto curto extra opcional (ex.: 'PREPARE-SE' no Contexto ou 'BOSS 3D'). */
   subLabel?: string;
 }
 
 interface TimelineNode {
   key: string;
   stage: number;
-  slot: number; // 1, 2, 3 = combate, 4 = contexto
-  kind: 'bar' | 'combat' | 'item' | 'contexto';
+  slot: number; // 1, 2, 3 = combate, 4 = evento de estágio (Monstros / Contexto / Dragão)
+  kind: 'bar' | 'combat' | 'item' | 'monsters' | 'contexto' | 'dragon';
   title: string;
   state: 'done' | 'active' | 'next';
   nextStage?: boolean;
 }
 
 function NodeIcon({ kind }: { kind: TimelineNode['kind'] }) {
+  if (kind === 'dragon') {
+    // Ícone de Dragão Boss (asas abertas + chifres)
+    return (
+      <svg viewBox="0 0 24 24" className="tft-tl-svg" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M12 3c-1.4 0-2.6.8-3.2 2L6.5 3.5 7 6.8C4.4 7.6 2 10.2 2 13.5c0 1.2.4 2.4 1 3.3l3.2-2.2c.3 1.4 1.2 2.6 2.5 3.3L7.5 21h9l-1.2-3.1c1.3-.7 2.2-1.9 2.5-3.3l3.2 2.2c.6-.9 1-2.1 1-3.3 0-3.3-2.4-5.9-5-6.7l.5-3.3L15.2 5c-.6-1.2-1.8-2-3.2-2Zm-2 7.5a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4Zm4 0a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4Z"
+        />
+      </svg>
+    );
+  }
+  if (kind === 'monsters') {
+    // Ícone de Lobo/Monstro PvE (igual ao print do TFT!)
+    return (
+      <svg viewBox="0 0 24 24" className="tft-tl-svg" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M4 3l4.2 4.2A7.5 7.5 0 0 1 12 6.2c1.4 0 2.7.4 3.8 1L20 3l-.8 6.5c.5 1 .8 2.1.8 3.3 0 4.5-3.6 8.2-8 8.2s-8-3.7-8-8.2c0-1.2.3-2.3.8-3.3L4 3Zm5.2 9.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Zm5.6 0a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6ZM10 17.5h4l-2 1.8-2-1.8Z"
+        />
+      </svg>
+    );
+  }
   if (kind === 'contexto') {
     return (
       <svg viewBox="0 0 24 24" className="tft-tl-svg" aria-hidden="true">
@@ -57,7 +82,6 @@ function NodeIcon({ kind }: { kind: TimelineNode['kind'] }) {
       </svg>
     );
   }
-  // Espadas cruzadas (combate PvP)
   return (
     <svg viewBox="0 0 24 24" className="tft-tl-svg" aria-hidden="true">
       <path
@@ -68,21 +92,24 @@ function NodeIcon({ kind }: { kind: TimelineNode['kind'] }) {
   );
 }
 
-export function StageTimelineBar({ round, phase, seconds, progress, subLabel }: Props) {
+export function StageTimelineBar({ round, phase, isPveEvent, seconds, progress, subLabel }: Props) {
   const stage = stageOfRound(round);
-  const subRound = phase === 'minigame' ? 4 : ((round - 1) % 3) + 1;
+  const subRound = phase === 'minigame' || isPveEvent ? 4 : ((round - 1) % 3) + 1;
   const stageLabel = `${stage}-${subRound}`;
+  const curStageEvent = stageEventFor(stage);
 
   const roundOf = (st: number, sl: number) => (st - 1) * 3 + sl;
   const nodeKind = (st: number, sl: number): TimelineNode['kind'] => {
-    if (sl === 4) return 'contexto';
+    if (sl === 4) return stageEventFor(st);
     const r = roundOf(st, sl);
     if (r === 1) return 'bar';
     if (r === 2 || r === 3 || r === 4 || (r >= 6 && r % 2 === 0)) return 'item';
     return 'combat';
   };
   const nodeTitle = (st: number, sl: number, kind: TimelineNode['kind']): string => {
-    if (kind === 'contexto') return `${st}-4 · Minigame CONTEXTO (Prêmios e Duplicadores!)`;
+    if (kind === 'monsters') return `${st}-4 · Horda de 3 Monstros PvE (Baú de Itens + Ouro!)`;
+    if (kind === 'contexto') return `${st}-4 · Minigame CONTEXTO (Prêmio Único pro 1º lugar!)`;
+    if (kind === 'dragon') return st >= 5 ? `${st}-4 · BOSS DRAGÃO ANCIÃO 3D!` : `${st}-4 · BOSS DRAGÃO INFERNAL 3D!`;
     if (kind === 'bar') return `${st}-1 · Duelo inicial do Liar's Bar`;
     if (kind === 'item') return `${st}-${sl} · Combate (+Item na Forja)`;
     return `${st}-${sl} · Combate PvP`;
@@ -101,7 +128,6 @@ export function StageTimelineBar({ round, phase, seconds, progress, subLabel }: 
       state,
     });
   }
-  // Preview das 2 primeiras rodadas do próximo estágio (igual ao TFT!)
   for (let sl = 1; sl <= 2; sl++) {
     const kind = nodeKind(stage + 1, sl);
     nodes.push({
@@ -119,22 +145,39 @@ export function StageTimelineBar({ round, phase, seconds, progress, subLabel }: 
   const warn = seconds !== null && phase !== 'combat' && seconds > 5 && seconds <= 10;
   const pct = progress === null ? 100 : Math.max(0, Math.min(100, progress * 100));
 
+  const stageIco =
+    phase === 'minigame'
+      ? '🧠'
+      : isPveEvent
+        ? curStageEvent === 'dragon'
+          ? '🐉'
+          : '🐺'
+        : '⚔️';
+
   const phaseText =
     subLabel ??
     (phase === 'minigame'
       ? 'CONTEXTO'
-      : phase === 'combat'
-        ? 'COMBATE'
-        : phase === 'result'
-          ? 'RESULTADO'
-          : phase === 'fim'
-            ? 'FIM'
-            : 'PREP');
+      : isPveEvent
+        ? curStageEvent === 'dragon'
+          ? phase === 'combat'
+            ? 'BOSS DRAGÃO'
+            : 'PREP DRAGÃO'
+          : phase === 'combat'
+            ? 'MONSTROS'
+            : 'PREP PvE'
+        : phase === 'combat'
+          ? 'COMBATE'
+          : phase === 'result'
+            ? 'RESULTADO'
+            : phase === 'fim'
+              ? 'FIM'
+              : 'PREP');
 
   return (
     <div
       className="tft-timeline"
-      data-phase={phase}
+      data-phase={isPveEvent ? (curStageEvent === 'dragon' ? 'dragon' : 'monsters') : phase}
       data-warn={warn || undefined}
       data-urgent={urgent || undefined}
       aria-label={`Estágio ${stageLabel}`}
@@ -142,7 +185,7 @@ export function StageTimelineBar({ round, phase, seconds, progress, subLabel }: 
       <div className="tft-timeline__body">
         <div className="tft-timeline__stage" title={`Estágio ${stage} · Rodada ${subRound} de 4`}>
           <span className="tft-timeline__stage-ico" aria-hidden="true">
-            {phase === 'minigame' ? '🧠' : '⚔️'}
+            {stageIco}
           </span>
           <strong>{stageLabel}</strong>
         </div>

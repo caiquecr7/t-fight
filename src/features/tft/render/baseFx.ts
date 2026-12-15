@@ -58,7 +58,8 @@ type BaseFxStyle =
   | 'kunais' // leque rápido de kunais pintadas
   | 'corte-x' // rasgo cruzado sangrento em X
   | 'santuario' // selo sagrado persistente no chão com pilar
-  | 'pilar'; // pilar solar descendo do céu no alvo
+  | 'pilar' // pilar solar descendo do céu no alvo
+  | 'bafo-dragao'; // cone gigante de fogo cuspido pelo Dragão 3D voador!
 
 interface BaseFxDef {
   style: BaseFxStyle;
@@ -125,6 +126,9 @@ export const BASE_FX: Record<BaseSkillId, BaseFxDef> = {
   'hb-cur-passo': D('salto', 0x86efac, 0xffffff),
   'hb-cur-santuario': D('santuario', 0x4ade80, 0xfde68a, 1.15),
   'hb-cur-pilar': D('pilar', 0xffe45e, 0xffffff, 1.2),
+  // Bosses PvE (Golem Colossal & Dragão 3D)
+  'hb-pve-golem-slam': D('tremor', 0xff7a1a, 0xffd43b, 1.45),
+  'hb-pve-dragon-breath': D('bafo-dragao', 0xff4500, 0xffd43b, 1.65),
 };
 
 /** Trajetória de cada skill de longa distância: tipo, se atinge vários alvos (multi), se explode em área, tamanho e cor da mancha no chão. */
@@ -589,6 +593,34 @@ export function playBaseFx(ctx: BaseFxCtx, info: BaseCastInfo) {
       });
       vfx.spawnFlashLight(cx, 2.2, cz, color, 5.5, 10, 0.45);
       ctx.sound('cura');
+      break;
+    }
+    case 'bafo-dragao': {
+      // Cone gigante de fogo saindo da boca do Dragão (y ~ 2.4) varrendo os alvos na arena!
+      vfx.spawnFlashLight(cx, 2.5, cz, accent, 8.5, 14, 0.72);
+      ctx.sound('magia-critico-impacto');
+      after(0.16, () => {
+        vfx.spawnBeam(cx, cz, tx, tz, color, accent, { width: 0.75, dur: 0.75, y: 2.0 });
+        vfx.spawnFlashLight(tx, 1.4, tz, color, 9.0, 15, 0.65);
+        vfx.spawnRuneRing(tx, tz, color, 4.6, 0.7);
+        vfx.spawnRuneRing(tx, tz, accent, 3.2, 0.55);
+        ctx.shake(0.55);
+        ctx.sound('crit-mago');
+      });
+      for (let i = 0; i < 6; i++) {
+        after(0.14 + i * 0.09, () => {
+          const frac = (i + 1) / 6;
+          const mx = cx + (tx - cx) * frac + rnd(0.85 * frac);
+          const mz = cz + (tz - cz) * frac + rnd(0.85 * frac);
+          vfx.spawnSparks(mx, 1.9 - frac * 1.15, mz, i % 2 ? accent : color, 14, 6.8);
+        });
+      }
+      pts.slice(0, 6).forEach(([px, pz], i) => {
+        after(0.24 + i * 0.05, () => {
+          vfx.spawnSparks(px, 0.85, pz, color, 12, 6.2);
+          vfx.spawnStatusPuff(px, pz, 'fogo');
+        });
+      });
       break;
     }
   }

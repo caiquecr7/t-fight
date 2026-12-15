@@ -53,6 +53,7 @@ import { HEX_COLS, HEX_ROWS, isPlayerHex, sameHex, type HexCoord } from '../batt
 import { pairRoundMatchups, type RoundPairing } from '../battle/matchmaking';
 import { combineItems, equipItem, isConsumableItem, ITEM_INVENTORY_MAX, rollRoundItemDrops, type ItemId } from '../battle/items';
 import { applyConsumableItem } from '../battle/consumables';
+import { buildPveEncounter, rollPveReward, stageEventFor, type PveEncounterInfo, type PveReward } from '../battle/pve';
 import { rollAwakeningChoices, SUPER_POWERS, type MatchPowerMap, type PowerId } from '../battle/powers';
 import {
   createContextoState,
@@ -78,6 +79,8 @@ export interface TftRoundOutcome {
   oppName: string;
   againstGhost: boolean;
   income: IncomeBreakdown;
+  /** Preenchido após encontro PvE (Monstros / Dragão) para mostrar o saque ganho! */
+  pveReward?: PveReward | null;
 }
 
 export interface TftOnlinePlayer {
@@ -121,6 +124,10 @@ export interface TftOnlineCombatMatch {
   survivors: number;
   dmg: number;
   durationSec: number;
+  /** Preenchido em combates PvE (Monstros / Dragão) para calcular saque parcial e velocidade de abate. */
+  isPve?: boolean;
+  pveEnemiesKilled?: number;
+  pveBossHpLostFrac?: number;
 }
 
 export interface TftOnlineState {
@@ -136,6 +143,8 @@ export interface TftOnlineState {
   pairings: RoundPairing[];
   combats: TftOnlineCombatMatch[];
   minigame: TftContextoState | null;
+  /** Encontro PvE ativo no fim do estágio (1-4 Monstros, 3-4 Dragão, 5-4 Dragão Ancião...). */
+  pveEvent: PveEncounterInfo | null;
   usedContextoPuzzles: string[];
   phaseStartedAt: number;
   phaseDeadline: number | null;
@@ -178,6 +187,7 @@ export interface TftOnlineView {
   pairings: RoundPairing[];
   combats: TftOnlineCombatMatch[];
   minigame: TftContextoPublicView | null;
+  pveEvent: PveEncounterInfo | null;
   phaseStartedAt: number;
   phaseDeadline: number | null;
   championId: string | null;
@@ -233,6 +243,7 @@ export function createTftOnlineState(opts: {
     pairings: [],
     combats: [],
     minigame: null,
+    pveEvent: null,
     usedContextoPuzzles: [],
     phaseStartedAt: opts.now,
     phaseDeadline: null,
@@ -414,7 +425,12 @@ function simulateTftCombat(
   const winnerSide: TeamSide = sim.winner ?? 0;
   const survivors = sim.units.filter((u) => u.alive && u.team === winnerSide).length;
   const dmg = computePlayerDamage(round, survivors);
-  return { winnerSide, survivors, dmg, durationSec: Math.max(2, sim.elapsed) };
+  const enemies = sim.units.filter((u) => u.team === 1);
+  const pveEnemiesKilled = enemies.filter((u) => !u.alive).length;
+  const totalEnemyMax = enemies.reduce((acc, u) => acc + u.maxHp, 0);
+  const totalEnemyLeft = enemies.reduce((acc, u) => acc + (u.alive ? u.hp : 0), 0);
+  const pveBossHpLostFrac = totalEnemyMax > 0 ? Math.max(0, Math.min(1, (totalEnemyMax - totalEnemyLeft) / totalEnemyMax)) : 0;
+  return { winnerSide, survivors, dmg, durationSec: Math.max(2, sim.elapsed), pveEnemiesKilled, pveBossHpLostFrac };
 }
 
 function startTftCombatRound(s: TftOnlineState, now: number) {
@@ -454,41 +470,81 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
     }
   }
 
-  // 3. Simula deterministicamente todos os confrontos da rodada
+  // 3. Simula deterministicamente todos os confrontos da rodada (PvE: cada vivo contra os Monstros/Dragão; PvP: duelos pareados)
   const byId = new Map(s.players.map((p) => [p.id, p]));
   const combats: TftOnlineCombatMatch[] = [];
   let maxDuration = 6;
 
-  for (let i = 0; i < s.pairings.length; i++) {
-    const pair = s.pairings[i];
-    const pA = byId.get(pair.a);
-    const pB = byId.get(pair.b);
-    if (!pA || !pB) continue;
+  if (s.pveEvent) {
+    const alive = s.players.filter((p) => !p.eliminated);
+    for (let i = 0; i < alive.length; i++) {
+      const pA = alive[i];
+      const boardA = pA.board.map((x) => ({ ...x, hex: { ...x.hex } }));
+      const boardB = s.pveEvent.pieces.map((x) => ({ ...x, hex: { ...x.hex } }));
+      const matchSeed = s.seed + s.round * 2029 + i * 113;
 
-    const boardA = pA.board.map((x) => ({ ...x, hex: { ...x.hex } }));
-    const boardB = mirrorBoardPieces(pB.board, 'opp-');
-    const matchSeed = s.seed + s.round * 1009 + i * 97;
+      const { winnerSide, survivors, durationSec, pveEnemiesKilled, pveBossHpLostFrac } = simulateTftCombat(
+        s.round,
+        boardA,
+        boardB,
+        matchSeed,
+        pA.powers,
+        {},
+        [],
+      );
+      if (durationSec > maxDuration) maxDuration = durationSec;
 
-    const { winnerSide, survivors, dmg, durationSec } = simulateTftCombat(s.round, boardA, boardB, matchSeed, pA.powers, pB.powers, []);
-    // Aguarda 100% de todas as lutas terminarem em nocaute real!
-    if (durationSec > maxDuration) maxDuration = durationSec;
+      combats.push({
+        id: `pve-s${s.pveEvent.stage}-${i}`,
+        aId: pA.id,
+        bId: 'pve',
+        bIsGhost: false,
+        seed: matchSeed,
+        boardA,
+        boardB,
+        powersA: { ...pA.powers },
+        powersB: {},
+        powerEvents: [],
+        winnerSide,
+        survivors,
+        dmg: 0, // Estilo TFT do LoL: perder pro PvE não tira HP de jogador!
+        durationSec,
+        isPve: true,
+        pveEnemiesKilled,
+        pveBossHpLostFrac,
+      });
+    }
+  } else {
+    for (let i = 0; i < s.pairings.length; i++) {
+      const pair = s.pairings[i];
+      const pA = byId.get(pair.a);
+      const pB = byId.get(pair.b);
+      if (!pA || !pB) continue;
 
-    combats.push({
-      id: `r${s.round}-${i}`,
-      aId: pA.id,
-      bId: pB.id,
-      bIsGhost: pair.bIsGhost,
-      seed: matchSeed,
-      boardA,
-      boardB,
-      powersA: { ...pA.powers },
-      powersB: { ...pB.powers },
-      powerEvents: [],
-      winnerSide,
-      survivors,
-      dmg,
-      durationSec,
-    });
+      const boardA = pA.board.map((x) => ({ ...x, hex: { ...x.hex } }));
+      const boardB = mirrorBoardPieces(pB.board, 'opp-');
+      const matchSeed = s.seed + s.round * 1009 + i * 97;
+
+      const { winnerSide, survivors, dmg, durationSec } = simulateTftCombat(s.round, boardA, boardB, matchSeed, pA.powers, pB.powers, []);
+      if (durationSec > maxDuration) maxDuration = durationSec;
+
+      combats.push({
+        id: `r${s.round}-${i}`,
+        aId: pA.id,
+        bId: pB.id,
+        bIsGhost: pair.bIsGhost,
+        seed: matchSeed,
+        boardA,
+        boardB,
+        powersA: { ...pA.powers },
+        powersB: { ...pB.powers },
+        powerEvents: [],
+        winnerSide,
+        survivors,
+        dmg,
+        durationSec,
+      });
+    }
   }
 
   s.combats = combats;
@@ -501,7 +557,49 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
 function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
   const byId = new Map(s.players.map((p) => [p.id, p]));
 
-  // 1. Aplica dano, streaks, renda da rodada e eliminações
+  // 0. Se acabou um combate PvE (Monstros 1-4 ou Boss Dragão 3-4+): ZERO dano no HP + entrega baús de loot + avança estágio!
+  if (s.pveEvent) {
+    const ev = s.pveEvent;
+    let fastestWinnerId: string | null = null;
+    if (ev.kind === 'dragon') {
+      const winners = s.combats.filter((c) => c.winnerSide === 0).sort((a, b) => a.durationSec - b.durationSec);
+      fastestWinnerId = winners[0]?.aId ?? null;
+    }
+
+    for (const c of s.combats) {
+      const pA = byId.get(c.aId);
+      if (!pA || pA.eliminated) continue;
+      const won = c.winnerSide === 0;
+      const reward = rollPveReward({
+        kind: ev.kind,
+        stage: ev.stage,
+        won,
+        enemiesKilled: c.pveEnemiesKilled ?? 0,
+        bossHpLostFrac: c.pveBossHpLostFrac ?? 0,
+        fastestSlayer: ev.kind === 'dragon' && fastestWinnerId === pA.id,
+        seedKey: `${s.seed}:${pA.id}`,
+      });
+      pA.gold += reward.gold;
+      for (const it of reward.items) {
+        if (pA.items.length < ITEM_INVENTORY_MAX) pA.items.push(it);
+        else pA.gold += 4;
+      }
+      pA.lastResult = {
+        won,
+        dmg: 0,
+        oppName: ev.enemyName,
+        againstGhost: false,
+        income: { base: reward.gold, interest: 0, winBonus: 0, streakBonus: 0, total: reward.gold },
+        pveReward: reward,
+      };
+    }
+
+    s.pveEvent = null;
+    startNextPrepRound(s, now);
+    return;
+  }
+
+  // 1. Aplica dano, streaks, renda da rodada e eliminações (PvP normal)
   for (const c of s.combats) {
     const pA = byId.get(c.aId);
     const pB = byId.get(c.bId);
@@ -556,13 +654,38 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
     return;
   }
 
-  // Ao fechar cada Estágio (rodadas 3, 6, 9, 12...), entra o Minigame CONTEXTO valendo prêmios!
+  // Ao fechar cada Estágio (a cada 3 batalhas: 1-4 Monstros, 2-4 Contexto, 3-4 Dragão, 4-4 Contexto, 5-4 Dragão Ancião...)
   if (s.round % 3 === 0) {
-    startContextoMinigame(s, now, alive);
+    const stage = stageOfRound(s.round);
+    const kind = stageEventFor(stage);
+    if (kind === 'contexto') {
+      startContextoMinigame(s, now, alive);
+    } else {
+      startPvePrepRound(s, now, kind, stage);
+    }
     return;
   }
 
   startNextPrepRound(s, now);
+}
+
+function startPvePrepRound(s: TftOnlineState, now: number, kind: 'monsters' | 'dragon', stage: number) {
+  for (const p of s.players) {
+    if (p.eliminated) continue;
+    p.ready = false;
+    // Resolve fusões pendentes de compras feitas durante o combate anterior
+    const merged = resolveAutoMerges(p.board, p.bench);
+    p.board = merged.board;
+    p.bench = normalizarSlotsBanco(merged.bench);
+    p.items.push(...merged.spill);
+    queueAwakeningsIfNeeded(p, merged.merged);
+  }
+  s.pveEvent = buildPveEncounter(kind, stage);
+  s.combats = [];
+  s.subfase = 'prep';
+  s.phaseStartedAt = now;
+  // 22s para posicionar o time contra os Monstros ou espalhar contra o Bafo do Dragão (ou clicar READY!)
+  s.phaseDeadline = now + 22_000;
 }
 
 function startContextoMinigame(s: TftOnlineState, now: number, alive: TftOnlinePlayer[]) {
@@ -1092,6 +1215,7 @@ export function tftViewFor(s: TftOnlineState, viewerId: string | null): TftOnlin
     pairings: structuredClone(s.pairings),
     combats: structuredClone(s.combats),
     minigame: s.subfase === 'minigame' && s.minigame ? toPublicContextoView(s.minigame, viewerId) : null,
+    pveEvent: s.pveEvent ? structuredClone(s.pveEvent) : null,
     phaseStartedAt: s.phaseStartedAt,
     phaseDeadline: s.phaseDeadline,
     championId: s.championId,

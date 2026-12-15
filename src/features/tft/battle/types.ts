@@ -48,9 +48,9 @@ export const SYNERGY_INFO: Record<
 > = {
   tanque: {
     thresholds: [2, 4, 6],
-    desc1: '+15% escudo inicial e +22% defesa',
-    desc2: '+30% escudo inicial e +42% defesa',
-    desc3: '+50% escudo inicial e +75% defesa',
+    desc1: '+12% escudo inicial e +18% defesa',
+    desc2: '+28% escudo inicial e +38% defesa',
+    desc3: '+48% escudo inicial e +70% defesa',
   },
   guerreiro: {
     thresholds: [2, 4, 6],
@@ -239,10 +239,10 @@ export interface BattlePowerEvent {
   powerId: PowerId;
 }
 
-// Vida cresce mais que o ataque por estrela (como no TFT do LoL) para as lutas durarem mais; defesa também escala.
-export const STAR_HP_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.6, 2: 2.5, 3: 4.0 };
-export const STAR_ATK_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.3, 2: 1.7, 3: 2.2 };
-export const STAR_DEF_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.2, 2: 1.45, 3: 1.8 };
+// Curva estilo TFT do LoL: 0★ mais enxuto (lutas iniciais rápidas e letais), crescendo forte ao upar 1★→2★→3★!
+export const STAR_HP_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.7, 2: 2.8, 3: 4.6 };
+export const STAR_ATK_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.35, 2: 1.8, 3: 2.35 };
+export const STAR_DEF_MULT: Record<StarLevel, number> = { 0: 1, 1: 1.22, 2: 1.5, 3: 1.9 };
 
 /**
  * Potência extra das habilidades por estrela (0★–2★) e escalonamento estilo TFT por raridade no 3★:
@@ -388,10 +388,11 @@ export function applyDamage(
   const overtimeMult = overtimeDamageMult(state);
   // Depois de 90s o dano vira verdadeiro aos poucos (ignora armadura e escudo)
   const trueFrac = overtimeTrueFrac(state);
-  const mitigation = (100 / (100 + target.def * (opts.magic ? 0.9 : 1.4))) * (1 - trueFrac) + trueFrac;
+  // Fórmula clássica estilo LoL/TFT: 100 / (100 + armadura), sem penalizar físico em excesso no early game
+  const mitigation = (100 / (100 + target.def * (opts.magic ? 0.85 : 1.0))) * (1 - trueFrac) + trueFrac;
   const dmg = Math.max(8, Math.round(rawDmg * overtimeMult * mitigation));
   target.hitFlash = 0.22;
-  target.mana = Math.min(target.maxMana, target.mana + 5);
+  target.mana = Math.min(target.maxMana, target.mana + 4);
 
   let remaining = dmg;
   if (target.shield > 0) {
