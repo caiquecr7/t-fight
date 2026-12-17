@@ -5,6 +5,7 @@
 // - Escudo Hextech com Shader GLSL (Fresnel + colmeia hexagonal + flash dourado ao tomar dano)
 
 import * as THREE from 'three';
+import { HeroFx } from './heroFx';
 import { TexFx } from './texFx';
 
 // ============================================================================
@@ -711,10 +712,13 @@ export class VfxManager {
   private boltCounter = 0;
   /** Camada de texturas pintadas (billboards em pool), ver render/texFx.ts. */
   public readonly tex: TexFx;
+  /** Skills animadas em 3D (render/heroFx.ts). */
+  public readonly hero: HeroFx;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.tex = new TexFx(scene);
+    this.hero = new HeroFx(scene);
 
     // Pré-aquece todas as texturas no carregamento inicial para zero travadinha no 1º golpe!
     getGlowTex();
@@ -764,6 +768,7 @@ export class VfxManager {
 
   public clear() {
     this.tex.clear();
+    this.hero.clear();
     for (const fx of this.items) fx.cleanup();
     this.items = [];
     for (const p of this.particlePool) {
@@ -779,6 +784,7 @@ export class VfxManager {
   public dispose() {
     this.clear();
     this.tex.dispose();
+    this.hero.dispose();
     for (const p of this.particlePool) {
       this.scene.remove(p.sprite);
       p.mat.dispose();
@@ -793,6 +799,7 @@ export class VfxManager {
   public update(dt: number, speed = 1) {
     const scaledDt = dt * speed;
     this.tex.update(scaledDt);
+    this.hero.update(scaledDt);
 
     // 1. Atualiza efeitos compostos (cortes, cometas, anéis, raios, espirais)
     for (let i = this.items.length - 1; i >= 0; i--) {

@@ -53,7 +53,7 @@ export function PoolModal({ roster, inPlayCounts, subtitle, chosenPowers, onClos
                         <span
                           className="tft-pool-demand"
                           data-level={status.label}
-                          title={`Em jogo: ${inPlay} · Peso relativo: ${status.pct}%`}
+                          title={`Cópias com adversários: ${inPlay} · Chance relativa: ${status.pct}%`}
                         >
                           {status.label}
                         </span>

@@ -3,7 +3,7 @@
 
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { BASE_SKILLS } from '../battle/baseSkills';
-import { COMBO_ITEM_IDS, ITEMS, type ItemId, type ItemMods } from '../battle/items';
+import { CRAFTABLE_ITEM_IDS, ITEMS, type ItemId, type ItemMods } from '../battle/items';
 
 import chineloImg from '../../../assets/tft-items/chinelo.png';
 import tijoloImg from '../../../assets/tft-items/tijolo.png';
@@ -23,6 +23,10 @@ import hdexternoImg from '../../../assets/tft-items/hdexterno.png';
 import kitferramentasImg from '../../../assets/tft-items/kitferramentas.png';
 import duplicadorImg from '../../../assets/tft-items/duplicador.png';
 import duplicadorDuploImg from '../../../assets/tft-items/duplicador_duplo.png';
+import peakImg from '../../../assets/tft-items/peak.png';
+import arquitetoscoImg from '../../../assets/tft-items/arquitetosco.png';
+import firewallImg from '../../../assets/tft-items/firewall.png';
+import atestadoImg from '../../../assets/tft-items/atestado.png';
 import removedorImg from '../../../assets/tft-items/removedor.png';
 import reforjadorImg from '../../../assets/tft-items/reforjador.png';
 
@@ -38,6 +42,10 @@ export const ITEM_IMAGE: Record<ItemId, string> = {
   linux: linuxImg,
   kipa: kipaImg,
   devorador: devoradorImg,
+  peak: peakImg,
+  arquitetosco: arquitetoscoImg,
+  firewall: firewallImg,
+  atestado: atestadoImg,
   chinelao: chinelaoImg,
   muro: muroImg,
   churrasquinho: churrasquinhoImg,
@@ -71,6 +79,11 @@ function buildStatChips(m: ItemMods): StatChip[] {
   if (m.thorns) out.push({ label: `${pct(m.thorns)} ESPINHOS`, tone: 'special' });
   if (m.regenPct) out.push({ label: `+${(m.regenPct * 100).toFixed(1).replace(/\.0$/, '')}% PV/s`, tone: 'heal' });
   if (m.stunResist) out.push({ label: `-${Math.round(m.stunResist * 100)}% STUN`, tone: 'special' });
+  if (m.spellShield) out.push({ label: 'BLOQUEIA 1 SKILL', tone: 'def' });
+  if (m.spellResist) out.push({ label: `-${Math.round(m.spellResist * 100)}% DANO SKILL`, tone: 'def' });
+  if (m.hitCap) out.push({ label: `GOLPE MÁX ${Math.round(m.hitCap * 100)}% PV`, tone: 'def' });
+  if (m.cheatDeath) out.push({ label: 'EVITA 1 MORTE', tone: 'special' });
+  if (m.climbPct) out.push({ label: `${pct(m.climbPct)} ATK/DEF a cada 4s`, tone: 'atk' });
   return out;
 }
 
@@ -130,7 +143,7 @@ export function ItemTooltip({
   // Componente: lista todas as receitas, colocando as PRONTAS PARA COMBINAR primeiro no topo!
   const recipes =
     def.kind === 'base'
-      ? COMBO_ITEM_IDS.filter((c) => (ITEMS[c].recipe as readonly ItemId[] | undefined)?.includes(id))
+      ? CRAFTABLE_ITEM_IDS.filter((c) => (ITEMS[c].recipe as readonly ItemId[] | undefined)?.includes(id))
           .map((c) => {
             const other = (ITEMS[c].recipe as readonly ItemId[]).find((r) => r !== id) ?? id;
             const ready = (inventario ?? []).filter((it) => it === other).length >= (other === id ? 2 : 1);

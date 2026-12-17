@@ -36,6 +36,7 @@ export function applyConsumableItem(opts: {
 }): ConsumableResult {
   const { consumable, itemIdx, targetUid, inPrep, uidPrefix, seed } = opts;
   if (!isConsumableItem(consumable)) return { ok: false, erro: 'Item não é consumível.' };
+  if (consumable === 'arquitetosco') return { ok: false, erro: 'O Arquitetosco é usado em cima de um item da sua bolsa.' };
 
   const boardCopy = opts.board.map((p) => ({ ...p, items: p.items ? p.items.slice() : undefined }));
   const benchCopy = opts.bench.map((b) => ({ ...b, items: b.items ? b.items.slice() : undefined }));

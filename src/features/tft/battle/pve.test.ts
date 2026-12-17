@@ -17,12 +17,13 @@ function runSim(a: PlacedPiece[], b: PlacedPiece[], seed = 101) {
 }
 
 describe('Balanceamento early-game (Tanque vs DPS) e Eventos PvE (Monstros & Dragão)', () => {
-  it('ciclo de eventos alterna a cada 3 lutas: 1-4 Monstros, 2-4 Contexto, 3-4 Dragão, 4-4 Contexto, 5-4 Dragão Ancião', () => {
+  it('ciclo completo de 5 eventos a cada 3 lutas: 1-4 Monstros, 2-4 Contexto, 3-4 Dragão, 4-4 Chão é Lava, 5-4 Hidra', () => {
     expect(stageEventFor(1)).toBe('monsters');
     expect(stageEventFor(2)).toBe('contexto');
     expect(stageEventFor(3)).toBe('dragon');
-    expect(stageEventFor(4)).toBe('contexto');
-    expect(stageEventFor(5)).toBe('dragon');
+    expect(stageEventFor(4)).toBe('lava');
+    expect(stageEventFor(5)).toBe('hydra');
+    expect(stageEventFor(6)).toBe('contexto');
   });
 
   it('early game estilo LoL: 2 carries 0★ derrubam um Tanque 0★ sem travar até Overtime', () => {
@@ -91,5 +92,39 @@ describe('Balanceamento early-game (Tanque vs DPS) e Eventos PvE (Monstros & Dra
     const halfRew = rollPveReward({ kind: 'dragon', stage: 3, won: false, enemiesKilled: 0, bossHpLostFrac: 0.6, seedKey: 'k' });
     expect(halfRew.items).toHaveLength(1);
     expect(halfRew.gold).toBe(4);
+  });
+
+  it('Estágio 5-4 MEGA BOSS Hidra Abissal alterna ataques Fogo/Gelo/Raio e solta Fúria Trielemental', () => {
+    const hydra = buildPveEncounter('hydra', 5);
+    expect(hydra.pieces).toHaveLength(1);
+    expect(hydra.enemyName).toContain('Hidra');
+
+    const team: PlacedPiece[] = [
+      { uid: 'p1', char: makeChar('p1', 'tanque', 88), stars: 2, hex: { col: 3, row: 3 } },
+      { uid: 'p2', char: makeChar('p2', 'guerreiro', 88), stars: 2, hex: { col: 1, row: 3 } },
+      { uid: 'p3', char: makeChar('p3', 'mago', 90), stars: 2, hex: { col: 0, row: 5 } },
+      { uid: 'p4', char: makeChar('p4', 'assassino', 90), stars: 2, hex: { col: 6, row: 5 } },
+      { uid: 'p5', char: makeChar('p5', 'curandeiro', 86), stars: 2, hex: { col: 4, row: 5 } },
+    ];
+    const st = createBattleState(team, hydra.pieces, 505);
+    let castTriad = false;
+    const projColors = new Set<number>();
+    for (let i = 0; i < 60 * 35 && !st.finished; i++) {
+      const evs = stepBattle(st, 1 / 60);
+      for (const e of evs) {
+        if (e.kind === 'skill-cast' && e.skillId === 'hb-pve-hydra-triad') castTriad = true;
+        if (e.kind === 'projectile') projColors.add(e.color);
+      }
+    }
+    expect(castTriad).toBe(true);
+    // Deve ter disparado os 3 elementos (Fogo, Gelo, Raio)
+    expect(projColors.has(0xff4d14)).toBe(true);
+    expect(projColors.has(0x38f2ff)).toBe(true);
+    expect(projColors.has(0xc084fc)).toBe(true);
+
+    const hydraRew = rollPveReward({ kind: 'hydra', stage: 5, won: true, enemiesKilled: 1, bossHpLostFrac: 1, fastestSlayer: true, seedKey: 'h' });
+    expect(hydraRew.gold).toBe(20); // 12g + 8g mais rápido
+    expect(hydraRew.items).toContain('duplicador_duplo');
+    expect(hydraRew.items).toHaveLength(3);
   });
 });

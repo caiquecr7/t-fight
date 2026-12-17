@@ -53,6 +53,11 @@ const PLAYER_FRONT_HEXES: HexCoord[] = [
   { col: 3, row: 3 },
   { col: 1, row: 3 },
   { col: 5, row: 3 },
+  { col: 0, row: 3 },
+  { col: 6, row: 3 },
+  { col: 3, row: 4 },
+  { col: 1, row: 4 },
+  { col: 5, row: 4 },
 ];
 
 const PLAYER_BACK_HEXES: HexCoord[] = [
@@ -61,6 +66,12 @@ const PLAYER_BACK_HEXES: HexCoord[] = [
   { col: 5, row: 5 },
   { col: 2, row: 4 },
   { col: 4, row: 4 },
+  { col: 0, row: 5 },
+  { col: 6, row: 5 },
+  { col: 2, row: 5 },
+  { col: 4, row: 5 },
+  { col: 0, row: 4 },
+  { col: 6, row: 4 },
 ];
 
 const ENEMY_FRONT_HEXES: HexCoord[] = [
@@ -69,6 +80,11 @@ const ENEMY_FRONT_HEXES: HexCoord[] = [
   { col: 3, row: 2 },
   { col: 1, row: 2 },
   { col: 5, row: 2 },
+  { col: 0, row: 2 },
+  { col: 6, row: 2 },
+  { col: 3, row: 1 },
+  { col: 1, row: 1 },
+  { col: 5, row: 1 },
 ];
 
 const ENEMY_BACK_HEXES: HexCoord[] = [
@@ -77,6 +93,12 @@ const ENEMY_BACK_HEXES: HexCoord[] = [
   { col: 5, row: 0 },
   { col: 2, row: 1 },
   { col: 4, row: 1 },
+  { col: 0, row: 0 },
+  { col: 6, row: 0 },
+  { col: 2, row: 0 },
+  { col: 4, row: 0 },
+  { col: 0, row: 1 },
+  { col: 6, row: 1 },
 ];
 
 function placeSmart(
@@ -87,17 +109,26 @@ function placeSmart(
   _level: number,
   rng: () => number,
 ): PlacedPiece[] {
-  let fi = 0;
-  let bi = 0;
-  const fallback = [...frontSlots, ...backSlots];
-  let fb = 0;
+  const used = new Set<string>();
+  const keyOf = (h: HexCoord) => `${h.col},${h.row}`;
+  const takeFirstFree = (list: HexCoord[]): HexCoord | null => {
+    for (const h of list) {
+      const k = keyOf(h);
+      if (!used.has(k)) {
+        used.add(k);
+        return h;
+      }
+    }
+    return null;
+  };
+  const allSlots = [...frontSlots, ...backSlots];
 
   return chars.map((char, idx) => {
     const isFront = char.classe === 'tanque' || char.classe === 'guerreiro';
-    let hex: HexCoord;
-    if (isFront && fi < frontSlots.length) hex = frontSlots[fi++];
-    else if (!isFront && bi < backSlots.length) hex = backSlots[bi++];
-    else hex = fallback[fb++ % fallback.length];
+    const hex =
+      (isFront ? takeFirstFree(frontSlots) : takeFirstFree(backSlots)) ??
+      takeFirstFree(allSlots) ??
+      allSlots[idx % allSlots.length];
 
     // Todas as cartas começam em 0★ (sem estrela) e evoluem via cópias na loja!
     const stars: StarLevel = 0;

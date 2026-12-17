@@ -5,7 +5,7 @@ import { effectiveStats, type ClassId } from '../../../core/classes';
 import { hashSeed, mulberry32 } from '../../../core/rng';
 import { HEX_COLS, HEX_ROWS, hexDistance, hexKey, hexToWorld, nextStepToward, sameHex, type HexCoord } from './hex';
 import type { MatchPowerMap, PowerId } from './powers';
-import { applyDamage, applyOvertimeDrain, clampShield, computeSynergies, occupiedSet, overtimeHealMult, OVERTIME_RAMP_START, OVERTIME_TIER1_PCT, OVERTIME_TIER1_SEC, OVERTIME_TIER2_PCT, OVERTIME_TIER2_SEC, STAR_ATK_MULT, STAR_DEF_MULT, STAR_HP_MULT, unitRangeOf, type BattlePowerEvent, type CombatUnit, type PlacedPiece, type TeamSide, type TftBattleState, type VfxEvent } from './types';
+import { applyBurn, applyDamage, applyOvertimeDrain, clampShield, computeSynergies, occupiedSet, overtimeHealMult, OVERTIME_RAMP_START, OVERTIME_TIER1_PCT, OVERTIME_TIER1_SEC, OVERTIME_TIER2_PCT, OVERTIME_TIER2_SEC, STAR_ATK_MULT, STAR_DEF_MULT, STAR_HP_MULT, unitRangeOf, type BattlePowerEvent, type CombatUnit, type PlacedPiece, type TeamSide, type TftBattleState, type VfxEvent } from './types';
 import { baseSkillFor } from './baseSkills';
 import { itemSkillOverride, sumItemMods } from './items';
 import { pveStatsFor } from './pve';
@@ -98,22 +98,25 @@ export function createBattleState(
         regenTimer: 0,
         regenHps: 0,
         regenAcc: 0,
+        damageDealt: 0,
       };
     }
 
     const base = effectiveStats(p.char.classe, p.char.ovr);
     let maxHp = Math.round((260 + base.vida * 54) * 1.35 * STAR_HP_MULT[p.stars]);
-    if (p.char.classe === 'assassino') maxHp = Math.round(maxHp * 0.88);
+    if (p.char.classe === 'assassino') maxHp = Math.round(maxHp * 0.96);
+    if (p.char.classe === 'guerreiro') maxHp = Math.round(maxHp * 1.04);
     let atk = Math.round((32 + base.ataque * 7.8) * STAR_ATK_MULT[p.stars]);
     let def = Math.round((12 + base.defesa * 3.8) * STAR_DEF_MULT[p.stars] * (p.char.classe === 'tanque' ? 1.12 : 1));
     const spd = Math.max(0.55, Math.min(1.55, 0.65 + base.velocidade * 0.085));
-    let critChance = p.char.classe === 'assassino' ? 0.25 : 0.14;
+    let critChance = p.char.classe === 'assassino' ? 0.28 : 0.14;
     let critMult = 1.5;
     let startMana = 10;
     let shield = 0;
     let spellPower = 1;
     let healPower = 1;
-    let attackSpeedMult = 1;
+    let attackSpeedMult = p.char.classe === 'guerreiro' ? 1.06 : 1;
+    let baseLifesteal = 0;
 
     // Aplica sinergias ativas do time (patamares 2 / 4 / 6)
     const tankTier = syn.get('tanque') ?? 0;
@@ -123,8 +126,9 @@ export function createBattleState(
     }
     const warTier = syn.get('guerreiro') ?? 0;
     if (warTier > 0 && p.char.classe === 'guerreiro') {
-      atk = Math.round(atk * (warTier === 3 ? 1.5 : warTier === 2 ? 1.3 : 1.15));
-      if (warTier === 3) attackSpeedMult *= 1.1;
+      atk = Math.round(atk * (warTier === 3 ? 1.48 : warTier === 2 ? 1.3 : 1.15));
+      attackSpeedMult *= warTier === 3 ? 1.2 : warTier === 2 ? 1.12 : 1.06;
+      baseLifesteal += warTier === 3 ? 0.18 : warTier === 2 ? 0.12 : 0.06;
     }
     const assTier = syn.get('assassino') ?? 0;
     if (assTier > 0 && p.char.classe === 'assassino') {
@@ -134,7 +138,7 @@ export function createBattleState(
     const mageTier = syn.get('mago') ?? 0;
     if (mageTier > 0 && p.char.classe === 'mago') {
       startMana += mageTier === 3 ? 30 : mageTier === 2 ? 20 : 10;
-      spellPower = mageTier === 3 ? 1.8 : mageTier === 2 ? 1.45 : 1.2;
+      spellPower = mageTier === 3 ? 1.65 : mageTier === 2 ? 1.4 : 1.18;
     }
     const healTier = syn.get('curandeiro') ?? 0;
     if (healTier > 0 && p.char.classe === 'curandeiro') {
@@ -182,14 +186,22 @@ export function createBattleState(
       range: unitRangeOf(p.char.classe),
       attackInterval: 1 / (spd * attackSpeedMult),
       critChance: Math.min(0.85, critChance),
-      critMult: Math.min(1.9, critMult),
+      critMult: Math.min(2.25, critMult),
       spellPower,
       healPower,
       items: p.items ? p.items.slice() : [],
-      itemLifesteal: im.lifesteal,
+      itemLifesteal: Math.min(0.55, baseLifesteal + im.lifesteal),
       itemThorns: im.thorns,
       itemRegen: im.regenPct,
       stunResist: im.stunResist,
+      spellResist: im.spellResist,
+      hitCap: im.hitCap,
+      spellShields: im.spellShield ? 1 : 0,
+      cheatDeaths: im.cheatDeath ? 1 : 0,
+      climbPct: im.climbPct,
+      climbStacks: 0,
+      climbAtk: Math.round(atk * im.climbPct),
+      climbDef: Math.round(def * im.climbPct),
       cooldown: 0.35 + rng() * 0.25,
       facing: team === 0 ? Math.PI : 0,
       alive: true,
@@ -221,13 +233,27 @@ export function createBattleState(
       regenTimer: 0,
       regenHps: 0,
       regenAcc: 0,
+      damageDealt: 0,
     };
+  };
+
+  const seenUids = new Set<string>();
+  const ensureUniqueUid = (unit: CombatUnit): CombatUnit => {
+    let uid = unit.uid;
+    if (seenUids.has(uid)) {
+      let n = 1;
+      while (seenUids.has(`${uid}#${n}`)) n++;
+      uid = `${uid}#${n}`;
+      unit.uid = uid;
+    }
+    seenUids.add(uid);
+    return unit;
   };
 
   return {
     units: [
-      ...playerPieces.map((p) => buildUnit(p, 0, pSyn, playerPowers)),
-      ...enemyPieces.map((p) => buildUnit(p, 1, eSyn, enemyPowers)),
+      ...playerPieces.map((p) => ensureUniqueUid(buildUnit(p, 0, pSyn, playerPowers))),
+      ...enemyPieces.map((p) => ensureUniqueUid(buildUnit(p, 1, eSyn, enemyPowers))),
     ],
     elapsed: 0,
     finished: false,
@@ -341,6 +367,13 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
     // Morte Súbita total (após 90s): escudo murcha e todos perdem PV por segundo
     applyOvertimeDrain(state, u, dt);
     if (!u.alive) continue;
+    // Peak: sobe um degrau a cada 4s de luta
+    if (u.climbPct && (u.climbStacks ?? 0) < 5 && state.elapsed >= ((u.climbStacks ?? 0) + 1) * 4) {
+      u.climbStacks = (u.climbStacks ?? 0) + 1;
+      u.atk += u.climbAtk ?? 0;
+      u.def += u.climbDef ?? 0;
+      state.events.push({ kind: 'status-tag', x: u.x, z: u.z, text: `🏔️ ${u.climbStacks}/5`, color: '#7dd3fc' });
+    }
     clampShield(u);
     if (u.stunTimer > 0) u.stunTimer = Math.max(0, u.stunTimer - dt);
     if (u.hasteTimer > 0) {
@@ -489,7 +522,14 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
     u.attackCount += 1;
 
     const crit = state.rng() < u.critChance;
-    const raw = u.atk * (crit ? u.critMult : 1);
+    // Passiva de Guerreiro: a cada 3º ataque básico desfere um Golpe Pesado (122% ATK + 3 de mana extra)!
+    const isWarriorHeavy = u.char.classe === 'guerreiro' && u.attackCount % 3 === 0;
+    if (isWarriorHeavy) {
+      u.mana = Math.min(u.maxMana, u.mana + 3);
+    }
+    // Assassino executa melhor alvos enfraquecidos (<45% PV)
+    const assassinExec = u.char.classe === 'assassino' && target.hp / Math.max(1, target.maxHp) < 0.45 ? 1.22 : 1;
+    const raw = u.atk * (crit ? u.critMult : 1) * (isWarriorHeavy ? 1.22 : 1) * assassinExec;
     const isMagic = u.char.classe === 'mago';
     const dx = target.x - u.x;
     const dz = target.z - u.z;
@@ -501,20 +541,54 @@ export function stepBattle(state: TftBattleState, dt: number): VfxEvent[] {
 
     if (u.range === 1) {
       const dmg = applyDamage(state, target, raw, { crit, magic: false, attacker: u });
-      state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: target.uid, crit, heavy: false, dmg });
+      state.events.push({ kind: 'melee-hit', fromUid: u.uid, toUid: target.uid, crit, heavy: isWarriorHeavy, dmg });
     } else {
       const isDragon = u.char.id.startsWith('pve-dragao');
+      const isHydra = u.char.id.startsWith('pve-hidra');
+      const hydraElem = u.attackCount % 3; // 1 = Fogo, 2 = Gelo, 0 = Raio
+      const projColor = isHydra
+        ? hydraElem === 1
+          ? 0xff4d14
+          : hydraElem === 2
+            ? 0x38f2ff
+            : 0xc084fc
+        : isDragon
+          ? crit
+            ? 0xffd43b
+            : 0xff5a14
+          : isMagic
+            ? crit
+              ? 0xff4fd8
+              : 0x38f2ff
+            : 0x5ef278;
       state.events.push({
         kind: 'projectile',
         fromX: u.x,
         fromZ: u.z,
         toX: target.x,
         toZ: target.z,
-        color: isDragon ? (crit ? 0xffd43b : 0xff5a14) : isMagic ? (crit ? 0xff4fd8 : 0x38f2ff) : 0x5ef278,
-        isCrit: crit || isDragon,
+        color: projColor,
+        isCrit: crit || isDragon || isHydra,
         isMagic,
       });
-      applyDamage(state, target, raw * (isMagic ? u.spellPower : 1), { crit, magic: isMagic, attacker: u });
+      // Mago: poder mágico amplifica suas HABILIDADES, não o ataque básico à distância (88% ATK no auto-attack)!
+      const rangedDmg = isMagic && !isDragon && !isHydra ? raw * 0.88 : raw;
+      applyDamage(state, target, rangedDmg, { crit, magic: isMagic, attacker: u });
+      // Hidra: cada ataque básico aplica efeito do elemento da cabeça que atacou!
+      if (isHydra && target.alive) {
+        if (hydraElem === 1) {
+          applyBurn(target, 2.2, Math.round(u.atk * 0.28));
+        } else if (hydraElem === 2) {
+          target.slowTimer = Math.max(target.slowTimer, 2.2);
+        } else {
+          // Raio salta em um segundo inimigo próximo!
+          const chain = enemies.find((e) => e.alive && e.uid !== target.uid && hexDistance(target.hex, e.hex) <= 2);
+          if (chain) {
+            state.events.push({ kind: 'lightning', x: chain.x, z: chain.z, color: 0xc084fc });
+            applyDamage(state, chain, raw * 0.55, { crit: false, magic: true, attacker: u });
+          }
+        }
+      }
     }
   }
 

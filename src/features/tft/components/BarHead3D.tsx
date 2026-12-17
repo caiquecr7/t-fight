@@ -58,8 +58,8 @@ export function BarHead3D({
 }: Props) {
   const avatarMap = useContext(AvatarContext);
   const avatarVal = avatarMap[playerId] ?? '';
-  const hasPhoto = avatarVal.startsWith('data:');
-  const emojiBadge = !hasPhoto && avatarVal ? avatarVal : '';
+  // No bar todo mundo é só a carinha: foto de perfil não entra, emoji vira o selo do canto.
+  const emojiBadge = avatarVal.startsWith('data:') ? '' : avatarVal;
   const pal = HEAD_PALETTES[seatIndex % HEAD_PALETTES.length];
 
   const mx = Math.max(-1.5, Math.min(1.5, moveX || 0));
@@ -99,17 +99,12 @@ export function BarHead3D({
         <div className="tft-ld-head3d__back" />
 
         <div className="tft-ld-head3d__face">
-          {hasPhoto ? (
-            <img src={avatarVal} alt={nome} className="tft-ld-head3d__photo" />
-          ) : (
-            <div className="tft-ld-head3d__skin" />
-          )}
+          <div className="tft-ld-head3d__skin" />
 
           <svg
             className="tft-ld-head3d__features"
             viewBox="0 0 100 100"
             aria-hidden="true"
-            style={{ opacity: hasPhoto && careta === 'normal' && Math.hypot(ex, ey) < 0.12 ? 0.22 : 1 }}
           >
             {/* SOBRANCELHAS */}
             {careta === 'accuse' ? (

@@ -425,8 +425,8 @@ export const SUPER_POWERS: Record<PowerId, SuperPowerDef> = {
     id: 'ass-tempestade-ninja',
     classe: 'assassino',
     icon: '🌩️',
-    nome: 'Tempestade Ninja',
-    desc: 'Faz cair relâmpagos críticos em 4 inimigos e ganha +80% vel. ataque por 4,5s!',
+    nome: 'Shuriken Colossal',
+    desc: 'Um shuriken gigante varre o campo cortando TODOS os inimigos e dá +80% vel. ataque por 4,5s!',
     tag: 'RAIOS',
   },
   'ass-lamina-noturna': {

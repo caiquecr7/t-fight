@@ -2,6 +2,7 @@
 // Tabuleiro hexagonal 3D iluminado, cartas-totem 3D com fotos reais, VFX 3D (Rasengan, cura, impactos, escudo),
 // barras de vida/mana projetadas em 2D sem lag e Drag & Drop direto nos hexágonos.
 
+import { curaLuz, disparo, golpe, relampago } from './heroAtaque';
 import * as THREE from 'three';
 import arenaTiUrl from '../../../assets/tft-arenas/arena-ti-montadoras.jpg';
 import type { Character } from '../../../core/characters';
@@ -12,11 +13,13 @@ import { animateMonsterRig, createMonsterRig, disposeMonsterRig, type MonsterRig
 import { pveRoleOf } from '../battle/pve';
 import {
   applyPowerChoice,
+  extractTeamDamageRecap,
   stepBattle,
   type PlacedPiece,
   type StarLevel,
   type TeamSide,
   type TftBattleState,
+  type UnitDamageEntry,
   type VfxEvent,
 } from '../battle/engine';
 import {
@@ -32,11 +35,14 @@ import {
 } from '../battle/hex';
 import { SUPER_POWERS, type PowerId } from '../battle/powers';
 import { skillAnimOf } from '../battle/baseSkills';
+import type { BaseSkillId } from '../battle/baseSkills';
 import { playBaseFx } from './baseFx';
 import { playSuperFx } from './superFx';
 import { ITEMS, type ItemId } from '../battle/items';
 import { ITEM_IMAGE } from '../components/ItemVisuals';
 import { attachShieldOutline, attachStarOutline, createHexShieldMesh, VfxManager, type HexShieldVisual, type KiAuraVisual, type ShieldOutlineVisual } from './vfx';
+
+const UNIT_SCALE = 0.78;
 
 interface TotemVisual {
   uid: string;
@@ -106,6 +112,15 @@ const TOTEM_GROUND_RING_GEO = (() => {
   return g;
 })();
 // Cilindro invisível que envolve o boneco (ajustado para não invadir o hexágono vizinho!)
+/** Só o que é desenho "de verdade" conta no clique: auras, brilhos e peças escondidas não roubam o boneco vizinho. */
+function isSolidHit(obj: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = obj; o; o = o.parent) if (!o.visible) return false;
+  if (!(obj instanceof THREE.Mesh)) return false;
+  const mat = (Array.isArray(obj.material) ? obj.material[0] : obj.material) as THREE.Material;
+  if (mat instanceof THREE.ShaderMaterial || mat.blending === THREE.AdditiveBlending || mat.side === THREE.BackSide) return false;
+  return !mat.transparent || mat.opacity >= 0.5;
+}
+
 const TOTEM_HITBOX_GEO = new THREE.CylinderGeometry(0.58, 0.66, 2.3, 10);
 const TOTEM_HITBOX_MAT = new THREE.MeshBasicMaterial({
   transparent: true,
@@ -172,7 +187,7 @@ export interface ArenaCallbacks {
   onBoardDropClient?: (uid: string, clientX: number, clientY: number) => boolean;
   onMoveBoardPiece: (uid: string, toHex: HexCoord) => void;
   onSendToBench: (uid: string) => void;
-  onBattleEnd: (winner: TeamSide) => void;
+  onBattleEnd: (winner: TeamSide, recap0?: UnitDamageEntry[], recap1?: UnitDamageEntry[]) => void;
   onBattleTick?: (elapsed: number, alive0: number, alive1: number) => void;
   onOvertime?: (tier: 1 | 2, bonusPct: number, atSec: number) => void;
   /** Passou o mouse num item equipado na barra de uma carta; null = saiu. */
@@ -265,7 +280,7 @@ export class Arena3D {
   private fxTimers: Array<{ t: number; fn: () => void }> = [];
   /** Acumulador por unidade para as baforadas dos status persistentes (queimadura, veneno, sangramento). */
   private statusFxAcc = new Map<string, number>();
-  private baseCamPos = new THREE.Vector3(0, 16.5, 22.5);
+  private baseCamPos = new THREE.Vector3(0, 18.6, 20.6);
   private baseCamLook = new THREE.Vector3(0, 0, 2.0);
 
   private resizeObserver: ResizeObserver;
@@ -501,10 +516,20 @@ export class Arena3D {
   private createTotem(uid: string, char: Character, stars: StarLevel, team: TeamSide): TotemVisual {
     const group = new THREE.Group();
     const pveRole = pveRoleOf(char.id);
-    const scale = pveRole ? 1.0 : stars === 3 ? 1.28 : stars === 2 ? 1.18 : stars === 1 ? 1.08 : 0.98;
+    // Heróis menores para o tabuleiro respirar (monstros PvE e a vitrine de skins seguem no tamanho cheio).
+    const scale = pveRole ? 1.0 : (stars === 3 ? 1.28 : stars === 2 ? 1.18 : stars === 1 ? 1.08 : 0.98) * UNIT_SCALE;
     group.scale.setScalar(scale);
 
-    const teamColor = pveRole === 'dragon' ? 0xff6b1a : pveRole === 'golem' ? 0xf59e0b : team === 0 ? 0x38bdf8 : 0xff3b5c;
+    const teamColor =
+      pveRole === 'hydra'
+        ? 0xc084fc
+        : pveRole === 'dragon'
+          ? 0xff6b1a
+          : pveRole === 'golem'
+            ? 0xf59e0b
+            : team === 0
+              ? 0x38bdf8
+              : 0xff3b5c;
 
     // Sombra suave de contato no chão (geometria e material compartilhados!)
     if (!sharedContactShadowMat) {
@@ -516,7 +541,8 @@ export class Arena3D {
     }
     const shadowMesh = new THREE.Mesh(TOTEM_SHADOW_GEO, sharedContactShadowMat);
     shadowMesh.position.y = 0.02;
-    if (pveRole === 'dragon') shadowMesh.scale.setScalar(2.45);
+    if (pveRole === 'hydra') shadowMesh.scale.setScalar(3.1);
+    else if (pveRole === 'dragon') shadowMesh.scale.setScalar(2.45);
     else if (pveRole === 'golem') shadowMesh.scale.setScalar(1.45);
     group.add(shadowMesh);
 
@@ -549,7 +575,7 @@ export class Arena3D {
     let rig: ChibiRig | null = null;
     let monsterRig: MonsterRig | null = null;
     let cardPivot: THREE.Group;
-    let barHeight = 2.38;
+    let barHeight = 2.3 * scale;
 
     if (pveRole) {
       monsterRig = createMonsterRig(pveRole, char.id);
@@ -566,8 +592,9 @@ export class Arena3D {
 
     // Hitbox cilíndrica invisível cobrindo dos pés até o topo da cabeça/chapéu (pega clique em qualquer parte do boneco!)
     const hitbox = new THREE.Mesh(TOTEM_HITBOX_GEO, TOTEM_HITBOX_MAT);
-    hitbox.position.y = pveRole === 'dragon' ? 2.2 : this.galleryMode ? 1.28 : 1.12;
-    if (pveRole === 'dragon') hitbox.scale.set(2.1, 1.5, 2.1);
+    hitbox.position.y = pveRole === 'hydra' ? 2.1 : pveRole === 'dragon' ? 2.2 : this.galleryMode ? 1.28 : 1.12;
+    if (pveRole === 'hydra') hitbox.scale.set(2.8, 1.8, 2.8);
+    else if (pveRole === 'dragon') hitbox.scale.set(2.1, 1.5, 2.1);
     else if (pveRole === 'golem') hitbox.scale.set(1.4, 1.2, 1.4);
     hitbox.userData = { unitUid: uid };
     group.add(hitbox);
@@ -587,7 +614,12 @@ export class Arena3D {
 
     // Barra DOM projetada (Ícone colorido da Classe + Estrelas + Nome + HP + Escudo + Mana)
     const barEl = document.createElement('div');
-    const bossCls = pveRole === 'dragon' ? ' tft-unitbar--boss' : pveRole === 'golem' ? ' tft-unitbar--miniboss' : '';
+    const bossCls =
+      pveRole === 'hydra' || pveRole === 'dragon'
+        ? ' tft-unitbar--boss'
+        : pveRole === 'golem'
+          ? ' tft-unitbar--miniboss'
+          : '';
     barEl.className = `tft-unitbar tft-unitbar--${team === 0 ? 'ally' : 'enemy'}${bossCls}`;
     const chev = Array.from({ length: stars }, (_, i) => `<path d="M2 ${10 - i * 3.4} L6 ${7.4 - i * 3.4} L10 ${10 - i * 3.4}"/>`).join('');
     const starsHtml = !pveRole && stars > 0
@@ -596,6 +628,7 @@ export class Arena3D {
     barEl.innerHTML = `
       <div class="tft-unitbar__top">
         <span class="tft-unitbar__cls" data-classe="${char.classe}" title="${CLASSES[char.classe].nome}">${CLASS_SVG[char.classe]}</span>
+        ${pveRole ? '' : `<span class="tft-unitbar__ovr">${char.ovr}</span>`}
         <span class="tft-unitbar__name">${char.nome}</span>
       </div>
       <div class="tft-unitbar__hprow">
@@ -772,6 +805,40 @@ export class Arena3D {
 
   /** Inicia o combate em tempo real na arena 3D (reaproveitando os totens da preparação sem travar!). */
   /** Escolha de Super Poder ★★★ feita com a luta em andamento (modo local): vale na hora. */
+  /** Vitrine de skills (/vitrine): dispara o visual de uma skill do 1º aliado nos inimigos, `vezes` seguidas. */
+  public previewSkill(id: string, superPoder: boolean, vezes = 1) {
+    const todos = [...this.totems.values()].map((t) => t.group.position);
+    const [eu, ...alvos] = todos;
+    if (!eu || alvos.length === 0) return;
+    for (let i = 0; i < vezes; i++) {
+      this.fxTimers.push({
+        t: i * 0.18,
+        fn: () => {
+          const a = alvos[i % alvos.length];
+          const base = { uid: 'vitrine', x: eu.x, z: eu.z, tx: a.x, tz: a.z };
+          this.handleVfxEvent(
+            superPoder
+              ? { ...base, kind: 'super-cast', powerId: id as PowerId, tier: 'lendario', radius: 3 }
+              : { ...base, kind: 'skill-cast', skillId: id as BaseSkillId, stars: 2, pts: [a, ...alvos.filter((p) => p !== a)].map((p) => [p.x, p.z] as const) },
+          );
+        },
+      });
+    }
+  }
+
+  /** Vitrine: mostra um ataque básico, raio ou cura usando os dois primeiros bonecos. */
+  public previewAttack(tipo: 'guerreiro' | 'tanque' | 'assassino' | 'mago' | 'curandeiro' | 'raio' | 'cura') {
+    const [eu, alvo] = [...this.totems.values()].map((t) => t.group.position);
+    if (!eu || !alvo) return;
+    const de = [eu.x, eu.z] as const;
+    const ate = [alvo.x, alvo.z] as const;
+    if (tipo === 'raio') relampago(this.vfx.hero, ate, 0xffd43b);
+    else if (tipo === 'cura') curaLuz(this.vfx.hero, de, ate);
+    else if (tipo === 'mago') disparo(this.vfx.hero, de, ate, 0x38f2ff, true, false);
+    else if (tipo === 'curandeiro') disparo(this.vfx.hero, de, ate, 0x5ef278, false, false);
+    else golpe(this.vfx.hero, ate, tipo, false);
+  }
+
   public applyPowerChoice(team: TeamSide, charId: string, powerId: PowerId) {
     if (this.battleState) applyPowerChoice(this.battleState, team, charId, powerId);
   }
@@ -809,6 +876,8 @@ export class Arena3D {
         existing.group.scale.setScalar(existing.baseScale);
         existing.group.position.set(vx(u.x), 0, vz(u.z));
         existing.currentFacing = vf(u.facing);
+        existing.cardPivot.position.y = this.galleryMode ? 0.2 : 0.02;
+        existing.cardPivot.rotation.set(0, existing.currentFacing, 0);
         existing.shield.mesh.visible = u.shield > 0 && !existing.shieldOutline;
         existing.shieldOutline?.setVisible(u.shield > 0);
         this.applyUnitItems(existing, u.items);
@@ -849,43 +918,54 @@ export class Arena3D {
     });
   }
 
-  /** Detecta qual boneco está sob o cursor (usando hitbox cilíndrica do corpo inteiro + fallback pelo hexágono em prep). */
+  /**
+   * Detecta qual boneco está sob o cursor, na ordem do que o jogador enxerga:
+   * 1) o desenho do boneco sob o mouse (o da frente, se houver sobreposição);
+   * 2) a casa onde ele está parado (clique na base, só na preparação);
+   * 3) a folga em volta (hitbox): ganha quem tiver o centro mais perto do cursor, não quem está na frente.
+   */
   private pickTotem(
     ndc: THREE.Vector2,
     opts?: { excludeUid?: string; alliesOnly?: boolean; allowHexFallback?: boolean },
   ): TotemVisual | null {
     this.raycaster.setFromCamera(ndc, this.camera);
-    const hitboxes: THREE.Object3D[] = [];
-    for (const t of this.totems.values()) {
-      if (!t.group.visible) continue;
-      if (opts?.excludeUid && t.uid === opts.excludeUid) continue;
-      if (opts?.alliesOnly && t.team !== 0) continue;
-      hitboxes.push(t.hitbox);
-    }
-    const hits = this.raycaster.intersectObjects(hitboxes, false);
-    if (hits.length > 0) {
-      const uid = hits[0].object.userData.unitUid as string | undefined;
-      if (uid) {
-        const found = this.totems.get(uid);
-        if (found) return found;
+    const candidates = [...this.totems.values()].filter(
+      (t) => t.group.visible && !(opts?.excludeUid && t.uid === opts.excludeUid) && !(opts?.alliesOnly && t.team !== 0),
+    );
+
+    let best: TotemVisual | null = null;
+    let bestDist = Infinity;
+    for (const t of candidates) {
+      if (!t.rig) continue;
+      const hit = this.raycaster.intersectObject(t.rig.root, true).find((h) => isSolidHit(h.object));
+      if (hit && hit.distance < bestDist) {
+        best = t;
+        bestDist = hit.distance;
       }
     }
+    if (best) return best;
+
     // Fallback em prep: se clicou na borda/base do hex onde o boneco está parado, seleciona ele também!
     if (opts?.allowHexFallback && this.mode === 'prep') {
       const hit = new THREE.Vector3();
       if (this.raycaster.ray.intersectPlane(this.groundPlane, hit)) {
         const hex = worldToHex(hit.x, hit.z);
-        if (hex) {
-          for (const t of this.totems.values()) {
-            if (!t.group.visible || !t.homeHex) continue;
-            if (opts?.excludeUid && t.uid === opts.excludeUid) continue;
-            if (opts?.alliesOnly && t.team !== 0) continue;
-            if (sameHex(t.homeHex, hex)) return t;
-          }
-        }
+        const onHex = hex && candidates.find((t) => t.homeHex && sameHex(t.homeHex, hex));
+        if (onHex) return onHex;
       }
     }
-    return null;
+
+    const center = new THREE.Vector3();
+    for (const t of candidates) {
+      if (this.raycaster.intersectObject(t.hitbox, false).length === 0) continue;
+      t.hitbox.getWorldPosition(center);
+      const dist = this.raycaster.ray.distanceSqToPoint(center);
+      if (dist < bestDist) {
+        best = t;
+        bestDist = dist;
+      }
+    }
+    return best;
   }
 
   /**
@@ -981,9 +1061,9 @@ export class Arena3D {
       if (!this.draggingUid) {
         const hoveredTotem = this.pickTotem(ndc, { allowHexFallback: false });
         dom.style.cursor = hoveredTotem && this.mode === 'prep' && hoveredTotem.team === 0 ? 'grab' : 'default';
+        this.hoveredUnitUid = hoveredTotem?.uid ?? null;
         if (this.callbacks.onHoverUnit) {
           if (hoveredTotem) {
-            this.hoveredUnitUid = hoveredTotem.uid;
             this.callbacks.onHoverUnit({
               char: hoveredTotem.char,
               stars: hoveredTotem.stars,
@@ -992,8 +1072,7 @@ export class Arena3D {
               x: e.clientX,
               y: e.clientY,
             });
-          } else if (this.hoveredUnitUid !== null) {
-            this.hoveredUnitUid = null;
+          } else {
             this.callbacks.onHoverUnit(null);
           }
         }
@@ -1124,23 +1203,11 @@ export class Arena3D {
             mago: 'crit-mago',
             curandeiro: 'crit-curandeiro',
           };
-          if (cls === 'assassino' && (ev.crit || ev.heavy)) {
-            // Corte seco em X sem raio (raio fica exclusivo do Mago!)
-            this.vfx.spawnSlash(tx, tz, 0xc084fc, true);
-            this.vfx.spawnSlash(tx, tz, 0xff2d55, false);
-            this.vfx.spawnSparks(tx, 1.0, tz, 0xf43f5e, 14, 5.2);
-            this.shakeTime = Math.max(this.shakeTime, 0.22);
-            playSound(critSfx.assassino);
-          } else if (cls === 'assassino') {
-            this.vfx.spawnSlash(tx, tz, 0xc084fc, false);
-            playSound('lance');
-          } else if (ev.crit || ev.heavy) {
-            this.vfx.spawnSlash(tx, tz, cls === 'tanque' ? 0x38bdf8 : 0xffd43b, true);
-            this.vfx.spawnSparks(tx, 1.0, tz, 0xff4d4d, 12, 4.6);
+          golpe(this.vfx.hero, [tx, tz], cls, Boolean(ev.crit || ev.heavy));
+          if (ev.crit || ev.heavy) {
             this.shakeTime = Math.max(this.shakeTime, 0.22);
             playSound(critSfx[cls]);
           } else {
-            this.vfx.spawnSlash(tx, tz, 0xff8c42, false);
             playSound('lance');
           }
           if (target.shield > 0) {
@@ -1151,10 +1218,7 @@ export class Arena3D {
         break;
       }
       case 'projectile': {
-        this.vfx.spawnArcaneComet(ev.fromX * flip, ev.fromZ * flip, ev.toX * flip, ev.toZ * flip, ev.color, {
-          big: false,
-          crit: ev.isCrit,
-        });
+        disparo(this.vfx.hero, [ev.fromX * flip, ev.fromZ * flip], [ev.toX * flip, ev.toZ * flip], ev.color, ev.isMagic, ev.isCrit);
         if (ev.isCrit) {
           playSound(ev.isMagic ? 'crit-mago' : 'crit-curandeiro');
         } else if (ev.isMagic) {
@@ -1175,13 +1239,13 @@ export class Arena3D {
         break;
       }
       case 'lightning': {
-        this.vfx.spawnLightningStrike(ev.x * flip, ev.z * flip, ev.color);
+        relampago(this.vfx.hero, [ev.x * flip, ev.z * flip], ev.color);
         this.shakeTime = Math.max(this.shakeTime, 0.2);
         playSound('magia-critico-impacto');
         break;
       }
       case 'heal-beam': {
-        this.vfx.spawnHeal(ev.fromX * flip, ev.fromZ * flip, ev.toX * flip, ev.toZ * flip);
+        curaLuz(this.vfx.hero, [ev.fromX * flip, ev.fromZ * flip], [ev.toX * flip, ev.toZ * flip]);
         playSound('cura');
         break;
       }
@@ -1330,12 +1394,14 @@ export class Arena3D {
 
   private updateHexHighlights() {
     const pal = ARENA_PALETTE;
-    const showDropZones = this.mode === 'prep' && (Boolean(this.draggingUid && this.isDraggingMoved) || this.externalHighlight);
-    for (const { mesh, ring, coord, baseColor } of this.hexMeshes.values()) {
+    // O grid só aparece enquanto o jogador está segurando um boneco (do campo, do banco ou da loja).
+    const showDropZones = this.mode === 'prep' && (Boolean(this.draggingUid) || this.externalHighlight);
+    for (const { mesh, ring, coord } of this.hexMeshes.values()) {
       const mat = mesh.material as THREE.MeshBasicMaterial;
       const rMat = ring.material as THREE.MeshBasicMaterial;
       const isMine = isPlayerHex(coord);
       const isHovered = this.hoveredHex && sameHex(this.hoveredHex, coord);
+      mesh.visible = ring.visible = showDropZones && isMine;
 
       if (showDropZones && isMine) {
         if (isHovered) {
@@ -1349,22 +1415,6 @@ export class Arena3D {
           rMat.color.setHex(pal.playerRing);
           rMat.opacity = 0.72;
         }
-      } else if (this.mode === 'prep' && isHovered && isMine) {
-        mat.color.setHex(pal.playerRing);
-        mat.opacity = 0.22;
-        rMat.color.setHex(0xfff3a1);
-        rMat.opacity = 0.85;
-      } else if (this.mode === 'combat') {
-        // Durante o combate, hexágonos ficam super sutis igual TFT Mobile para o cenário brilhar!
-        mat.color.setHex(baseColor);
-        mat.opacity = 0.03;
-        rMat.color.setHex(isMine ? pal.playerRing : pal.enemyRing);
-        rMat.opacity = 0.16;
-      } else {
-        mat.color.setHex(baseColor);
-        mat.opacity = isMine ? 0.12 : 0.05;
-        rMat.color.setHex(isMine ? pal.playerRing : pal.enemyRing);
-        rMat.opacity = isMine ? 0.45 : 0.22;
       }
     }
   }
@@ -1411,7 +1461,9 @@ export class Arena3D {
         const reportedWinner: TeamSide = this.flipCombatView
           ? (this.battleState.winner === 0 ? 1 : 0)
           : this.battleState.winner;
-        this.callbacks.onBattleEnd(reportedWinner);
+        const r0 = extractTeamDamageRecap(this.battleState, this.flipCombatView ? 1 : 0);
+        const r1 = extractTeamDamageRecap(this.battleState, this.flipCombatView ? 0 : 1);
+        this.callbacks.onBattleEnd(reportedWinner, r0, r1);
       }
     }
 
@@ -1504,6 +1556,7 @@ export class Arena3D {
           this.projVec.set(t.group.position.x, t.group.position.y + t.barHeight, t.group.position.z);
           const pos = this.projectToScreen(this.projVec);
           t.barEl.style.display = pos.visible ? 'flex' : 'none';
+          t.barEl.classList.toggle('tft-unitbar--hover', this.hoveredUnitUid === t.uid);
           t.barEl.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
         }
       }
@@ -1525,6 +1578,10 @@ export class Arena3D {
           continue;
         }
 
+        // Garante que nenhuma unidade viva fique presa invisível ou encolhida após reutilização de totem!
+        t.group.visible = true;
+        t.group.scale.setScalar(t.baseScale);
+
         // Salto / passo
         const hopY = u.moveTo ? Math.sin(u.moveProgress * Math.PI) * u.leapHeight : 0;
         // Progresso normalizado do ataque básico (3 tempos) e da Ultimate / Super Poder ★★★
@@ -1544,7 +1601,10 @@ export class Arena3D {
             lungeAmt = -recoilCurve * 0.16;
           }
         }
-        t.group.position.set((u.x + u.lungeDirX * lungeAmt) * flip, hopY, (u.z + u.lungeDirZ * lungeAmt) * flip);
+        const safeX = Number.isFinite(u.x) ? u.x : 0;
+        const safeZ = Number.isFinite(u.z) ? u.z : 0;
+        const safeHop = Number.isFinite(hopY) ? hopY : 0;
+        t.group.position.set((safeX + u.lungeDirX * lungeAmt) * flip, safeHop, (safeZ + u.lungeDirZ * lungeAmt) * flip);
 
         // Gira suavemente o corpo inteiro para encarar o inimigo/alvo (pelo caminho angular mais curto!)
         const targetFacing = this.flipCombatView ? u.facing + Math.PI : u.facing;
@@ -1558,6 +1618,7 @@ export class Arena3D {
           animateMonsterRig(t.monsterRig, this.clockElapsed, u.uid.charCodeAt(u.uid.length - 1), {
             walking: Boolean(u.moveTo),
             attackProgress,
+            attackCount: u.attackCount,
             castGlow: u.castGlow,
             castProgress,
             hitFlash: u.hitFlash,
@@ -1627,6 +1688,7 @@ export class Arena3D {
         this.projVec.set(t.group.position.x, t.group.position.y + t.barHeight, t.group.position.z);
         const pos = this.projectToScreen(this.projVec);
         t.barEl.style.display = pos.visible ? 'flex' : 'none';
+        t.barEl.classList.toggle('tft-unitbar--hover', this.hoveredUnitUid === t.uid);
         t.barEl.style.transform = `translate(-50%, -100%) translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
       }
     }

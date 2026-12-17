@@ -54,9 +54,9 @@ export const SYNERGY_INFO: Record<
   },
   guerreiro: {
     thresholds: [2, 4, 6],
-    desc1: '+15% ataque para Guerreiros',
-    desc2: '+30% ataque para Guerreiros',
-    desc3: '+50% ataque e +10% vel. de ataque',
+    desc1: '+15% ataque, +6% roubo de vida e +6% vel. de ataque',
+    desc2: '+30% ataque, +12% roubo de vida e +12% vel. de ataque',
+    desc3: '+48% ataque, +18% roubo de vida e +20% vel. de ataque',
   },
   assassino: {
     thresholds: [2, 4, 6],
@@ -66,9 +66,9 @@ export const SYNERGY_INFO: Record<
   },
   mago: {
     thresholds: [2, 4, 6],
-    desc1: '+10 mana inicial e +20% dano mágico',
-    desc2: '+20 mana inicial e +45% dano mágico',
-    desc3: '+30 mana inicial e +80% dano mágico',
+    desc1: '+10 mana inicial e +18% dano de habilidades',
+    desc2: '+20 mana inicial e +40% dano de habilidades',
+    desc3: '+30 mana inicial e +65% dano de habilidades',
   },
   curandeiro: {
     thresholds: [2, 4, 6],
@@ -108,6 +108,37 @@ export function computeSynergies(pieces: ReadonlyArray<{ char: Character }>): Sy
   }
   out.sort((a, b) => b.tier - a.tier || b.count - a.count);
   return out;
+}
+
+export interface UnitDamageEntry {
+  charId: string;
+  nome: string;
+  stars: StarLevel;
+  classe: ClassId;
+  dmg: number;
+}
+
+export interface LastFightRecap {
+  round: number;
+  oppName: string;
+  won: boolean;
+  againstGhost?: boolean;
+  isPve?: boolean;
+  /** Ordenado de cima pra baixo (maior dano -> menor dano). */
+  units: UnitDamageEntry[];
+}
+
+export function extractTeamDamageRecap(state: TftBattleState, team: TeamSide): UnitDamageEntry[] {
+  return state.units
+    .filter((u) => u.team === team)
+    .map((u) => ({
+      charId: u.char.id,
+      nome: u.char.nome,
+      stars: u.stars,
+      classe: u.char.classe,
+      dmg: Math.round(u.damageDealt),
+    }))
+    .sort((a, b) => b.dmg - a.dmg || b.stars - a.stars || a.nome.localeCompare(b.nome));
 }
 
 export interface CombatUnit {
@@ -191,6 +222,18 @@ export interface CombatUnit {
   regenTimer: number;
   regenHps: number;
   regenAcc: number;
+  /** Total de dano causado por esta unidade durante o combate (para o relatório da última luta). */
+  damageDealt: number;
+  /** Defesas e efeitos de item (todos opcionais; ver battle/items.ts). */
+  spellResist?: number;
+  hitCap?: number;
+  spellShields?: number;
+  cheatDeaths?: number;
+  immuneUntil?: number;
+  climbPct?: number;
+  climbStacks?: number;
+  climbAtk?: number;
+  climbDef?: number;
 }
 
 export type VfxEvent =
@@ -272,8 +315,11 @@ export function skillPowerMultFor(stars: StarLevel, ovr: number): number {
 
 /** Multiplicador de potência ativo durante a conjuração de uma skill (castUltimate liga e desliga; síncrono e determinístico). */
 let activeCastMul = 1;
-export function setCastMul(m: number) {
+/** true enquanto uma skill está sendo aplicada (os itens anti-skill só valem contra ela). */
+let casting = false;
+export function setCastMul(m: number, isCasting = false) {
   activeCastMul = m;
+  casting = isCasting;
 }
 
 /** Morte Súbita: patamares em segundos e bônus de dano (%). Depois de OVERTIME_RAMP_START o dano sobe e a cura cai progressivamente, sem limite de tempo. */
@@ -382,15 +428,31 @@ export function applyDamage(
   opts: { crit: boolean; magic?: boolean; attacker?: CombatUnit; skipReflect?: boolean },
 ): number {
   if (!target.alive) return 0;
+  // Atestado Médico: imune por um instante depois de escapar da morte
+  if ((target.immuneUntil ?? 0) > state.elapsed) return 0;
+  const skillHit = casting && !!opts.attacker && !opts.skipReflect && opts.attacker.uid !== target.uid;
+  // Firewall: a primeira skill é bloqueada inteira
+  if (skillHit && target.spellShields) {
+    target.spellShields -= 1;
+    state.events.push({ kind: 'status-tag', x: target.x, z: target.z, text: '🛡️ BLOQUEOU!', color: '#fb923c' });
+    return 0;
+  }
   clampShield(target);
   // Skill conjurada: potência por estrela (reflexos de espinhos não escalam)
   if (opts.attacker && !opts.skipReflect) rawDmg *= activeCastMul;
   const overtimeMult = overtimeDamageMult(state);
   // Depois de 90s o dano vira verdadeiro aos poucos (ignora armadura e escudo)
   const trueFrac = overtimeTrueFrac(state);
-  // Fórmula clássica estilo LoL/TFT: 100 / (100 + armadura), sem penalizar físico em excesso no early game
-  const mitigation = (100 / (100 + target.def * (opts.magic ? 0.85 : 1.0))) * (1 - trueFrac) + trueFrac;
-  const dmg = Math.max(8, Math.round(rawDmg * overtimeMult * mitigation));
+  // Fórmula clássica estilo LoL/TFT: 100 / (100 + armadura); críticos de Assassino perfuram 25% da armadura!
+  const assPen = opts.crit && opts.attacker?.char.classe === 'assassino' ? 0.75 : 1.0;
+  const defMult = (opts.magic ? 0.85 : 1.0) * assPen;
+  const mitigation = (100 / (100 + target.def * defMult)) * (1 - trueFrac) + trueFrac;
+  let dmg = Math.max(8, Math.round(rawDmg * overtimeMult * mitigation));
+  if (skillHit) {
+    if (target.spellResist) dmg = Math.round(dmg * (1 - target.spellResist));
+    // Peak: teto por golpe (perde força na Morte Súbita junto com escudo e armadura)
+    if (target.hitCap && trueFrac < 1) dmg = Math.min(dmg, Math.round(target.maxHp * (target.hitCap + (1 - target.hitCap) * trueFrac)));
+  }
   target.hitFlash = 0.22;
   target.mana = Math.min(target.maxMana, target.mana + 4);
 
@@ -401,6 +463,15 @@ export function applyDamage(
     remaining -= absorbed;
   }
   target.hp = Math.max(0, target.hp - remaining);
+  if (target.hp <= 0 && target.cheatDeaths) {
+    target.cheatDeaths -= 1;
+    target.hp = 1;
+    target.immuneUntil = state.elapsed + 1.5;
+    state.events.push({ kind: 'status-tag', x: target.x, z: target.z, text: '🩺 ATESTADO!', color: '#a7f3d0' });
+  }
+  if (opts.attacker) {
+    opts.attacker.damageDealt += dmg;
+  }
 
   state.events.push({
     kind: 'dmg-number',
@@ -424,7 +495,7 @@ export function applyDamage(
   if (!opts.skipReflect && (target.thornsTimer > 0 || target.itemThorns > 0) && opts.attacker && opts.attacker.alive && opts.attacker.uid !== target.uid) {
     const reflect = Math.round(dmg * Math.max(target.thornsTimer > 0 ? target.thornsRatio : 0, target.itemThorns));
     if (reflect >= 8) {
-      applyDamage(state, opts.attacker, reflect, { crit: false, magic: true, skipReflect: true });
+      applyDamage(state, opts.attacker, reflect, { crit: false, magic: true, attacker: target, skipReflect: true });
     }
   }
 

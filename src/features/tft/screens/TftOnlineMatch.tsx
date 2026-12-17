@@ -8,6 +8,7 @@ import { ClassIcon } from '../../../ui/battleFx';
 import { SynergyRail } from '../components/SynergyRail';
 import { initials } from '../../../ui/field';
 import { imageFor } from '../../../ui/images';
+import { useShopDrag } from './useShopDrag';
 import { play as playSound, setMuted, useMuted } from '../../../ui/sound';
 import { Arena3D } from '../render/Arena3D';
 import { TftArenaIntroBanner } from '../components/TftArenaIntroBanner';
@@ -16,6 +17,7 @@ import {
   baseIncomeForStage,
   computeInterest,
   countCopiesInPlay,
+  rivalCopies,
   sellValueOf,
   shopOddsFor,
   shopProgressFor,
@@ -41,8 +43,10 @@ import { ItemRail } from '../components/ItemRail';
 import { ItemChips, ItemTooltip } from '../components/ItemVisuals';
 import { equipItem, isConsumableItem, type ItemId } from '../battle/items';
 import { ContextoModal } from '../components/ContextoModal';
+import { LavaMinigameModal } from '../components/LavaMinigameModal';
 import { StageTimelineBar } from '../components/StageTimelineBar';
 import { CONTEXTO_INTRO_MS, CONTEXTO_PLAY_MS, CONTEXTO_REVEAL_MS } from '../minigame/contexto';
+import { LAVA_INTRO_MS, LAVA_PLAY_MS, LAVA_REVEAL_MS } from '../minigame/lava';
 import { PoolModal } from '../components/PoolModal';
 import { StandingsPanel } from '../components/StandingsPanel';
 import { UnitHoverCard } from '../components/UnitHoverCard';
@@ -167,6 +171,23 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
 
   // Jogador sendo visualizado na Arena 3D (por padrão você mesmo; clique em qualquer amigo no placar pra espionar!)
   const [scoutId, setScoutId] = useState<string | null>(null);
+  const wasEliminatedRef = useRef(Boolean(me?.eliminated));
+  useEffect(() => {
+    const nowElim = Boolean(me?.eliminated);
+    if (wasEliminatedRef.current && !nowElim) {
+      setScoutId(null);
+      setMergeBanner('🔥 VOCÊ RENASCEU NA PARTIDA! +30 HP e +🪙50g para montar o time!');
+      playSound('carta-lendaria');
+    }
+    wasEliminatedRef.current = nowElim;
+  }, [me?.eliminated]);
+
+  // Ao iniciar uma nova preparação (após combate ou minigame), volta automaticamente pro seu tabuleiro!
+  useEffect(() => {
+    if (tft.subfase === 'prep' && me && !me.eliminated) {
+      setScoutId(null);
+    }
+  }, [tft.subfase, tft.round, Boolean(tft.pveEvent), me?.eliminated]);
   const activeViewId = scoutId && tft.players.some((p) => p.id === scoutId) ? scoutId : me?.id ?? tft.players[0]?.id ?? '';
   const isScouting = Boolean(me && activeViewId !== me.id);
   const viewedPlayer: TftOnlinePublicPlayer | null = tft.players.find((p) => p.id === activeViewId) ?? tft.players[0] ?? null;
@@ -486,6 +507,16 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
     };
   }, [draggingBench]);
 
+  const shopDrag = useShopDrag({
+    arenaRef,
+    shopDockRef,
+    canDeploy: tft.subfase === 'prep' && tft.round !== 1 && !isScouting,
+    onBuy: (slotIdx, destino) => {
+      playSound('compra');
+      void send({ t: 'tftComprar', slotIdx, destino });
+    },
+  });
+
   // Atalhos TFT: D (Reroll), F (XP), E (Vender)
   const activeAwakening = tft.mePendingAwakenings[0] ?? null;
   // O modal fica aberto até o jogador escolher (inclusive durante a luta; o servidor reaplica a luta com a escolha)
@@ -613,11 +644,17 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
   const timeLeftSec = tft.phaseDeadline ? Math.max(0, Math.ceil((tft.phaseDeadline - now) / 1000)) : 0;
   const timelineTotalMs =
     tft.subfase === 'minigame'
-      ? tft.minigame?.status === 'intro'
-        ? CONTEXTO_INTRO_MS
-        : tft.minigame?.status === 'reveal'
-          ? CONTEXTO_REVEAL_MS
-          : CONTEXTO_PLAY_MS
+      ? tft.lavaMinigame
+        ? tft.lavaMinigame.status === 'intro'
+          ? LAVA_INTRO_MS
+          : tft.lavaMinigame.status === 'reveal'
+            ? LAVA_REVEAL_MS
+            : LAVA_PLAY_MS
+        : tft.minigame?.status === 'intro'
+          ? CONTEXTO_INTRO_MS
+          : tft.minigame?.status === 'reveal'
+            ? CONTEXTO_REVEAL_MS
+            : CONTEXTO_PLAY_MS
       : tft.subfase === 'prep'
         ? (tft.pveEvent ? 22 : tft.round === 1 ? 10 : tft.prepSec) * 1000
         : tft.phaseDeadline
@@ -656,9 +693,9 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
           progress={timelineProgress}
           subLabel={
             tft.subfase === 'minigame'
-              ? tft.minigame?.status === 'intro'
+              ? (tft.minigame?.status ?? tft.lavaMinigame?.status) === 'intro'
                 ? 'PREPARE-SE'
-                : tft.minigame?.status === 'reveal'
+                : (tft.minigame?.status ?? tft.lavaMinigame?.status) === 'reveal'
                   ? 'VENCEDOR'
                   : undefined
               : undefined
@@ -707,15 +744,19 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
           <div className="tft-phase-card__top">
             <span className="tft-phase-card__badge" data-phase={tft.pveEvent ? 'pve' : tft.subfase}>
               {tft.pveEvent
-                ? tft.pveEvent.kind === 'dragon'
-                  ? '🐉 BOSS DRAGÃO'
-                  : '🐺 MONSTROS PvE'
+                ? tft.pveEvent.kind === 'hydra'
+                  ? '🐍 BOSS HIDRA'
+                  : tft.pveEvent.kind === 'dragon'
+                    ? '🐉 BOSS DRAGÃO'
+                    : '🐺 MONSTROS PvE'
                 : tft.subfase === 'prep'
                   ? 'PREPARAÇÃO'
                   : tft.subfase === 'combat'
                     ? '⚔️ COMBATE'
                     : tft.subfase === 'minigame'
-                      ? '🧠 CONTEXTO'
+                      ? tft.lavaMinigame
+                        ? '🔥 CHÃO É LAVA'
+                        : '🧠 CONTEXTO'
                       : '🏆 FIM'}
             </span>
             <strong className="tft-phase-card__cap">
@@ -758,10 +799,22 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
       {itemTip && <ItemTooltip id={itemTip.id} x={itemTip.x} y={itemTip.y} inventario={tft.meItems ?? []} nota={tft.subfase === 'combat' ? 'Em luta: vale a partir da próxima luta.' : undefined} />}
       {itemPreview && <ItemTooltip id={itemPreview.id} x={itemPreview.x} y={itemPreview.y} preview />}
 
-      {/* Painel Direito: Confrontos agrupados + cor única por jogador + clique no duelo p/ assistir! */}
+      {/* Painel Direito estilo TFT do LoL: HP + avatar com anel radial + nível + hover 1,5s com Top Dano! */}
       <StandingsPanel
-        title="Confrontos · Clique p/ ver"
-        players={tft.players}
+        title="Placar"
+        players={tft.players.map((p) => ({
+          id: p.id,
+          nome: p.nome,
+          hp: p.hp,
+          gold: p.gold,
+          level: p.level,
+          streak: p.streak,
+          eliminated: p.eliminated,
+          eliminatedOrder: p.eliminatedOrder,
+          ready: p.ready,
+          leadCharId: p.board[0]?.char.id ?? p.bench[0]?.char.id,
+          lastFightRecap: p.lastFightRecap,
+        }))}
         pairings={tft.pairings}
         myId={myId}
         startHp={tft.startHp}
@@ -864,6 +917,36 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
           </div>
         </div>
       )}
+
+      {/* Faixa de Segunda Chance para jogadores eliminados (avisa quando chega o Chão é Lava pra reviver!) */}
+      {me && me.eliminated && tft.subfase !== 'fim' && tft.subfase !== 'minigame' && (() => {
+        const curStage = stageOfRound(tft.round);
+        const nextLavaStage = Math.max(4, Math.ceil(curStage / 4) * 4);
+        const battlesLeft = Math.max(0, nextLavaStage * 3 - tft.round + (tft.subfase === 'prep' ? 1 : 0));
+        const onlyBotsAlive = tft.players.filter((p) => !p.eliminated).every((p) => p.bot);
+        return (
+          <div className="tft-elim-revive-bar" role="status">
+            <span className="tft-elim-revive-bar__ico">💀</span>
+            <div className="tft-elim-revive-bar__txt">
+              <strong>ELIMINADO · SEGUNDA CHANCE NO 🔥 CHÃO É LAVA (ESTÁGIO {nextLavaStage}-4)!</strong>
+              <span>
+                {battlesLeft <= 1
+                  ? 'É logo depois desta batalha! Vença o Chão é Lava para renascer com 30 HP + 🪙 50g!'
+                  : `Faltam ${battlesLeft} batalhas — fique na sala! Se vencer o Chão é Lava, você renasce com 30 HP + 🪙 50g!`}
+              </span>
+            </div>
+            {Boolean(view.voce?.host) && onlyBotsAlive && tft.subfase === 'prep' && (
+              <button
+                type="button"
+                className="tft-hex-btn tft-hex-btn--primary"
+                onClick={() => void send({ t: 'tftPronto', pronto: true })}
+              >
+                ⏩ Lutar agora
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* HUD Inferior (apenas para jogadores vivos; espectadores/eliminados ficam com a tela limpa pra assistir!) */}
       {me && !me.eliminated && tft.subfase !== 'fim' && (
@@ -1041,7 +1124,13 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
                     onMouseEnter={(e) => setHoveredCard({ char: slot.char, stars: 0, x: e.clientX, y: e.clientY })}
                     onMouseMove={(e) => setHoveredCard({ char: slot.char, stars: 0, x: e.clientX, y: e.clientY })}
                     onMouseLeave={() => setHoveredCard(null)}
+                    onPointerDown={(e) => {
+                      setHoveredCard(null);
+                      shopDrag.startDrag(e, idx, slot.char);
+                    }}
+                    onDragStart={(e) => e.preventDefault()}
                     onClick={() => {
+                      if (shopDrag.wasDrag()) return;
                       setHoveredCard(null);
                       playSound('compra');
                       void send({ t: 'tftComprar', slotIdx: idx });
@@ -1100,11 +1189,23 @@ function TftOnlineArena({ view, tft, send, onGoHome, onCloseRoom }: Props) {
         />
       )}
 
+      {/* Modal do Minigame 3D "O CHÃO É LAVA" (TODOS os 12 jogam, inclusive eliminados pra renascer!) */}
+      {tft.subfase === 'minigame' && tft.lavaMinigame && (
+        <LavaMinigameModal
+          lava={tft.lavaMinigame}
+          now={now}
+          myId={myId}
+          isHost={Boolean(view.voce?.host)}
+          onLocalMove={(p) => void send({ t: 'tftLavaMove', ...p })}
+          onSkip={() => void send({ t: 'tftLavaPular' })}
+        />
+      )}
+
       {/* Modal Pool */}
       {showPoolModal && (
         <PoolModal
           roster={tft.matchRoster}
-          inPlayCounts={liveInPlayCounts}
+          inPlayCounts={rivalCopies(liveInPlayCounts, [...myBoard, ...myBench])}
           subtitle="Elenco balanceado entre as 5 classes."
           onClose={() => setShowPoolModal(false)}
         />

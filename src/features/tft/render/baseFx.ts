@@ -5,6 +5,12 @@ import type { SoundName } from '../../../ui/sound';
 import type { BaseSkillId } from '../battle/baseSkills';
 import type { StarLevel } from '../battle/types';
 import { playBaseTex, playBaseTexImpact } from './texSkills';
+import { ASSASSINO_BASE } from './heroAssassino';
+import { GUERREIRO_BASE } from './heroGuerreiro';
+import { TANQUE_BASE } from './heroTanque';
+import { CURANDEIRO_BASE } from './heroCurandeiro';
+import { CHEFE_BASE } from './heroChefe';
+import { MAGO_BASE } from './heroMago';
 import { boomerangDuration, type TravelKind, type VfxManager } from './vfx';
 
 export interface BaseFxCtx {
@@ -59,7 +65,8 @@ type BaseFxStyle =
   | 'corte-x' // rasgo cruzado sangrento em X
   | 'santuario' // selo sagrado persistente no chão com pilar
   | 'pilar' // pilar solar descendo do céu no alvo
-  | 'bafo-dragao'; // cone gigante de fogo cuspido pelo Dragão 3D voador!
+  | 'bafo-dragao' // cone gigante de fogo cuspido pelo Dragão 3D voador!
+  | 'hidra-triade'; // Fúria Trielemental da Hidra: Fogo + Gelo + Raio simultâneos!
 
 interface BaseFxDef {
   style: BaseFxStyle;
@@ -126,9 +133,10 @@ export const BASE_FX: Record<BaseSkillId, BaseFxDef> = {
   'hb-cur-passo': D('salto', 0x86efac, 0xffffff),
   'hb-cur-santuario': D('santuario', 0x4ade80, 0xfde68a, 1.15),
   'hb-cur-pilar': D('pilar', 0xffe45e, 0xffffff, 1.2),
-  // Bosses PvE (Golem Colossal & Dragão 3D)
+  // Bosses PvE (Golem Colossal, Dragão 3D & Hidra 3 Cabeças)
   'hb-pve-golem-slam': D('tremor', 0xff7a1a, 0xffd43b, 1.45),
   'hb-pve-dragon-breath': D('bafo-dragao', 0xff4500, 0xffd43b, 1.65),
+  'hb-pve-hydra-triad': D('hidra-triade', 0xc084fc, 0x38f2ff, 1.85),
 };
 
 /** Trajetória de cada skill de longa distância: tipo, se atinge vários alvos (multi), se explode em área, tamanho e cor da mancha no chão. */
@@ -168,12 +176,36 @@ export function playBaseFx(ctx: BaseFxCtx, info: BaseCastInfo) {
   const tz = info.tz * flip;
   const pts = (info.pts.length > 0 ? info.pts : [[info.tx, info.tz] as const]).map(([x, z]) => [x * flip, z * flip] as const);
 
+  // Skills já refeitas em 3D: substituem toda a coreografia antiga
+  const nova =
+    MAGO_BASE[info.skillId] ??
+    ASSASSINO_BASE[info.skillId] ??
+    GUERREIRO_BASE[info.skillId] ??
+    TANQUE_BASE[info.skillId] ??
+    CURANDEIRO_BASE[info.skillId] ??
+    CHEFE_BASE[info.skillId];
+  if (nova) {
+    nova({
+      h: vfx.hero,
+      de: [cx, cz],
+      ate: [tx, tz],
+      pts,
+      nivel: stars,
+      impacto: (forca, col) => {
+        vfx.spawnFlashLight(tx, 1.8, tz, col, 4 + forca * 4, 9, 0.3);
+        ctx.shake(Math.min(0.3, forca));
+        ctx.sound(forca > 0.25 ? 'magia-critico-impacto' : 'magia');
+      },
+    });
+    return;
+  }
+
   // Prelúdio leve (não cobre o boneco nem a textura pintada)
   vfx.spawnFlashLight(cx, 1.5, cz, color, 3.2 * starScale, 7.0, 0.3);
   vfx.spawnSparks(cx, 1.0, cz, accent, 4, 3.0, def.style === 'cura' || def.style === 'santuario' || def.style === 'prece');
 
   // Camada de texturas pintadas escaladas pela estrela da peça
-  playBaseTex({ T: vfx.tex, cx, cz, tx, tz, pts, scale: starScale }, info.skillId, def.style, color);
+  playBaseTex({ T: vfx.tex, hero: vfx.hero, cx, cz, tx, tz, pts, scale: starScale }, info.skillId, def.style, color);
 
   switch (def.style) {
     case 'orbe': {
@@ -438,8 +470,23 @@ export function playBaseFx(ctx: BaseFxCtx, info: BaseCastInfo) {
       const via = VIA[info.skillId];
       if (!via) break;
       const id = info.skillId;
+      if (id === 'hb-mago-fogo' || id === 'hb-mago-gelo') {
+        const fogo = id === 'hb-mago-fogo';
+        vfx.hero[fogo ? 'fireball' : 'iceLance']({
+          de: [cx, cz],
+          ate: [tx, tz],
+          escala: 0.85 + stars * 0.12,
+          onImpacto: () => {
+            if (fogo) for (const [px, pz] of pts) vfx.spawnStatusPuff(px, pz, 'fogo');
+            vfx.spawnFlashLight(tx, 1.8, tz, color, 5.0 * starScale, 9, 0.35);
+            ctx.shake(fogo ? 0.3 : 0.18);
+            ctx.sound(fogo ? 'magia-critico-impacto' : 'magia');
+          },
+        });
+        break;
+      }
       // Skills que têm sprite pintado próprio voando não desenham a bola redonda de glow!
-      const headless = id === 'hb-mago-esfera' || id === 'hb-mago-gelo' || id === 'hb-mago-fogo' || id === 'hb-mago-passo';
+      const headless = id === 'hb-mago-esfera' || id === 'hb-mago-passo';
       const burst = (px: number, pz: number, main: boolean) => {
         const big = main ? 1.0 : 0.6;
         playBaseTexImpact(vfx.tex, id, px, pz, main, color, starScale);
@@ -447,7 +494,6 @@ export function playBaseFx(ctx: BaseFxCtx, info: BaseCastInfo) {
         ring(px, pz, color, 2.6 * big * k, 0.5);
         vfx.spawnSparks(px, 0.9, pz, color, main ? 10 : 5, 5.8);
         vfx.spawnSparks(px, 1.0, pz, accent, main ? 6 : 3, 3.6, true);
-        if (id === 'hb-mago-fogo') for (let i = 0; i < (main ? 4 : 2); i++) vfx.spawnStatusPuff(px, pz, 'fogo');
         if (id === 'hb-ass-dardo') for (let i = 0; i < 3; i++) vfx.spawnStatusPuff(px, pz, 'veneno');
         if (id === 'hb-mago-veneno') {
           if (main) vfx.spawnPlant(px, pz, color, accent);
@@ -461,8 +507,8 @@ export function playBaseFx(ctx: BaseFxCtx, info: BaseCastInfo) {
           if (via.area) for (const [ox, oz] of pts) if (ox !== px || oz !== pz) burst(ox, oz, false);
           if (i === 0) {
             vfx.spawnFlashLight(px, 2.0, pz, color, 6.0 * starScale, 9.5, 0.4);
-            ctx.shake(id === 'hb-mago-fogo' ? 0.28 : 0.16);
-            ctx.sound(id === 'hb-mago-fogo' ? 'magia-critico-impacto' : 'magia');
+            ctx.shake(0.16);
+            ctx.sound('magia');
           }
         };
         const opts = { delay: 0.04 + i * 0.1, size: (via.size ?? 0.85) * starScale, ink: via.ink, headless, onImpact };
@@ -619,6 +665,27 @@ export function playBaseFx(ctx: BaseFxCtx, info: BaseCastInfo) {
         after(0.24 + i * 0.05, () => {
           vfx.spawnSparks(px, 0.85, pz, color, 12, 6.2);
           vfx.spawnStatusPuff(px, pz, 'fogo');
+        });
+      });
+      break;
+    }
+    case 'hidra-triade': {
+      // As 3 cabeças disparam FOGO (laranja), GELO (ciano) e RAIO (roxo/ouro) juntos pela arena!
+      vfx.spawnFlashLight(cx, 3.0, cz, 0xc084fc, 10, 16, 0.85);
+      vfx.spawnRuneRing(cx, cz, 0xff4d14, 3.4, 0.6);
+      vfx.spawnRuneRing(cx, cz, 0x38f2ff, 4.4, 0.72);
+      vfx.spawnRuneRing(cx, cz, 0xc084fc, 5.4, 0.84);
+      ctx.sound('magia-critico-impacto');
+      after(0.18, () => {
+        ctx.shake(0.65);
+        ctx.sound('crit-mago');
+        const cols = [0xff4d14, 0x38f2ff, 0xc084fc];
+        pts.slice(0, 6).forEach(([px, pz], i) => {
+          const c = cols[i % 3];
+          vfx.spawnBeam(cx + ((i % 3) - 1) * 1.1, cz, px, pz, c, 0xffffff, { width: 0.55, dur: 0.65, y: 2.5 });
+          vfx.spawnSparks(px, 1.0, pz, c, 14, 6.8);
+          if (i % 3 === 2) vfx.spawnLightningStrike(px, pz, 0xc084fc);
+          if (i % 3 === 0) vfx.spawnStatusPuff(px, pz, 'fogo');
         });
       });
       break;

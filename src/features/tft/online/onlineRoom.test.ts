@@ -213,4 +213,14 @@ describe('T-Fight TFT Online Multiplayer (Room)', () => {
       expect(vDragonPrep.pveEvent?.pieces.length).toBe(1);
     }
   });
+
+  it('mexer a carinha no bar não gera versão nova da sala', () => {
+    const now = 1_000_000;
+    const { room, cred } = Room.create({ code: 'CAR123', seed: 7, now, host: { nome: 'Edu', avatar: '' }, config: { bots: 3 } });
+    expect(room.command(cred.playerId, { t: 'iniciarTft' }, now).ok).toBe(true);
+    const versao = room.s.versao;
+    expect(room.command(cred.playerId, { t: 'tftExpressao', eyeX: 0.5, careta: 'laugh' }, now).ok).toBe(true);
+    expect(room.s.versao).toBe(versao);
+    expect(room.expressaoDe(cred.playerId)).toMatchObject({ id: cred.playerId, eyeX: 0.5, careta: 'laugh' });
+  });
 });

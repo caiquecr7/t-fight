@@ -5,6 +5,11 @@ import type { Tier } from '../../../core/classes';
 import type { PowerId } from '../battle/powers';
 import type { SoundName } from '../../../ui/sound';
 import type { VfxManager } from './vfx';
+import { ASSASSINO_SUPER } from './heroAssassino';
+import { GUERREIRO_SUPER } from './heroGuerreiro';
+import { TANQUE_SUPER } from './heroTanque';
+import { CURANDEIRO_SUPER } from './heroCurandeiro';
+import { MAGO_SUPER } from './heroMago';
 import { playSuperTex, SUPER_SIZE, SUPER_SLOW } from './texSkills';
 
 export interface SuperFxCtx {
@@ -167,8 +172,35 @@ export function playSuperFx(ctx: SuperFxCtx, info: SuperCastInfo) {
   void ax;
   void az;
 
+  // Supers já refeitos em 3D: substituem toda a coreografia antiga
+  const nova =
+    MAGO_SUPER[info.powerId] ??
+    ASSASSINO_SUPER[info.powerId] ??
+    GUERREIRO_SUPER[info.powerId] ??
+    TANQUE_SUPER[info.powerId] ??
+    CURANDEIRO_SUPER[info.powerId];
+  if (nova) {
+    let ultimoSom = -1;
+    nova({
+      h: vfx.hero,
+      de: [cx, cz],
+      ate: [tx, tz],
+      pts: [[tx, tz]],
+      nivel: 3,
+      impacto: (forca, col) => {
+        vfx.spawnFlashLight(tx, 2.2, tz, col, 6 + forca * 3, 12, 0.4);
+        ctx.shake(Math.min(0.8, forca * 0.5));
+        if (forca >= 1) ctx.screenFlash(col, 0.35);
+        const agora = performance.now();
+        if (agora - ultimoSom > 180) ctx.sound('magia-critico-impacto');
+        ultimoSom = agora;
+      },
+    });
+    return;
+  }
+
   // Camada de 25 texturas pintadas dos Super Poderes ★★★ (escala extra para Raro e Lendário!)
-  playSuperTex({ T: vfx.tex, flip, tier, cx, cz, tx, tz, R }, info.powerId, def.style, color);
+  playSuperTex({ T: vfx.tex, hero: vfx.hero, flip, tier, cx, cz, tx, tz, R }, info.powerId, def.style, color);
   const ringOk = RING_STYLES.has(def.style) || RING_POWERS.has(info.powerId);
   const ring = (x: number, z: number, col: number, r: number, d: number) => {
     if (ringOk) vfx.spawnRuneRing(x, z, col, r * SUPER_SIZE, d * SUPER_SLOW);

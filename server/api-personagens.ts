@@ -84,7 +84,7 @@ export function apiPersonagens(banco: Personagens | null, admin: Admin | null, e
 
   function cookie(req: IncomingMessage, valor: string, segundos: number) {
     const seguro = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-    return `${COOKIE}=${valor}; Path=/api/admin; Max-Age=${segundos}; HttpOnly; SameSite=Strict${seguro}`;
+    return `${COOKIE}=${valor}; Path=/api; Max-Age=${segundos}; HttpOnly; SameSite=Strict${seguro}`;
   }
 
   async function atender(banco: Personagens, req: IncomingMessage, res: ServerResponse, pathname: string) {
@@ -113,6 +113,9 @@ export function apiPersonagens(banco: Personagens | null, admin: Admin | null, e
 
     const skinMatch = /^\/api\/skins\/([^/]+)$/.exec(pathname);
     if (skinMatch && (metodo === 'PUT' || metodo === 'DELETE')) {
+      // Ver as skins é livre; mudar é só para o administrador.
+      if (!admin) return json(res, { erro: 'Para alterar skins, defina ADMIN_USUARIO e ADMIN_SENHA no servidor.' }, 403);
+      if (!logado(req)) return json(res, { erro: 'Só o administrador altera skins. Entre em /admin e volte para cá.' }, 401);
       if (emPartida()) {
         return json(res, { erro: 'Há uma partida em andamento. Aguarde terminar para alterar as skins!' }, 409);
       }

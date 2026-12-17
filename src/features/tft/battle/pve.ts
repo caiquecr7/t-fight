@@ -10,21 +10,34 @@ import type { BaseSkillId } from './baseSkills';
 import { rollComboItemDrop, rollItemDrop, type ItemId } from './items';
 import type { PlacedPiece } from './types';
 
-export type StageEventKind = 'monsters' | 'contexto' | 'dragon';
+export type StageEventKind = 'monsters' | 'contexto' | 'dragon' | 'lava' | 'hydra';
 
-/** Define qual evento especial acontece no fim de cada Estágio (X-4, após 3 batalhas PvP). */
+/**
+ * Ciclo completo de eventos no fim de cada Estágio (X-4, após 3 batalhas PvP):
+ * 1-4: 🐺 3 Monstros PvE
+ * 2-4: 🧠 Minigame CONTEXTO
+ * 3-4: 🐉 Boss Dragão 3D Voador
+ * 4-4: 🔥 Minigame 3D "O Chão é Lava" (WASD + ESPAÇO + Ressurreição!)
+ * 5-4: 🐍 MEGA BOSS: Hidra Abissal de 3 Cabeças (Fogo + Gelo + Raio)
+ * 6-4+: repete [contexto, dragon, lava, hydra] escalonando força!
+ */
 export function stageEventFor(stage: number): StageEventKind {
   if (stage <= 1) return 'monsters';
-  if (stage % 2 === 0) return 'contexto';
-  return 'dragon';
+  if (stage === 2) return 'contexto';
+  if (stage === 3) return 'dragon';
+  if (stage === 4) return 'lava';
+  if (stage === 5) return 'hydra';
+  const cycle: readonly StageEventKind[] = ['contexto', 'dragon', 'lava', 'hydra'];
+  return cycle[(stage - 6) % cycle.length];
 }
 
-export type PveMonsterRole = 'minion' | 'golem' | 'dragon';
+export type PveMonsterRole = 'minion' | 'golem' | 'dragon' | 'hydra';
 
 export function pveRoleOf(charId: string): PveMonsterRole | null {
   if (charId.startsWith('pve-lacaio')) return 'minion';
   if (charId.startsWith('pve-golem')) return 'golem';
   if (charId.startsWith('pve-dragao')) return 'dragon';
+  if (charId.startsWith('pve-hidra')) return 'hydra';
   return null;
 }
 
@@ -94,11 +107,27 @@ export function pveStatsFor(charId: string): PveStatOverride | null {
       skillId: 'hb-pve-dragon-breath',
     };
   }
+  if (charId.startsWith('pve-hidra')) {
+    const match = /-s(\d+)$/.exec(charId);
+    const stage = match ? Math.max(5, Number(match[1])) : 5;
+    const scale = stage > 5 ? 1 + (stage - 5) * 0.25 : 1;
+    return {
+      maxHp: Math.round(26_000 * scale),
+      atk: Math.round(245 * (stage > 5 ? 1 + (stage - 5) * 0.14 : 1)),
+      def: Math.round(68 * (stage > 5 ? 1.15 : 1)),
+      range: 6,
+      attackInterval: 0.92,
+      maxMana: 80,
+      startMana: 25,
+      stunResist: 0.75,
+      skillId: 'hb-pve-hydra-triad',
+    };
+  }
   return null;
 }
 
 export interface PveEncounterInfo {
-  kind: 'monsters' | 'dragon';
+  kind: 'monsters' | 'dragon' | 'hydra';
   stage: number;
   title: string;
   subtitle: string;
@@ -108,7 +137,7 @@ export interface PveEncounterInfo {
 }
 
 /** Constrói o tabuleiro inimigo (lado de cima, linhas 0..2) do encontro PvE do estágio. */
-export function buildPveEncounter(kind: 'monsters' | 'dragon', stage: number): PveEncounterInfo {
+export function buildPveEncounter(kind: 'monsters' | 'dragon' | 'hydra', stage: number): PveEncounterInfo {
   if (kind === 'monsters') {
     const lacaioA: Character = { id: 'pve-lacaio-a', nome: 'Lacaio Sombrio', classe: 'guerreiro', ovr: 68 };
     const lacaioB: Character = { id: 'pve-lacaio-b', nome: 'Lacaio Sombrio', classe: 'guerreiro', ovr: 68 };
@@ -125,6 +154,25 @@ export function buildPveEncounter(kind: 'monsters' | 'dragon', stage: number): P
         { uid: `pve-s${stage}-golem`, char: golem, stars: 2, hex: { col: 3, row: 1 } },
         { uid: `pve-s${stage}-m2`, char: lacaioB, stars: 0, hex: { col: 5, row: 1 } },
       ],
+    };
+  }
+
+  if (kind === 'hydra') {
+    const isPrimordial = stage >= 9;
+    const hidra: Character = {
+      id: `pve-hidra-s${stage}`,
+      nome: isPrimordial ? 'Hidra Primordial' : 'Hidra Abissal',
+      classe: 'mago',
+      ovr: 94,
+    };
+    return {
+      kind: 'hydra',
+      stage,
+      title: `🐍 MEGA BOSS: ${hidra.nome.toUpperCase()} · ESTÁGIO ${stage}-4`,
+      subtitle: '3 Cabeças Elementais (🔥 Fogo · ❄️ Gelo · ⚡ Raio)! O corpo muda de cor a cada elemento e solta Fúria Trielemental!',
+      enemyName: hidra.nome,
+      rewardPreview: '👑 Vitória: 2 Combinados + Duplicador x2 + 🪙 12g (+8g p/ mais rápido!)',
+      pieces: [{ uid: `pve-s${stage}-hydra`, char: hidra, stars: 3, hex: { col: 3, row: 0 } }],
     };
   }
 
@@ -161,7 +209,7 @@ export interface PveReward {
  * - Dragão (3-4+): Vitória = 1 combinado + 1 consumível + 8g (10g Ancião) | >=50% dano = 1 item base + 4g | <50% = 3g
  */
 export function rollPveReward(opts: {
-  kind: 'monsters' | 'dragon';
+  kind: 'monsters' | 'dragon' | 'hydra';
   stage: number;
   won: boolean;
   enemiesKilled: number;
@@ -187,6 +235,26 @@ export function rollPveReward(opts: {
       };
     }
     return { gold: 2, items: [], label: 'A Horda segurou firme — consolo +2g' };
+  }
+
+  if (opts.kind === 'hydra') {
+    if (opts.won) {
+      const bonus = opts.fastestSlayer ? 8 : 0;
+      return {
+        gold: 12 + bonus,
+        items: [rollComboItemDrop(rng), rollComboItemDrop(rng), 'duplicador_duplo'],
+        fastestBonus: Boolean(opts.fastestSlayer),
+        label: opts.fastestSlayer ? '⚡ CAÇADOR DE HIDRA MAIS RÁPIDO (+8g)!' : 'Tesouro Lendário da Hidra conquistado!',
+      };
+    }
+    if (opts.bossHpLostFrac >= 0.5) {
+      return {
+        gold: 6,
+        items: [rollComboItemDrop(rng)],
+        label: `Coração da Hidra (${Math.round(opts.bossHpLostFrac * 100)}% de vida tirada)`,
+      };
+    }
+    return { gold: 4, items: [], label: 'A Hidra sobreviveu — consolo +4g' };
   }
 
   // Dragão

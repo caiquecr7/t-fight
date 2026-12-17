@@ -5,6 +5,7 @@ import type { Tier } from '../../../core/classes';
 import type { PowerId } from '../battle/powers';
 import type { BaseSkillId } from '../battle/baseSkills';
 import type { TexFx, TexSpawn } from './texFx';
+import type { HeroFx } from './heroFx';
 
 /** Fator de câmera lenta dos Supers (atrasos e durações) e de tamanho dos efeitos. */
 export const SUPER_SLOW = 1.45;
@@ -64,13 +65,6 @@ function meteorRain(T: TexFx, tx: number, tz: number, flip: number, n: number, w
   }
 }
 
-/** Tornado: duas cópias espelhadas alternando brilho para dar sensação de giro. */
-function tornado(T: TexFx, x: number, z: number, tx: number, tz: number, w: number, dur: number, delay: number) {
-  const base = { id: 'tornado' as const, x, z, to: { x: tx, z: tz }, base: true, w, w1: w * 1.2, dur, delay, ease: 'linear' as const, sway: 0.5, fadeIn: 0.18, fadeOut: 0.3, shimmer: 0.09 };
-  T.spawn(base);
-  T.spawn({ ...base, mirror: true, alpha: 0.55, shimmer: -0.09 });
-}
-
 /** Ondas saindo do centro em leque (nova de água). */
 function waveBurst(T: TexFx, cx: number, cz: number, R: number, n: number, w: number, tint?: number) {
   ring(cx, cz, 0, n, (_px, _pz, i, ang) => {
@@ -80,6 +74,7 @@ function waveBurst(T: TexFx, cx: number, cz: number, R: number, n: number, w: nu
 
 export interface SuperTexCtx {
   T: TexFx;
+  hero?: HeroFx;
   flip: number;
   tier?: Tier;
   /** Centro do conjurador e do alvo (já espelhados). */
@@ -146,7 +141,10 @@ const SUPER_TEX: Partial<Record<PowerId, (c: SuperTexCtx) => void>> = {
   'gue-redemoinho': (c) => {
     const reach = (c.R > 0 ? c.R : 3.6) * 0.85;
     const a = Math.atan2(c.tz - c.cz, c.tx - c.cx) + Math.PI / 2;
-    for (const s of [1, -1]) tornado(c.T, c.cx, c.cz, clampX(c.cx + Math.cos(a) * reach * s), clampZ(c.cz + Math.sin(a) * reach * s * 0.8), 2.1, 1.5, 0.18);
+    for (const s of [1, -1] as const) {
+      const ate = [clampX(c.cx + Math.cos(a) * reach * s), clampZ(c.cz + Math.sin(a) * reach * s * 0.8)] as const;
+      c.hero?.tornado({ de: [c.cx, c.cz], ate, escala: 0.95, cor: 0xf0a35e, delay: 0.18, dur: 2.3, lado: s });
+    }
     c.T.spawn({ id: 'corte', x: c.cx, y: 1.0, z: c.cz, w: 3.0, w1: 4.0, dur: 0.8, delay: 0.16, spin: 9, fadeOut: 0.45 });
   },
   'gue-furia': (c) => {
@@ -258,7 +256,7 @@ const SUPER_TEX: Partial<Record<PowerId, (c: SuperTexCtx) => void>> = {
     for (let i = 0; i < 6; i++) {
       c.T.spawn({ id: i % 2 === 0 ? 'adaga' : 'kunai', x: c.cx + rnd(0.8), y: 1.15, z: c.cz + rnd(0.6), to: { x: clampX(c.tx + rnd(2.2)), y: 1.0, z: clampZ(c.tz + rnd(1.8)) }, w: 1.75, dur: 0.46, delay: 0.08 + i * 0.06, aim: true, hoverFrac: 0.32, hoverLift: 1.8, fadeOut: 0.14 });
     }
-    tornado(c.T, c.cx, c.cz, c.tx, c.tz, 1.8, 1.0, 0.2);
+    c.hero?.tornado({ de: [c.cx, c.cz], ate: [c.tx, c.tz], escala: 0.95, cor: 0xa77bea, delay: 0.2, dur: 2.0 });
   },
   'ass-lamina-noturna': (c) => {
     c.T.spawn({ id: 'adaga', x: c.cx, y: 1.2, z: c.cz, to: { x: c.tx, y: 1.0, z: c.tz }, w: 2.2, dur: 0.44, delay: 0.06, aim: true, hoverFrac: 0.34, hoverLift: 1.6, fadeOut: 0.14 });
@@ -472,6 +470,7 @@ export function playSuperTex(ctx: SuperTexCtx, powerId: PowerId, style: string, 
 
 export interface BaseTexCtx {
   T: TexFx;
+  hero?: HeroFx;
   cx: number;
   cz: number;
   tx: number;
@@ -491,16 +490,10 @@ const BASE_TEX: Record<BaseSkillId, (c: BaseTexCtx) => void> = {
     // Esfera arcana voa com textura real de arcana.png (sincronizada com TRAVEL_TIMING.orbita: prep 0.5, flight 0.4)
     c.T.spawn({ id: 'arcana', x: c.cx, y: 1.4, z: c.cz, to: { x: c.tx, y: 1.0, z: c.tz }, w: 1.5, w1: 2.0, dur: 0.42, delay: 0.52, aim: true, ease: 'linear', fadeIn: 0.1, fadeOut: 0.1 });
   },
-  'hb-mago-gelo': (c) => {
-    // Lança de gelo voa com textura gelo.png (TRAVEL_TIMING.espiral: prep 0.28, flight 0.65)
-    c.T.spawn({ id: 'gelo', x: c.cx, y: 1.35, z: c.cz, to: { x: c.tx, y: 1.0, z: c.tz }, w: 1.5, w1: 1.9, dur: 0.64, delay: 0.3, aim: true, sway: 0.55, ease: 'linear', fadeIn: 0.1, fadeOut: 0.1 });
-  },
+  'hb-mago-gelo': () => {}, // lança animada em render/heroFx.ts
   'hb-mago-raio': (c) => c.pts.slice(0, 4).forEach(([x, z], i) => strike(c.T, x, z, D0 + 0.18 + i * 0.13, 1.85)),
   'hb-mago-rubro': (c) => c.pts.slice(0, 4).forEach(([x, z], i) => strike(c.T, x, z, D0 + 0.1 + i * 0.13, 1.95, 0xff2d3d)),
-  'hb-mago-fogo': (c) => {
-    // Bola de fogo gigante cai do céu com textura fogo.png (TRAVEL_TIMING.queda: prep 0.42, flight 0.30)
-    c.T.spawn({ id: 'fogo', x: c.tx - 2.4, y: 8.2, z: c.tz - 1.6, to: { x: c.tx, y: 0.9, z: c.tz }, w: 1.6, w1: 2.5, dur: 0.32, delay: 0.44, aim: true, ease: 'in', fadeIn: 0.1, fadeOut: 0.1 });
-  },
+  'hb-mago-fogo': () => {}, // bola de fogo animada em render/heroFx.ts
   'hb-mago-veneno': (c) => {
     c.T.spawn({ id: 'selo', x: c.tx, z: c.tz, ground: true, w: 0.8, w1: 2.4, dur: 1.1, delay: 0.35, spin: 2, tint: 0x4ade80, fadeOut: 0.45 });
   },
@@ -525,7 +518,7 @@ const BASE_TEX: Record<BaseSkillId, (c: BaseTexCtx) => void> = {
     c.T.spawn({ id: 'corte', x: c.tx, y: 1.05, z: c.tz, w: 2.2, w1: 3.1, dur: 0.5, delay: D0 + 0.08, rot: -0.25, fadeOut: 0.45 });
   },
   'hb-gue-giro': (c) => {
-    tornado(c.T, c.cx, c.cz, c.cx + rnd(0.9), c.cz + rnd(0.7), 1.65, 0.85, D0);
+    c.hero?.tornado({ de: [c.cx, c.cz], ate: [clampX(c.cx + rnd(1.2)), clampZ(c.cz + rnd(0.9))], escala: 0.6, cor: 0xd9e4f2, delay: D0, dur: 1.3 });
     c.T.spawn({ id: 'corte', x: c.cx, y: 1.0, z: c.cz, w: 2.3, w1: 3.0, dur: 0.6, delay: D0 + 0.06, spin: 10, fadeOut: 0.45 });
   },
   'hb-gue-grito': (c) => {
@@ -734,6 +727,22 @@ const BASE_TEX: Record<BaseSkillId, (c: BaseTexCtx) => void> = {
       });
     }
     c.T.spawn({ id: 'cratera', x: c.tx, z: c.tz, ground: true, w: 1.8, w1: 4.8, dur: 1.25, delay: D0 + 0.22, tint: 0xff6b1a, fadeOut: 0.45 });
+  },
+  'hb-pve-hydra-triad': (c) => {
+    // Explosão simultânea de FOGO + GELO + RAIO pintados nos alvos atingidos!
+    const targets = c.pts.length > 0 ? c.pts.slice(0, 6) : [[c.tx, c.tz] as const];
+    targets.forEach(([px, pz], i) => {
+      const elem = i % 3;
+      if (elem === 0) {
+        c.T.spawn({ id: 'fogo', x: px, y: 0.8, z: pz, w: 1.2, w1: 3.1, dur: 0.62, delay: D0 + 0.14 + i * 0.05, alpha: 0.95, fadeOut: 0.45 });
+        c.T.spawn({ id: 'cratera', x: px, z: pz, ground: true, w: 1.2, w1: 2.8, dur: 1.0, delay: D0 + 0.18, tint: 0xff5a14, fadeOut: 0.45 });
+      } else if (elem === 1) {
+        c.T.spawn({ id: 'gelo', x: px, z: pz, base: true, w: 0.7, w1: 2.8, dur: 1.0, delay: D0 + 0.16 + i * 0.05, fadeOut: 0.45 });
+      } else {
+        c.T.spawn({ id: 'raio', x: px, z: pz, base: true, w: 1.2, w1: 2.4, dur: 0.55, delay: D0 + 0.18 + i * 0.05, tint: 0xc084fc, fadeOut: 0.5 });
+      }
+    });
+    c.T.spawn({ id: 'selo', x: c.cx, z: c.cz, ground: true, w: 2.2, w1: 5.2, dur: 1.1, delay: D0 + 0.06, spin: 3.5, tint: 0xc084fc, fadeOut: 0.45 });
   },
 };
 

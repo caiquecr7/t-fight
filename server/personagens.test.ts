@@ -248,7 +248,13 @@ describe('API dos personagens', () => {
 
   it('salva e remove skins globalmente, mas bloqueia enquanto houver partida em andamento', async () => {
     let jogando = false;
-    const pedir = await subir(null, () => jogando);
+    const admin = await subir(undefined, () => jogando);
+    const login = await admin('/api/admin/login', { method: 'POST', body: { usuario: 'admin', senha: 'segredo-de-teste' } });
+    const cookie = login.headers.get('set-cookie')!.split(';')[0];
+    // Sem login não muda nada
+    expect((await admin('/api/skins/batman', { method: 'PUT', body: { body: 1 } })).status).toBe(401);
+    expect((await admin('/api/skins/batman', { method: 'DELETE' })).status).toBe(401);
+    const pedir: typeof admin = (rota, opts = {}) => admin(rota, { ...opts, cookie });
     const skin = { body: 3, legs: 2, arms: 1, boots: 0, weapon: 4, primary: '#ef4444', secondary: '#facc15' };
 
     expect(await (await pedir('/api/skins')).json()).toEqual({ skins: {}, bloqueado: false });

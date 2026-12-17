@@ -65,6 +65,14 @@ export function useRoom(code: string, cred: Credenciais | null): RoomConnection 
           offset.current = msg.view.agora - Date.now();
           setView(msg.view);
           setConexao('aberta');
+        } else if (msg.t === 'expressao') {
+          const { t: _t, id, ...carinha } = msg;
+          setView((v) => {
+            const bar = v?.tft?.liarsDraft;
+            if (!v?.tft || !bar) return v;
+            const players = bar.players.map((p) => (p.id === id ? { ...p, ...carinha } : p));
+            return { ...v, tft: { ...v.tft, liarsDraft: { ...bar, players } } };
+          });
         } else if (msg.t === 'resposta') {
           pending.current.get(msg.id)?.(msg.result);
           pending.current.delete(msg.id);

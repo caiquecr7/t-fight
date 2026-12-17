@@ -5,13 +5,14 @@
 import { useEffect, useState } from 'react';
 import { normalizeCode } from '../shared/protocol';
 
-export type Route = { name: 'inicio' } | { name: 'sala'; code: string } | { name: 'bots' } | { name: 'balance' } | { name: 'skins' } | { name: 'list-players' } | { name: 'sugerir' } | { name: 'admin' } | { name: 'sala-invalida'; text: string };
+export type Route = { name: 'inicio' } | { name: 'sala'; code: string } | { name: 'bots' } | { name: 'balance' } | { name: 'skins' } | { name: 'vitrine' } | { name: 'list-players' } | { name: 'sugerir' } | { name: 'admin' } | { name: 'sala-invalida'; text: string };
 
 export function parseRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'inicio' };
   if (path.replace(/\/$/, '') === '/bots') return { name: 'bots' };
   if (path.replace(/\/$/, '') === '/balance') return { name: 'balance' };
   if (path.replace(/\/$/, '') === '/skins') return { name: 'skins' };
+  if (path.replace(/\/$/, '') === '/vitrine') return { name: 'vitrine' };
   if (path.replace(/\/$/, '') === '/list-players') return { name: 'list-players' };
   if (path.replace(/\/$/, '') === '/sugerir') return { name: 'sugerir' };
   if (path.replace(/\/$/, '') === '/admin') return { name: 'admin' };

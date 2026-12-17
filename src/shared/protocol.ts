@@ -1,6 +1,7 @@
 // Contrato entre o navegador e a sala no servidor. O servidor manda em tudo (relógio, saldo,
 // lances, lutas); o navegador só manda comandos e mostra a última `RoomView` que recebeu.
 
+import type { CaretaId } from '../features/tft/economy/liarsDraft';
 import type { AuctionState, Modo } from '../legacy/engine/auction';
 import type { CartasView, Opcao } from '../legacy/engine/cartas';
 import type { BattleEvent, Fighter, Stance, TeamInput } from '../legacy/engine/battle';
@@ -191,8 +192,20 @@ export type ClientMessage = { t: 'auth'; cred: Credenciais } | { t: 'cmd'; id: n
 
 export type MotivoFechado = 'outra-aba' | 'expulso' | 'sala-encerrada' | 'credenciais';
 
+/** A carinha de um jogador no Liar's Bar (cabeça, olhos e careta). */
+export interface Expressao {
+  id: string;
+  look: number;
+  moveY: number;
+  eyeX: number;
+  eyeY: number;
+  careta: CaretaId;
+}
+
 export type ServerMessage =
   | { t: 'estado'; view: RoomView }
+  /** Só a carinha de alguém mudou: o navegador aplica sobre a última view. */
+  | ({ t: 'expressao' } & Expressao)
   | { t: 'resposta'; id: number; result: CommandResult }
   /** A conexão vai fechar: outra aba do mesmo jogador assumiu, expulso, sala apagada ou credenciais inválidas. */
   | { t: 'fechado'; motivo: MotivoFechado }

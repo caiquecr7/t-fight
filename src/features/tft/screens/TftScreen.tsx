@@ -13,6 +13,7 @@ import { AvatarContext, botAvatars, type AvatarMap } from '../../../ui/avatar';
 import { loadPerfil } from '../../room/client/storage';
 import { initials } from '../../../ui/field';
 import { imageFor } from '../../../ui/images';
+import { useShopDrag } from './useShopDrag';
 import { play as playSound, setMuted, useMuted } from '../../../ui/sound';
 import { Arena3D } from '../render/Arena3D';
 import {
@@ -38,6 +39,7 @@ import {
   computePlayerDamage,
   computeRoundIncome,
   countCopiesInPlay,
+  rivalCopies,
   firstFreePlayerHex,
   resolveAutoMerges,
   moverNoBanco,
@@ -63,14 +65,20 @@ import {
   type BotMatchPlayer,
   type IncomeBreakdown,
   type ShopSlot,
+  placeBought,
+  type BuyDestination,
 } from '../economy/economy';
 import {
   createBattleState,
+  extractTeamDamageRecap,
+  stepBattle,
   type BenchPiece,
+  type LastFightRecap,
   type PlacedPiece,
   type StarLevel,
   type TeamSide,
   type TftBattleState,
+  type UnitDamageEntry,
 } from '../battle/engine';
 import { buildPveEncounter, rollPveReward, stageEventFor, type PveEncounterInfo, type PveReward } from '../battle/pve';
 import { isPlayerHex, sameHex, type HexCoord } from '../battle/hex';
@@ -88,9 +96,10 @@ import { AwakeningModal } from '../components/AwakeningModal';
 import { OvertimeBanner, type OvertimeNotice } from '../components/OvertimeBanner';
 import { ItemRail } from '../components/ItemRail';
 import { ItemChips, ItemIcon, ItemTooltip } from '../components/ItemVisuals';
-import { equipItem, combineItems, isConsumableItem, ITEM_INVENTORY_MAX, ITEMS, rollRoundItemDrops, type ItemId } from '../battle/items';
+import { equipItem, mergeInBag, isConsumableItem, ITEM_INVENTORY_MAX, ITEMS, rollRoundItemDrops, type ItemId } from '../battle/items';
 import { applyConsumableItem } from '../battle/consumables';
 import { ContextoModal } from '../components/ContextoModal';
+import { LavaMinigameModal } from '../components/LavaMinigameModal';
 import { StageTimelineBar } from '../components/StageTimelineBar';
 import {
   CONTEXTO_INTRO_MS,
@@ -104,6 +113,21 @@ import {
   toPublicContextoView,
   type TftContextoState,
 } from '../minigame/contexto';
+import {
+  applyLavaPlayerMove,
+  createLavaState,
+  LAVA_INTRO_MS,
+  LAVA_PLAY_MS,
+  LAVA_REVEAL_MS,
+  LAVA_RESURRECT_GOLD,
+  LAVA_RESURRECT_HP,
+  revealLava,
+  startLavaPlaying,
+  stepLavaState,
+  toPublicLavaView,
+  type TftLavaState,
+} from '../minigame/lava';
+import type { LavaLocalMovePayload } from '../render/LavaArena3D';
 import { PoolModal } from '../components/PoolModal';
 import { StandingsPanel } from '../components/StandingsPanel';
 import { UnitHoverCard } from '../components/UnitHoverCard';
@@ -270,6 +294,16 @@ function TftArenaView({
   const meDraft = useMemo(() => draftedPlayers.find((p) => p.id === TFT_ME) ?? draftedPlayers[0], [draftedPlayers]);
   const botDrafts = useMemo(() => draftedPlayers.filter((p) => p.id !== meDraft.id), [draftedPlayers, meDraft.id]);
 
+  const offlineAvatars = useMemo<AvatarMap>(() => {
+    const mine = loadPerfil()?.avatar ?? '';
+    const bIcons = botAvatars(botDrafts.length, mine);
+    const map: AvatarMap = { [TFT_ME]: mine };
+    botDrafts.forEach((b, i) => {
+      map[b.id] = bIcons[i];
+    });
+    return map;
+  }, [botDrafts]);
+
   const [round, setRound] = useState(1);
   const [phase, setPhase] = useState<'prep' | 'combat' | 'result' | 'minigame'>('prep');
   const [contextoState, setContextoState] = useState<TftContextoState | null>(null);
@@ -278,12 +312,22 @@ function TftArenaView({
   const [contextoNow, setContextoNow] = useState(() => Date.now());
   const usedContextoRef = useRef<string[]>([]);
   const contextoRewardedRef = useRef<number | null>(null);
+  const [lavaState, setLavaState] = useState<TftLavaState | null>(null);
+  const lavaStateRef = useRef<TftLavaState | null>(null);
+  lavaStateRef.current = lavaState;
+  const lavaRewardedRef = useRef<number | null>(null);
   const [pveEvent, setPveEvent] = useState<PveEncounterInfo | null>(null);
   const pveEventRef = useRef<PveEncounterInfo | null>(null);
   pveEventRef.current = pveEvent;
   const pveBattleRef = useRef<TftBattleState | null>(null);
   const [pveResult, setPveResult] = useState<{ won: boolean; enemyName: string; reward: PveReward } | null>(null);
   const [scoutId, setScoutId] = useState<string | null>(null);
+  // Ao iniciar uma nova preparação (após combate ou minigame), volta automaticamente pro seu tabuleiro!
+  useEffect(() => {
+    if (phase === 'prep') {
+      setScoutId(null);
+    }
+  }, [phase, round, Boolean(pveEvent)]);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [showPoolModal, setShowPoolModal] = useState(false);
 
@@ -395,7 +439,8 @@ function TftArenaView({
     income: IncomeBreakdown;
     newStreak: number;
   } | null>(null);
-  const [matchOver, setMatchOver] = useState<{ place: number; won: boolean } | null>(null);
+  const [myLastFightRecap, setMyLastFightRecap] = useState<LastFightRecap | null>(null);
+  const [matchOver, setMatchOver] = useState<{ place: number; won: boolean; canTryLava?: boolean } | null>(null);
   const [mergeBanner, setMergeBanner] = useState<string | null>(null);
   const [fusionFx, setFusionFx] = useState<{ key: number; char: Character; newStars: StarLevel; copiesUsed: number } | null>(null);
   const [goldDelta, setGoldDelta] = useState<{ key: number; amount: number } | null>(null);
@@ -632,7 +677,7 @@ function TftArenaView({
       if (phase !== 'prep' && phase !== 'combat') return;
       const cur = itemsRef.current;
       if (a === b || !cur[a] || !cur[b]) return;
-      const combo = combineItems(cur[a], cur[b]);
+      const combo = mergeInBag(cur[a], cur[b], Math.random);
       if (!combo) return;
       setItems((prev) => [...prev.filter((_, i) => i !== a && i !== b), combo]);
       playSound('carta-rara');
@@ -678,7 +723,7 @@ function TftArenaView({
   }, [hoveredCard, phase, sellUnit]);
 
   // Fim de combate: calcula dano aos jogadores (ou saque PvE sem dano de HP nos Monstros/Dragão!)
-  const handleBattleEnd = useCallback((winner: TeamSide) => {
+  const handleBattleEnd = useCallback((winner: TeamSide, recap0?: UnitDamageEntry[], recap1?: UnitDamageEntry[]) => {
     const curPve = pveEventRef.current;
     if (curPve) {
       const won = winner === 0;
@@ -688,6 +733,15 @@ function TftArenaView({
       const totalMax = enemies.reduce((s, u) => s + u.maxHp, 0);
       const totalLeft = enemies.reduce((s, u) => s + (u.alive ? u.hp : 0), 0);
       const bossHpLostFrac = totalMax > 0 ? Math.max(0, Math.min(1, (totalMax - totalLeft) / totalMax)) : won ? 1 : 0;
+      if (recap0) {
+        setMyLastFightRecap({
+          round: stateRef.current.round,
+          oppName: curPve.enemyName,
+          won,
+          isPve: true,
+          units: recap0,
+        });
+      }
 
       const reward = rollPveReward({
         kind: curPve.kind,
@@ -713,7 +767,11 @@ function TftArenaView({
         window.setTimeout(() => setGoldDelta(null), 1600);
       }
       // Bots também recebem ouro de PvE para acompanhar a economia
-      setBots((prev) => prev.map((b) => (b.eliminated ? b : { ...b, gold: b.gold + (curPve.kind === 'dragon' ? 7 : 5) })));
+      setBots((prev) =>
+        prev.map((b) =>
+          b.eliminated ? b : { ...b, gold: b.gold + (curPve.kind === 'hydra' ? 10 : curPve.kind === 'dragon' ? 7 : 5) },
+        ),
+      );
       setPveResult({ won, enemyName: curPve.enemyName, reward: { ...reward, gold: totalGold } });
       setPhase('result');
       playSound(won ? 'vitoria' : 'derrota');
@@ -738,34 +796,72 @@ function TftArenaView({
     // Resolve todos os confrontos da rodada (reais 1v1 e 👻 Fantasma quando há número ímpar de vivos)
     const opp = curBots.find((b) => b.id === curOppId);
     const botById = new Map(curBots.map((b) => [b.id, b]));
-    const powerOf = (id: string) => {
-      if (id === TFT_ME) {
-        return boardRef.current.reduce((s, p) => s + p.char.ovr * (p.stars === 3 ? 2.4 : p.stars === 2 ? 1.6 : 1), 0);
-      }
-      const b = botById.get(id);
-      return b ? b.board.reduce((s, p) => s + p.char.ovr * (p.stars === 3 ? 2.4 : p.stars === 2 ? 1.6 : 1), 0) : 0;
-    };
+    if (recap0) {
+      setMyLastFightRecap({
+        round: curRound,
+        oppName: opp?.nome ?? 'Bot',
+        won,
+        againstGhost: curGhost,
+        units: recap0,
+      });
+    }
 
     const botOutcome = new Map<string, { won: boolean; dmg: number }>();
-    for (const pair of curPairings) {
+    const botRecaps = new Map<string, LastFightRecap>();
+    for (let pi = 0; pi < curPairings.length; pi++) {
+      const pair = curPairings[pi];
       // Confronto envolvendo o jogador humano
       if (pair.a === TFT_ME || (!pair.bIsGhost && pair.b === TFT_ME)) {
         if (!pair.bIsGhost) {
           const otherBotId = pair.a === TFT_ME ? pair.b : pair.a;
           botOutcome.set(otherBotId, { won: !won, dmg: won ? dmg : 0 });
+          if (recap1) {
+            botRecaps.set(otherBotId, {
+              round: curRound,
+              oppName: meDraft.nome,
+              won: !won,
+              units: recap1,
+            });
+          }
         }
         // Se pair.bIsGhost === true, o dono do Fantasma NÃO perde HP deste duelo!
         continue;
       }
 
-      // Confronto paralelo entre bots (ou bot vs Fantasma)
-      const pA = powerOf(pair.a);
-      const pB = powerOf(pair.b);
-      const aWins = pA >= pB;
-      const sideDmg = computePlayerDamage(curRound, 2);
-      botOutcome.set(pair.a, { won: aWins, dmg: aWins ? 0 : sideDmg });
-      if (!pair.bIsGhost) {
-        botOutcome.set(pair.b, { won: !aWins, dmg: aWins ? sideDmg : 0 });
+      // Confronto paralelo entre bots (simulação real rápida para gerar o Relatório de Dano por boneco!)
+      const bA = botById.get(pair.a);
+      const bB = botById.get(pair.b);
+      if (bA && bB) {
+        const sim = createBattleState(
+          mirrorBoardPieces(bA.board, 'ba-'),
+          bB.board.map((x) => ({ ...x, hex: { ...x.hex } })),
+          curRound * 1009 + pi * 97,
+          bA.powers,
+          bB.powers,
+        );
+        for (let step = 0; step < 10800 && !sim.finished; step++) {
+          stepBattle(sim, 1 / 60);
+        }
+        const aWins = (sim.winner ?? 0) === 0;
+        const surv = sim.units.filter((u) => u.alive && u.team === (aWins ? 0 : 1)).length;
+        const sideDmg = computePlayerDamage(curRound, Math.max(1, surv));
+        botOutcome.set(pair.a, { won: aWins, dmg: aWins ? 0 : sideDmg });
+        botRecaps.set(pair.a, {
+          round: curRound,
+          oppName: bB.nome,
+          won: aWins,
+          againstGhost: pair.bIsGhost,
+          units: extractTeamDamageRecap(sim, 0),
+        });
+        if (!pair.bIsGhost) {
+          botOutcome.set(pair.b, { won: !aWins, dmg: aWins ? sideDmg : 0 });
+          botRecaps.set(pair.b, {
+            round: curRound,
+            oppName: bA.nome,
+            won: !aWins,
+            units: extractTeamDamageRecap(sim, 1),
+          });
+        }
       }
     }
 
@@ -788,6 +884,7 @@ function TftArenaView({
         streak: bStreak,
         eliminated,
         eliminatedOrder: eliminated ? elimCounterRef.current : b.eliminatedOrder,
+        lastFightRecap: botRecaps.get(b.id) ?? b.lastFightRecap ?? null,
       };
     });
 
@@ -797,7 +894,7 @@ function TftArenaView({
 
     const aliveBotsAfter = updatedBots.filter((b) => !b.eliminated).length;
     if (nextHp <= 0) {
-      setMatchOver({ place: aliveBotsAfter + 1, won: false });
+      setMatchOver({ place: aliveBotsAfter + 1, won: false, canTryLava: aliveBotsAfter >= 2 });
       playSound('derrota');
     } else if (aliveBotsAfter === 0) {
       setMatchOver({ place: 1, won: true });
@@ -805,7 +902,7 @@ function TftArenaView({
     } else {
       playSound(won ? 'vitoria' : 'derrota');
     }
-  }, []);
+  }, [meDraft.nome]);
 
   // Inicializa a Arena3D uma única vez
   useEffect(() => {
@@ -830,9 +927,9 @@ function TftArenaView({
       onItemHover: (id, x, y) => setItemTip(id ? { id, x, y } : null),
       onMoveBoardPiece: moveBoardPiece,
       onSendToBench: sendToBench,
-      onBattleEnd: (winner) => {
+      onBattleEnd: (winner, recap0, recap1) => {
         setOvertime(null);
-        handleBattleEnd(winner);
+        handleBattleEnd(winner, recap0, recap1);
       },
       onBattleTick: (elapsed, alive0, alive1) => {
         battleAliveRef.current = { alive0, alive1 };
@@ -965,6 +1062,7 @@ function TftArenaView({
     }
     return countCopiesInPlay(rosters);
   }, [board, bench, bots]);
+  const rivalInPlayCounts = useMemo(() => rivalCopies(liveInPlayCounts, [...board, ...bench]), [liveInPlayCounts, board, bench]);
 
   const myUnmaxedIds = useMemo(
     () => new Set([...board, ...bench].filter((x) => x.stars < 3).map((x) => x.char.id)),
@@ -1015,7 +1113,7 @@ function TftArenaView({
   triggerFusionRef.current = triggerFusionCelebration;
 
   // Comprar carta na loja (cópias 0★ vão pro banco de 12 espaços; funde com animação ao somar 3 / 4 / 6 cópias!)
-  function handleBuySlot(slotIdx: number) {
+  function handleBuySlot(slotIdx: number, destino?: BuyDestination) {
     if (round === 1) return;
     const slot = shop[slotIdx];
     if (!slot || slot.bought || gold < slot.cost) return;
@@ -1035,10 +1133,17 @@ function TftArenaView({
       progress: 0,
     };
 
+    // Comprou arrastando: depois das fusões, leva a peça para onde a carta foi solta.
+    const settle = (nextBoard: typeof board, nextBench: BenchPiece[]) =>
+      destino
+        ? placeBought(nextBoard, nextBench, newPiece.uid, destino, level, phase === 'prep')
+        : { board: nextBoard, bench: nextBench };
+
     if (phase === 'prep') {
       const next = resolveAutoMerges(board, [...bench, newPiece]);
-      setBoard(next.board);
-      setBench(next.bench);
+      const placed = settle(next.board, next.bench);
+      setBoard(placed.board);
+      setBench(placed.bench);
       if (next.spill.length > 0) setItems((prev) => [...prev, ...next.spill]);
       if (next.merged.length > 0) {
         triggerFusionCelebration(next.merged[next.merged.length - 1]);
@@ -1047,12 +1152,12 @@ function TftArenaView({
       }
     } else if (board.some((p) => p.char.id === slot.char.id)) {
       // Durante combate, se o personagem já está em campo, guarda a cópia 0★ no banco para fundir direto nele ao fim da luta!
-      setBench((prev) => [...prev, newPiece]);
+      setBench(settle(board, [...bench, newPiece]).bench);
       playSound('compra');
     } else {
       // Durante combate, se o personagem só existe no banco, pode fundir normalmente no banco
       const next = resolveAutoMerges([], [...bench, newPiece]);
-      setBench(next.bench);
+      setBench(settle([], next.bench).bench);
       if (next.spill.length > 0) setItems((prev) => [...prev, ...next.spill]);
       if (next.merged.length > 0) {
         triggerFusionCelebration(next.merged[next.merged.length - 1]);
@@ -1062,11 +1167,18 @@ function TftArenaView({
     }
   }
 
+  const shopDrag = useShopDrag({
+    arenaRef,
+    shopDockRef,
+    canDeploy: phase === 'prep' && round !== 1,
+    onBuy: handleBuySlot,
+  });
+
   function handleReroll() {
     if (round === 1 || gold < TFT_REROLL_COST) return;
     setGold((g) => g - TFT_REROLL_COST);
     setShopLocked(false);
-    setShop(rollShop(matchRoster, level, Date.now(), round, liveInPlayCounts, myUnmaxedIds));
+    setShop(rollShop(matchRoster, level, Date.now(), round, rivalInPlayCounts, myUnmaxedIds));
     playSound('carta');
   }
 
@@ -1276,7 +1388,171 @@ function TftArenaView({
     playSound('carta-rara');
   }
 
-  function startOfflinePve(kind: 'monsters' | 'dragon') {
+  const grantLavaRewardsOffline = useCallback((lv: TftLavaState) => {
+    if (lavaRewardedRef.current === lv.startedAt) return;
+    lavaRewardedRef.current = lv.startedAt;
+    const meEntry = lv.players.find((p) => p.id === TFT_ME);
+    if (meEntry?.reward) {
+      if (meEntry.reward.resurrected) {
+        // RESSURREIÇÃO NO OFFLINE: volta vivo com 30 HP + 50g!
+        setHp(LAVA_RESURRECT_HP);
+        setGold((g) => Math.max(LAVA_RESURRECT_GOLD, g + LAVA_RESURRECT_GOLD));
+        setStreak(0);
+        setMatchOver(null);
+        setGoldDelta({ key: Date.now(), amount: LAVA_RESURRECT_GOLD });
+        window.setTimeout(() => setGoldDelta(null), 1600);
+        showMergeToast(`🔥 VOCÊ RENASCEU! +${LAVA_RESURRECT_HP} HP e +🪙${LAVA_RESURRECT_GOLD}g!`, true);
+      } else {
+        const rewardItems = meEntry.reward.items;
+        const freeSpace = Math.max(0, ITEM_INVENTORY_MAX - itemsRef.current.length);
+        const overflow = Math.max(0, rewardItems.length - freeSpace);
+        const totalGold = meEntry.reward.gold + overflow * 4;
+        setItems((prev) => {
+          const out = prev.slice();
+          for (const it of rewardItems) {
+            if (out.length < ITEM_INVENTORY_MAX) out.push(it);
+          }
+          return out;
+        });
+        setGold((g) => g + totalGold);
+        if (totalGold > 0) {
+          setGoldDelta({ key: Date.now(), amount: totalGold });
+          window.setTimeout(() => setGoldDelta(null), 1600);
+        }
+        playSound('carta-lendaria');
+      }
+    }
+    setBots((prev) =>
+      prev.map((b) => {
+        const entry = lv.players.find((p) => p.id === b.id);
+        if (!entry?.reward) return b;
+        if (entry.reward.resurrected) {
+          return {
+            ...b,
+            eliminated: false,
+            eliminatedOrder: 0,
+            hp: LAVA_RESURRECT_HP,
+            gold: Math.max(LAVA_RESURRECT_GOLD, b.gold + LAVA_RESURRECT_GOLD),
+          };
+        }
+        return { ...b, gold: b.gold + entry.reward.gold };
+      }),
+    );
+  }, [showMergeToast]);
+
+  const finishOfflineLava = useCallback(() => {
+    const cur = lavaStateRef.current;
+    const meEntry = cur?.players.find((p) => p.id === TFT_ME);
+    const revived = Boolean(meEntry?.reward?.resurrected);
+    const stillDead = stateRef.current.hp <= 0 && !revived;
+    lavaStateRef.current = null;
+    setLavaState(null);
+    if (stillDead) {
+      const aliveBots = stateRef.current.bots.filter((b) => !b.eliminated).length;
+      setMatchOver({ place: aliveBots + 1, won: false, canTryLava: false });
+      setPhase('result');
+      return;
+    }
+    proceedToNextPrepRef.current();
+  }, []);
+
+  // Relógio do Minigame 3D "O Chão é Lava" no modo Offline
+  useEffect(() => {
+    if (phase !== 'minigame' || !lavaStateRef.current) return;
+    const id = window.setInterval(() => {
+      const cur = lavaStateRef.current;
+      if (!cur) return;
+      const now = Date.now();
+      setContextoNow(now);
+      const copy: TftLavaState = structuredClone(cur);
+      const step = stepLavaState(copy, now);
+      if (step.justRevealed) grantLavaRewardsOffline(copy);
+      if (step.finished) {
+        window.clearInterval(id);
+        finishOfflineLava();
+        return;
+      }
+      if (step.changed) {
+        lavaStateRef.current = copy;
+        setLavaState(copy);
+      }
+    }, 95);
+    return () => window.clearInterval(id);
+  }, [phase, Boolean(lavaState), grantLavaRewardsOffline, finishOfflineLava]);
+
+  const handleOfflineLavaMove = useCallback(
+    (payload: LavaLocalMovePayload) => {
+      const cur = lavaStateRef.current;
+      if (!cur) return;
+      const now = Date.now();
+      const copy: TftLavaState = structuredClone(cur);
+      const wasRev = copy.status === 'reveal';
+      applyLavaPlayerMove(copy, TFT_ME, payload, now);
+      if (!wasRev && copy.status === 'reveal') grantLavaRewardsOffline(copy);
+      lavaStateRef.current = copy;
+      setContextoNow(now);
+      setLavaState(copy);
+    },
+    [grantLavaRewardsOffline],
+  );
+
+  const handleOfflineLavaSkip = useCallback(() => {
+    const cur = lavaStateRef.current;
+    if (!cur) return;
+    const now = Date.now();
+    if (cur.status === 'intro') {
+      const copy: TftLavaState = structuredClone(cur);
+      startLavaPlaying(copy, now);
+      lavaStateRef.current = copy;
+      setContextoNow(now);
+      setLavaState(copy);
+    } else if (cur.status === 'playing') {
+      const copy: TftLavaState = structuredClone(cur);
+      revealLava(copy, now);
+      grantLavaRewardsOffline(copy);
+      lavaStateRef.current = copy;
+      setContextoNow(now);
+      setLavaState(copy);
+    } else {
+      finishOfflineLava();
+    }
+  }, [grantLavaRewardsOffline, finishOfflineLava]);
+
+  function startOfflineLava() {
+    const now = Date.now();
+    const allEntrants = [
+      {
+        id: TFT_ME,
+        nome: meDraft.nome,
+        bot: false,
+        charId: board[0]?.char.id ?? bench[0]?.char.id ?? matchRoster[0]?.id ?? 'edu',
+        wasEliminated: hp <= 0,
+      },
+      ...bots.map((b, idx) => ({
+        id: b.id,
+        nome: b.nome,
+        bot: true,
+        charId: b.board[0]?.char.id ?? b.bench[0]?.char.id ?? matchRoster[(idx + 1) % Math.max(1, matchRoster.length)]?.id ?? 'edu',
+        wasEliminated: b.eliminated,
+      })),
+    ];
+    const lv = createLavaState({
+      stage: stageOfRound(round),
+      players: allEntrants,
+      seed: now + round * 733,
+      now,
+    });
+    lavaRewardedRef.current = null;
+    lavaStateRef.current = lv;
+    setContextoState(null);
+    setLavaState(lv);
+    setContextoNow(now);
+    setRoundResult(null);
+    setPhase('minigame');
+    playSound('carta-lendaria');
+  }
+
+  function startOfflinePve(kind: 'monsters' | 'dragon' | 'hydra') {
     const mergedNow = resolveAutoMerges(board, bench);
     setBoard(mergedNow.board);
     setBench(mergedNow.bench);
@@ -1303,6 +1579,7 @@ function TftArenaView({
     if (round % 3 === 0) {
       const kind = stageEventFor(stageOfRound(round));
       if (kind === 'contexto') startOfflineContexto();
+      else if (kind === 'lava') startOfflineLava();
       else startOfflinePve(kind);
       return;
     }
@@ -1355,7 +1632,7 @@ function TftArenaView({
     // 5. Atualiza loja grátis (se não estiver travada) com peso dinâmico + afinidade
     if (!shopLocked) {
       const nextUnmaxed = new Set([...mergedNow.board, ...mergedNow.bench].filter((x) => x.stars < 3).map((x) => x.char.id));
-      setShop(rollShop(matchRoster, xpRes.level, Date.now() + nextRound * 13, nextRound, mutableInPlay, nextUnmaxed));
+      setShop(rollShop(matchRoster, xpRes.level, Date.now() + nextRound * 13, nextRound, rivalCopies(mutableInPlay, [...mergedNow.board, ...mergedNow.bench]), nextUnmaxed));
     } else {
       setShopLocked(false);
     }
@@ -1429,6 +1706,7 @@ function TftArenaView({
   );
 
   return (
+    <AvatarContext.Provider value={offlineAvatars}>
     <div className="tft-root">
       <div ref={canvasHostRef} className="tft-canvas-host" />
       <div ref={overlayRef} className="tft-overlay-layer" />
@@ -1445,37 +1723,52 @@ function TftArenaView({
           phase={matchOver ? 'fim' : phase}
           isPveEvent={Boolean(pveEvent)}
           seconds={
-            phase === 'minigame' && contextoState
-              ? Math.max(0, Math.ceil((contextoState.deadline - contextoNow) / 1000))
-              : phase === 'combat'
-                ? Math.floor(battleHud.elapsed)
-                : round === 1 && phase === 'prep'
-                  ? r1SecLeft
-                  : null
+            phase === 'minigame' && lavaState
+              ? Math.max(0, Math.ceil((lavaState.deadline - contextoNow) / 1000))
+              : phase === 'minigame' && contextoState
+                ? Math.max(0, Math.ceil((contextoState.deadline - contextoNow) / 1000))
+                : phase === 'combat'
+                  ? Math.floor(battleHud.elapsed)
+                  : round === 1 && phase === 'prep'
+                    ? r1SecLeft
+                    : null
           }
           progress={
-            phase === 'minigame' && contextoState
+            phase === 'minigame' && lavaState
               ? Math.max(
                   0,
                   Math.min(
                     1,
-                    (contextoState.deadline - contextoNow) /
-                      (contextoState.status === 'intro'
-                        ? CONTEXTO_INTRO_MS
-                        : contextoState.status === 'reveal'
-                          ? CONTEXTO_REVEAL_MS
-                          : CONTEXTO_PLAY_MS),
+                    (lavaState.deadline - contextoNow) /
+                      (lavaState.status === 'intro'
+                        ? LAVA_INTRO_MS
+                        : lavaState.status === 'reveal'
+                          ? LAVA_REVEAL_MS
+                          : LAVA_PLAY_MS),
                   ),
                 )
-              : round === 1 && phase === 'prep'
-                ? Math.max(0, Math.min(1, r1SecLeft / 10))
-                : null
+              : phase === 'minigame' && contextoState
+                ? Math.max(
+                    0,
+                    Math.min(
+                      1,
+                      (contextoState.deadline - contextoNow) /
+                        (contextoState.status === 'intro'
+                          ? CONTEXTO_INTRO_MS
+                          : contextoState.status === 'reveal'
+                            ? CONTEXTO_REVEAL_MS
+                            : CONTEXTO_PLAY_MS),
+                    ),
+                  )
+                : round === 1 && phase === 'prep'
+                  ? Math.max(0, Math.min(1, r1SecLeft / 10))
+                  : null
           }
           subLabel={
             phase === 'minigame'
-              ? contextoState?.status === 'intro'
+              ? (contextoState?.status ?? lavaState?.status) === 'intro'
                 ? 'PREPARE-SE'
-                : contextoState?.status === 'reveal'
+                : (contextoState?.status ?? lavaState?.status) === 'reveal'
                   ? 'VENCEDOR'
                   : undefined
               : undefined
@@ -1485,7 +1778,7 @@ function TftArenaView({
         <div className="tft-controls">
           <span
             className="tft-gold-pill"
-            title={`Ouro atual · Estágio ${stageOfRound(round)}: +${baseIncomeForStage(stageOfRound(round))}g base · Incoming: +${nextInterest}g (+2g a cada 5g, máx +16g em 40g) · Vitória: +5g`}
+            title={`Ouro atual · Estágio ${stageOfRound(round)}: +${baseIncomeForStage(stageOfRound(round))}g base · Incoming: +${nextInterest}g (+1g a cada 5g, máx +8g em 40g) · Vitória: +5g`}
           >
             🪙 {gold} <small className="tft-gold-pill__int">+{nextInterest}j</small>
             {goldDelta && (
@@ -1528,7 +1821,7 @@ function TftArenaView({
         </div>
       )}
 
-      {/* Banner de anúncio de Estágio (Estágio 1 começando / Estágio 2 +10g / Estágio 3 +15g) */}
+      {/* Banner de anúncio de Estágio (Estágio 1 começando / Estágio 2 +8g / Estágio 3 +10g) */}
       {stageBanner && (
         <div className="tft-stage-banner" role="status">
           <strong>{stageBanner.title}</strong>
@@ -1581,7 +1874,13 @@ function TftArenaView({
             <>
               <div className="tft-round-card__head">
                 <span className="tft-matchbar__status">
-                  {pveEvent ? (pveEvent.kind === 'dragon' ? '🐉 BOSS DRAGÃO' : '🐺 MONSTROS PvE') : 'PREPARAÇÃO'}
+                  {pveEvent
+                    ? pveEvent.kind === 'hydra'
+                      ? '🐍 BOSS HIDRA'
+                      : pveEvent.kind === 'dragon'
+                        ? '🐉 BOSS DRAGÃO'
+                        : '🐺 MONSTROS PvE'
+                    : 'PREPARAÇÃO'}
                 </span>
                 <span className="tft-round-card__cap">
                   {board.length}/{level}
@@ -1607,7 +1906,13 @@ function TftArenaView({
             <>
               <div className="tft-round-card__head">
                 <span className="tft-matchbar__status">
-                  {pveEvent ? (pveEvent.kind === 'dragon' ? '🐉 BOSS DRAGÃO' : '🐺 MONSTROS') : '⚔️ COMBATE'}
+                  {pveEvent
+                    ? pveEvent.kind === 'hydra'
+                      ? '🐍 BOSS HIDRA'
+                      : pveEvent.kind === 'dragon'
+                        ? '🐉 BOSS DRAGÃO'
+                        : '🐺 MONSTROS'
+                    : '⚔️ COMBATE'}
                 </span>
                 <span className="tft-matchbar__vs">{Math.floor(battleHud.elapsed)}s</span>
               </div>
@@ -1630,19 +1935,27 @@ function TftArenaView({
         <SynergyRail board={board} bench={bench} shop={shop.filter((x) => !x.bought).map((x) => x.char)} />
       </aside>
 
-      {/* Painel direito superior: Confrontos agrupados por duelo + cor única por jogador */}
+      {/* Painel direito estilo TFT do LoL: HP + avatar com anel radial + nível + hover 1,5s com Top Dano! */}
       <StandingsPanel
-        title={`Confrontos (${startHp} HP)`}
-        players={standings.map((p) => ({
-          id: p.id,
-          nome: p.nome,
-          hp: p.hp,
-          gold: p.gold,
-          level: p.level,
-          streak: p.streak,
-          eliminated: p.eliminated,
-          eliminatedOrder: p.eliminated ? 1 : 0,
-        }))}
+        title="Placar"
+        players={standings.map((p) => {
+          const botObj = p.id === TFT_ME ? null : bots.find((b) => b.id === p.id);
+          return {
+            id: p.id,
+            nome: p.nome,
+            hp: p.hp,
+            gold: p.gold,
+            level: p.level,
+            streak: p.streak,
+            eliminated: p.eliminated,
+            eliminatedOrder: botObj?.eliminatedOrder ?? (p.eliminated ? 1 : 0),
+            leadCharId:
+              p.id === TFT_ME
+                ? board[0]?.char.id ?? bench[0]?.char.id
+                : botObj?.board[0]?.char.id ?? botObj?.bench[0]?.char.id,
+            lastFightRecap: p.id === TFT_ME ? myLastFightRecap : botObj?.lastFightRecap ?? null,
+          };
+        })}
         pairings={roundPairings}
         myId={TFT_ME}
         startHp={startHp}
@@ -1730,11 +2043,28 @@ function TftArenaView({
             <p>
               {matchOver.won
                 ? `Você eliminou todos os adversários em ${round} rodadas!`
-                : `Você resistiu até a rodada ${round}. Bora pra revanche!`}
+                : matchOver.canTryLava
+                  ? `Você caiu na rodada ${round}, mas ainda pode jogar O Chão é Lava para tentar renascer com ${LAVA_RESURRECT_HP} HP + 🪙 ${LAVA_RESURRECT_GOLD}g!`
+                  : `Você resistiu até a rodada ${round}. Bora pra revanche!`}
             </p>
-            <button type="button" className="btn" onClick={onNewAuction}>
-              🔄 Nova partida (Máquina T-Systems)
-            </button>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {matchOver.canTryLava && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ background: 'linear-gradient(135deg, #f97316, #dc2626)' }}
+                  onClick={() => {
+                    setMatchOver(null);
+                    startOfflineLava();
+                  }}
+                >
+                  🔥 Tentar Renascer no Chão é Lava!
+                </button>
+              )}
+              <button type="button" className="btn" onClick={onNewAuction}>
+                🔄 Nova partida (Máquina T-Systems)
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1916,7 +2246,13 @@ function TftArenaView({
                   onMouseEnter={(e) => setHoveredCard({ char: slot.char, stars: 0, x: e.clientX, y: e.clientY })}
                   onMouseMove={(e) => setHoveredCard({ char: slot.char, stars: 0, x: e.clientX, y: e.clientY })}
                   onMouseLeave={() => setHoveredCard(null)}
+                  onPointerDown={(e) => {
+                    setHoveredCard(null);
+                    shopDrag.startDrag(e, idx, slot.char);
+                  }}
+                  onDragStart={(e) => e.preventDefault()}
                   onClick={() => {
+                    if (shopDrag.wasDrag()) return;
                     setHoveredCard(null);
                     handleBuySlot(idx);
                   }}
@@ -1947,7 +2283,13 @@ function TftArenaView({
           <div className="tft-dock__cta">
             {phase === 'prep' ? (
               <button type="button" className="tft-fight-btn" onClick={startFight} disabled={board.length === 0}>
-                {pveEvent ? (pveEvent.kind === 'dragon' ? '🐉 ENFRENTAR!' : '🐺 CAÇAR!') : '⚔️ LUTAR!'}
+                {pveEvent
+                  ? pveEvent.kind === 'hydra'
+                    ? '🐍 ENFRENTAR!'
+                    : pveEvent.kind === 'dragon'
+                      ? '🐉 ENFRENTAR!'
+                      : '🐺 CAÇAR!'
+                  : '⚔️ LUTAR!'}
               </button>
             ) : phase === 'combat' ? (
               <div className="tft-combat-pill">⚔️ Em combate...</div>
@@ -1972,11 +2314,23 @@ function TftArenaView({
         />
       )}
 
+      {/* Modal do Minigame 3D "O CHÃO É LAVA" (WASD + ESPAÇO) */}
+      {phase === 'minigame' && lavaState && (
+        <LavaMinigameModal
+          lava={toPublicLavaView(lavaState)}
+          now={contextoNow}
+          myId={TFT_ME}
+          isHost
+          onLocalMove={handleOfflineLavaMove}
+          onSkip={handleOfflineLavaSkip}
+        />
+      )}
+
       {/* Modal do Elenco da Partida */}
       {showPoolModal && (
         <PoolModal
           roster={matchRoster}
-          inPlayCounts={liveInPlayCounts}
+          inPlayCounts={rivalInPlayCounts}
           subtitle="Nenhuma carta zera: quanto mais jogadores têm cópias dela, menor o peso na loja (Tiriça e Comum continuam sempre frequentes)."
           chosenPowers={chosenPowers}
           onClose={() => setShowPoolModal(false)}
@@ -1992,6 +2346,8 @@ function TftArenaView({
         />
       )}
 
+      {shopDrag.ghost}
+
       {draggingBench && (
         <div
           ref={dragGhostRef}
@@ -2003,5 +2359,6 @@ function TftArenaView({
         </div>
       )}
     </div>
+    </AvatarContext.Provider>
   );
 }

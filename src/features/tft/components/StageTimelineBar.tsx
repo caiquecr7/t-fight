@@ -22,14 +22,36 @@ interface Props {
 interface TimelineNode {
   key: string;
   stage: number;
-  slot: number; // 1, 2, 3 = combate, 4 = evento de estágio (Monstros / Contexto / Dragão)
-  kind: 'bar' | 'combat' | 'item' | 'monsters' | 'contexto' | 'dragon';
+  slot: number; // 1, 2, 3 = combate, 4 = evento de estágio (Monstros / Contexto / Dragão / Lava / Hidra)
+  kind: 'bar' | 'combat' | 'item' | 'monsters' | 'contexto' | 'dragon' | 'lava' | 'hydra';
   title: string;
   state: 'done' | 'active' | 'next';
   nextStage?: boolean;
 }
 
 function NodeIcon({ kind }: { kind: TimelineNode['kind'] }) {
+  if (kind === 'hydra') {
+    // Ícone de Hidra de 3 Cabeças (três cabeças + coroa elemental)
+    return (
+      <svg viewBox="0 0 24 24" className="tft-tl-svg" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M12 2l2.2 3.4-1.2 4.6 3.6-2.8L20 5l-1.4 4.8c1.5 1.3 2.4 3.2 2.4 5.2 0 3.3-3.2 6-9 6s-9-2.7-9-6c0-2 .9-3.9 2.4-5.2L4 5l3.4 2.2 3.6 2.8-1.2-4.6L12 2Zm-4.5 12a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Zm4.5-1a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Zm4.5 1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z"
+        />
+      </svg>
+    );
+  }
+  if (kind === 'lava') {
+    // Ícone de Chama / Chão é Lava
+    return (
+      <svg viewBox="0 0 24 24" className="tft-tl-svg" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M13.5 2.2c.4 2.8-1.4 4.6-2.9 6.1-1.3 1.3-2.1 2.5-2.1 4.2 0 1.9 1.5 3.4 3.5 3.4 2.2 0 3.7-1.7 3.7-4 0-1.4-.6-2.7-1.4-3.7 2.8 1.2 5.2 4 5.2 7.5 0 3.8-3.2 6.3-7.5 6.3S4.5 19.3 4.5 15.2c0-3.7 2.2-6.5 4.8-8.8 1.7-1.5 3.1-2.8 4.2-4.2Z"
+        />
+      </svg>
+    );
+  }
   if (kind === 'dragon') {
     // Ícone de Dragão Boss (asas abertas + chifres)
     return (
@@ -109,7 +131,9 @@ export function StageTimelineBar({ round, phase, isPveEvent, seconds, progress, 
   const nodeTitle = (st: number, sl: number, kind: TimelineNode['kind']): string => {
     if (kind === 'monsters') return `${st}-4 · Horda de 3 Monstros PvE (Baú de Itens + Ouro!)`;
     if (kind === 'contexto') return `${st}-4 · Minigame CONTEXTO (Prêmio Único pro 1º lugar!)`;
-    if (kind === 'dragon') return st >= 5 ? `${st}-4 · BOSS DRAGÃO ANCIÃO 3D!` : `${st}-4 · BOSS DRAGÃO INFERNAL 3D!`;
+    if (kind === 'dragon') return st >= 7 ? `${st}-4 · BOSS DRAGÃO ANCIÃO 3D!` : `${st}-4 · BOSS DRAGÃO INFERNAL 3D!`;
+    if (kind === 'lava') return `${st}-4 · Minigame 3D O CHÃO É LAVA (WASD + ESPAÇO · Eliminados podem RENASCER!)`;
+    if (kind === 'hydra') return `${st}-4 · MEGA BOSS: HIDRA ABISSAL DE 3 CABEÇAS (Fogo + Gelo + Raio)!`;
     if (kind === 'bar') return `${st}-1 · Duelo inicial do Liar's Bar`;
     if (kind === 'item') return `${st}-${sl} · Combate (+Item na Forja)`;
     return `${st}-${sl} · Combate PvP`;
@@ -147,25 +171,35 @@ export function StageTimelineBar({ round, phase, isPveEvent, seconds, progress, 
 
   const stageIco =
     phase === 'minigame'
-      ? '🧠'
+      ? curStageEvent === 'lava'
+        ? '🔥'
+        : '🧠'
       : isPveEvent
-        ? curStageEvent === 'dragon'
-          ? '🐉'
-          : '🐺'
+        ? curStageEvent === 'hydra'
+          ? '🐍'
+          : curStageEvent === 'dragon'
+            ? '🐉'
+            : '🐺'
         : '⚔️';
 
   const phaseText =
     subLabel ??
     (phase === 'minigame'
-      ? 'CONTEXTO'
+      ? curStageEvent === 'lava'
+        ? 'LAVA 3D'
+        : 'CONTEXTO'
       : isPveEvent
-        ? curStageEvent === 'dragon'
+        ? curStageEvent === 'hydra'
           ? phase === 'combat'
-            ? 'BOSS DRAGÃO'
-            : 'PREP DRAGÃO'
-          : phase === 'combat'
-            ? 'MONSTROS'
-            : 'PREP PvE'
+            ? 'BOSS HIDRA'
+            : 'PREP HIDRA'
+          : curStageEvent === 'dragon'
+            ? phase === 'combat'
+              ? 'BOSS DRAGÃO'
+              : 'PREP DRAGÃO'
+            : phase === 'combat'
+              ? 'MONSTROS'
+              : 'PREP PvE'
         : phase === 'combat'
           ? 'COMBATE'
           : phase === 'result'
@@ -177,7 +211,17 @@ export function StageTimelineBar({ round, phase, isPveEvent, seconds, progress, 
   return (
     <div
       className="tft-timeline"
-      data-phase={isPveEvent ? (curStageEvent === 'dragon' ? 'dragon' : 'monsters') : phase}
+      data-phase={
+        isPveEvent
+          ? curStageEvent === 'hydra'
+            ? 'hydra'
+            : curStageEvent === 'dragon'
+              ? 'dragon'
+              : 'monsters'
+          : phase === 'minigame' && curStageEvent === 'lava'
+            ? 'lava'
+            : phase
+      }
       data-warn={warn || undefined}
       data-urgent={urgent || undefined}
       aria-label={`Estágio ${stageLabel}`}

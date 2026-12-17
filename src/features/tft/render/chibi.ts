@@ -169,41 +169,6 @@ function getMemeHeadTexture(char: Character, team: TeamSide): THREE.CanvasTextur
 }
 
 /** Material cacheado do número OVR (estilo número de camisa/brasão na frente e costas do corpo!). */
-const ovrMatCache = new Map<number, THREE.MeshBasicMaterial>();
-function getOvrBadgeMat(ovr: number): THREE.MeshBasicMaterial {
-  const existing = ovrMatCache.get(ovr);
-  if (existing) return existing;
-
-  const tier = tierOf(ovr);
-  const tierColor = TIER_FRAME_CSS[tier];
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 96;
-  const ctx = c.getContext('2d')!;
-
-  ctx.clearRect(0, 0, 128, 96);
-  ctx.fillStyle = 'rgba(8, 13, 26, 0.92)';
-  ctx.beginPath();
-  ctx.roundRect(8, 8, 112, 80, 18);
-  ctx.fill();
-  ctx.strokeStyle = tierColor;
-  ctx.lineWidth = 6;
-  ctx.stroke();
-
-  ctx.fillStyle = tier === 'lendario' ? '#ffe45e' : '#ffffff';
-  ctx.font = '900 54px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(ovr), 64, 50);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
-  ovrMatCache.set(ovr, mat);
-  return mat;
-}
-
 // ============================================================================
 // 2. Geometrias & Materiais Estáticos Compartilhados (cores vivas e legíveis!)
 // ============================================================================
@@ -216,7 +181,6 @@ const GEO = {
     return g;
   })(),
   headFace: new THREE.CircleGeometry(0.46, 28),
-  ovrPlate: new THREE.PlaneGeometry(0.32, 0.24),
   neck: new THREE.CylinderGeometry(0.11, 0.14, 0.18, 10),
 
   // Pernas articuladas + Botas (estilo bonequinho RPG!)
@@ -362,7 +326,7 @@ export interface ChibiRig {
 
 
 /** Cache compartilhado de materiais pintados (pattern + primary + secondary) — 0 alocação por luta na GPU! */
-const MAX_MAT_CACHE = 96;
+const MAX_MAT_CACHE = 512;
 const paintedMatCache = new Map<string, {
   body: THREE.MeshStandardMaterial;
   cape: THREE.MeshStandardMaterial;
@@ -375,15 +339,10 @@ function getSharedPaintedMats(pattern: number, primary: string, secondary: strin
   const existing = paintedMatCache.get(key);
   if (existing) return existing;
 
+  // Nunca chama .dispose() em material compartilhado que pode ainda estar num boneco vivo na arena!
   if (paintedMatCache.size >= MAX_MAT_CACHE) {
     const oldest = paintedMatCache.keys().next().value;
-    if (oldest) {
-      const m = paintedMatCache.get(oldest);
-      m?.body.dispose();
-      m?.cape.dispose();
-      m?.accent.dispose();
-      paintedMatCache.delete(oldest);
-    }
+    if (oldest) paintedMatCache.delete(oldest);
   }
 
   const map = getSkinPatternTexture(pIdx, primary, secondary);
@@ -440,6 +399,152 @@ const CLASS_SKINS: Record<ClassId, readonly string[]> = {
   mago: ['mago-arcano', 'mago-tecno'],
   curandeiro: ['curandeiro-lumina', 'curandeiro-natureza'],
 };
+
+interface Silhouette {
+  legLength: number;
+  legWidth: number;
+  torsoWidth: number;
+  torsoHeight: number;
+  armSize: number;
+  armWidth: number;
+}
+
+const SILHOUETTES: Record<ClassId, Silhouette> = {
+  tanque: { legLength: 0.68, legWidth: 1.6, torsoWidth: 1.6, torsoHeight: 0.98, armSize: 1.2, armWidth: 1.5 },
+  guerreiro: { legLength: 0.95, legWidth: 1.15, torsoWidth: 1.3, torsoHeight: 1.08, armSize: 1.22, armWidth: 1.4 },
+  assassino: { legLength: 1.28, legWidth: 0.75, torsoWidth: 0.72, torsoHeight: 0.92, armSize: 1.0, armWidth: 0.76 },
+  mago: { legLength: 1.0, legWidth: 0.9, torsoWidth: 0.85, torsoHeight: 1.08, armSize: 0.95, armWidth: 0.85 },
+  curandeiro: { legLength: 0.66, legWidth: 1.0, torsoWidth: 1.02, torsoHeight: 0.9, armSize: 0.84, armWidth: 0.9 },
+};
+
+/** Cabeça ~20% menor que antes: deixa o campo mais limpo sem perder o rosto. */
+const WEAPON_SCALE = 0.78;
+const HEAD_SCALE = 0.9;
+const HIP_Y = 0.56;
+
+const SIL_GEO = {
+  shell: new THREE.SphereGeometry(0.42, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
+  spike: new THREE.ConeGeometry(0.09, 0.26, 6),
+  rock: new THREE.DodecahedronGeometry(0.17, 0),
+  sash: new THREE.BoxGeometry(0.2, 0.5, 0.05),
+  scarf: new THREE.ConeGeometry(0.1, 0.85, 4),
+  wrap: new THREE.TorusGeometry(0.17, 0.075, 8, 18),
+  mageRobe: new THREE.CylinderGeometry(0.24, 0.07, 0.56, 14, 1, true),
+  mageHem: new THREE.TorusGeometry(0.19, 0.022, 6, 18),
+  crystal: new THREE.OctahedronGeometry(0.065, 0),
+  bell: new THREE.CylinderGeometry(0.25, 0.5, 0.5, 16, 1, true),
+  bellHem: new THREE.TorusGeometry(0.5, 0.032, 6, 24),
+  feather: new THREE.ConeGeometry(0.09, 0.5, 4),
+};
+
+function applySilhouette(
+  cls: ClassId,
+  charId: string,
+  parts: {
+    bodyGroup: THREE.Group;
+    headGroup: THREE.Group;
+    arms: THREE.Group[];
+    legs: THREE.Group[];
+    body: THREE.Material;
+    accent: THREE.Material;
+  },
+) {
+  const { bodyGroup, headGroup, arms, legs, body, accent } = parts;
+  const base = SILHOUETTES[cls];
+  // Variação fixa por pessoa: uns mais altos, outros mais largos
+  const hash = hashSeed(`t-fight-corpo:${charId}`);
+  const tall = 0.9 + ((hash % 100) / 100) * 0.2;
+  const wide = 0.9 + (((hash >>> 8) % 100) / 100) * 0.22;
+  const legLength = base.legLength * tall;
+  const width = base.torsoWidth * wide;
+  const height = base.torsoHeight * (0.5 + tall / 2);
+  const hip = HIP_Y * legLength;
+  const atHeight = (y: number) => hip + (y - HIP_Y) * height;
+
+  // Tronco (e tudo preso nele) vai para um grupo próprio, escalado a partir do quadril
+  const upper = new THREE.Group();
+  for (const child of [...bodyGroup.children]) {
+    if (child === headGroup || arms.includes(child as THREE.Group) || legs.includes(child as THREE.Group)) continue;
+    // A saia antiga sai: mago e curandeiro ganham mantos próprios
+    if (child instanceof THREE.Mesh && child.geometry === GEO.robeSkirt) {
+      bodyGroup.remove(child);
+      continue;
+    }
+    upper.add(child);
+  }
+  upper.scale.set(width, height, width);
+  upper.position.y = hip - HIP_Y * height;
+  bodyGroup.add(upper);
+
+  for (const leg of legs) {
+    leg.scale.set(base.legWidth * wide, legLength, base.legWidth * wide);
+    leg.position.y = hip;
+    leg.position.x *= Math.max(0.85, width);
+  }
+  for (const arm of arms) {
+    // Espessura só nos músculos; o tamanho geral (uniforme) leva a arma junto sem distorcer
+    arm.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.parent && (o.geometry === ARM_VARIANTS[0] || ARM_VARIANTS.includes(o.geometry))) {
+        o.scale.x *= base.armWidth;
+        o.scale.z *= base.armWidth;
+      }
+    });
+    arm.scale.setScalar(base.armSize);
+    arm.position.x *= width;
+    arm.position.y = atHeight(arm.position.y);
+  }
+  headGroup.scale.setScalar(HEAD_SCALE);
+  headGroup.position.y = atHeight(1.58);
+
+  const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+    return mesh;
+  };
+
+  if (cls === 'tanque') {
+    // Casco nas costas com cravos e pedras nos ombros
+    const shell = add(upper, SIL_GEO.shell, accent, 0, 0.94, -0.17);
+    shell.rotation.x = -Math.PI / 2;
+    shell.scale.set(0.85, 0.7, 0.95);
+    for (const [x, y] of [[-0.18, 1.06], [0.18, 1.06], [0, 0.84]]) {
+      add(upper, SIL_GEO.spike, MAT.steel, x, y, -0.47).rotation.x = -Math.PI / 2;
+    }
+    for (const s of [-1, 1]) add(upper, SIL_GEO.rock, body, s * 0.37, 1.24, -0.02);
+  } else if (cls === 'guerreiro') {
+    // Faixa de guerra pendurada na frente e nas costas
+    add(upper, SIL_GEO.sash, accent, 0, 0.4, 0.24).rotation.x = -0.12;
+    add(upper, SIL_GEO.sash, accent, 0, 0.4, -0.24).rotation.x = 0.12;
+  } else if (cls === 'assassino') {
+    // Cachecol com duas pontas longas voando para trás
+    add(upper, SIL_GEO.wrap, accent, 0, 1.21, 0).rotation.x = Math.PI / 2;
+    for (const s of [-1, 1]) {
+      const tail = add(upper, SIL_GEO.scarf, accent, s * 0.13, 1.14, -0.55);
+      tail.rotation.set(-Math.PI / 2 - 0.18, 0, s * 0.3);
+      tail.scale.set(1, 1, 0.35);
+    }
+  } else if (cls === 'mago') {
+    // Sem pernas: flutua sobre um manto que afina até quase o chão, com cristais ao redor
+    for (const leg of legs) leg.visible = false;
+    add(upper, SIL_GEO.mageRobe, body, 0, 0.34, 0);
+    add(upper, SIL_GEO.mageHem, accent, 0, 0.14, 0).rotation.x = Math.PI / 2;
+    for (const [x, y, z] of [[-0.62, 1.15, -0.15], [0.6, 0.62, -0.25], [-0.45, 0.42, 0.2]]) {
+      add(upper, SIL_GEO.crystal, MAT.mageCrystal, x, y, z).scale.y = 1.7;
+    }
+  } else {
+    // Manto em sino e asinhas
+    add(upper, SIL_GEO.bell, body, 0, 0.45, 0);
+    add(upper, SIL_GEO.bellHem, accent, 0, 0.2, 0).rotation.x = Math.PI / 2;
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const feather = add(upper, SIL_GEO.feather, MAT.healerTrim, s * (0.34 + i * 0.1), 1.17 - i * 0.14, -0.26);
+        feather.rotation.z = -s * (0.75 + i * 0.35);
+        feather.scale.set(1, 1 - i * 0.14, 0.3);
+      }
+    }
+  }
+}
 
 /** A mesma carta sempre recebe a mesma skin, inclusive quando aparece em outra partida. */
 export function skinForCharacter(char: Character): string {
@@ -557,25 +662,6 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
     }
   }
 
-  // Número OVR estilo brasão na FRENTE e nas COSTAS (quando há capa, vai bordado fora da capa sem nunca atravessar!)
-  const ovrMat = getOvrBadgeMat(char.ovr);
-  const frontZ = Math.max(0.25, bodyHalfZ + 0.025);
-  const frontOvr = new THREE.Mesh(GEO.ovrPlate, ovrMat);
-  frontOvr.position.set(0, 0.90, frontZ);
-  bodyGroup.add(frontOvr);
-
-  const backOvr = new THREE.Mesh(GEO.ovrPlate, ovrMat);
-  backOvr.rotation.y = Math.PI;
-  if (capeMesh) {
-    // Acompanha o balanço da capa pelo lado externo (costas), nunca corta a malha!
-    backOvr.position.set(0, -0.32, -0.145);
-    backOvr.rotation.x = 0.16;
-    capeMesh.add(backOvr);
-  } else {
-    backOvr.position.set(0, 0.90, -Math.max(0.25, bodyHalfZ + 0.025));
-    bodyGroup.add(backOvr);
-  }
-
   // Ombreiras esculpidas em camadas (6 estilos multi-peça — chega de bola cortada!)
   if (cls === 'tanque' || cls === 'guerreiro' || cls === 'curandeiro') {
     const pScale = cls === 'curandeiro' ? 0.72 : 1;
@@ -657,6 +743,7 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
     shieldGroup.position.set(-0.08, -0.20, 0.12);
     shieldGroup.rotation.order = 'XZY';
     shieldGroup.rotation.set(1.42, -0.58, 0.06);
+    shieldGroup.scale.setScalar(WEAPON_SCALE);
     leftElbow.add(shieldGroup);
 
     const built = buildTankWeapon(custom.weapon, weaponMats);
@@ -664,6 +751,7 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
     built.group.position.set(0, -0.21, 0);
     built.group.rotation.order = 'XZY';
     built.group.rotation.set(1.78, -Math.PI / 2, -0.22);
+    built.group.scale.setScalar(WEAPON_SCALE);
     rightElbow.add(built.group);
   } else if (cls === 'guerreiro') {
     const built = buildWarriorWeapon(custom.weapon, weaponMats);
@@ -671,24 +759,28 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
     built.group.position.set(0, -0.21, 0);
     built.group.rotation.order = 'XZY';
     built.group.rotation.set(1.88, -Math.PI / 2, -0.26);
+    built.group.scale.setScalar(WEAPON_SCALE);
     rightElbow.add(built.group);
   } else if (cls === 'assassino') {
     const leftW = buildAssassinWeapon(custom.weapon, -1, weaponMats);
     leftW.group.position.set(0, -0.21, 0);
     leftW.group.rotation.order = 'XZY';
     leftW.group.rotation.set(1.48, 0, 0.58);
+    leftW.group.scale.setScalar(WEAPON_SCALE);
     leftElbow.add(leftW.group);
 
     const rightW = buildAssassinWeapon(custom.weapon, 1, weaponMats);
     rightW.group.position.set(0, -0.21, 0);
     rightW.group.rotation.order = 'XZY';
     rightW.group.rotation.set(1.48, 0, -0.58);
+    rightW.group.scale.setScalar(WEAPON_SCALE);
     rightElbow.add(rightW.group);
   } else if (cls === 'mago') {
     const built = buildMageWeapon(custom.weapon, weaponMats);
     // Mão segurando na base do cajado, cristal apontando pra cima e pra frente!
     built.group.position.set(0, -0.21, 0);
     built.group.rotation.set(1.82, 0, -0.18);
+    built.group.scale.setScalar(WEAPON_SCALE);
     accentMesh = built.accentMesh;
     rightElbow.add(built.group);
   } else if (cls === 'curandeiro') {
@@ -696,6 +788,7 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
     // Mão segurando na base do báculo, topo apontando pra cima e pra frente!
     built.group.position.set(0, -0.21, 0);
     built.group.rotation.set(1.82, 0, -0.18);
+    built.group.scale.setScalar(WEAPON_SCALE);
     accentMesh = built.accentMesh;
     rightElbow.add(built.group);
   }
@@ -747,6 +840,16 @@ export function createChibiRig(uid: string, char: Character, team: TeamSide, cus
     headGroup.add(headAccessory.group);
     if (headAccessory.accentMesh && !accentMesh) accentMesh = headAccessory.accentMesh;
   }
+
+  // Silhueta própria de cada classe (e um pouco diferente em cada pessoa)
+  applySilhouette(cls, char.id, {
+    bodyGroup,
+    headGroup,
+    arms: [leftArm, rightArm],
+    legs: [leftLeg, rightLeg],
+    body: customPrimary,
+    accent: customSecondary,
+  });
 
   return {
     root,

@@ -21,6 +21,7 @@ import {
   type CartasState,
 } from '../../../legacy/engine/cartas';
 import { POOL, type Character } from '../../../core/characters';
+import type { Expressao } from '../../../shared/protocol';
 import { matchSeed, recordOf, type Fixture, type MatchRecord } from '../../../legacy/engine/championship';
 import { FORMATIONS, formationOf, formationsFor, lineupFrom, LIVRE } from '../../../legacy/engine/formations';
 import { hashSeed, mulberry32, shuffle } from '../../../core/rng';
@@ -423,6 +424,12 @@ export class Room {
     return this.s.members.some((m) => m.id === id && !m.bot);
   }
 
+  /** Como está a carinha de alguém no Liar's Bar, para avisar os outros. */
+  expressaoDe(id: string): Expressao | null {
+    const p = this.s.tft?.draft?.players.find((x) => x.id === id);
+    return p ? { id, look: p.look, moveY: p.moveY, eyeX: p.eyeX, eyeY: p.eyeY, careta: p.careta } : null;
+  }
+
   private bump() {
     this.s.versao++;
   }
@@ -438,7 +445,8 @@ export class Room {
     const m = this.member(id);
     if (!m || m.bot) return fail('Você não está nesta sala.');
     const r = this.run(m, cmd, now);
-    if (r.ok) this.bump();
+    // A carinha do bar muda várias vezes por segundo: vai numa mensagem própria (expressaoDe), sem reenviar a sala.
+    if (r.ok && cmd.t !== 'tftExpressao') this.bump();
     return r;
   }
 
@@ -503,6 +511,8 @@ export class Room {
       case 'tftPronto':
       case 'tftContextoChute':
       case 'tftContextoPular':
+      case 'tftLavaMove':
+      case 'tftLavaPular':
         if (s.fase !== 'tft' || !s.tft) return fail('A partida TFT não está ativa.');
         return runTftOnlineCommand(s.tft, m.id, isHost, cmd, now, this.pool(), this.onlineIds());
       case 'vaga':

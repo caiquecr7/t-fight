@@ -154,6 +154,10 @@ export class SalaDO extends DurableObject<Env> {
       const result = room.command(me, msg.cmd, now);
       this.send(ws, { t: 'resposta', id: msg.id, result });
       if (result.ok && msg.cmd.t === 'expulsar') for (const s of this.sockets(msg.cmd.id)) this.close(s, 'expulso');
+      if (result.ok && msg.cmd.t === 'tftExpressao') {
+        const carinha = room.expressaoDe(me);
+        if (carinha) for (const s of this.sockets()) this.send(s, { t: 'expressao', ...carinha });
+      }
       return this.changed(true);
     }
   }

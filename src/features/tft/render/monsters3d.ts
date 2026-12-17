@@ -9,10 +9,21 @@ import type { PveMonsterRole } from '../battle/pve';
 export interface MonsterAnimParams {
   walking: boolean;
   attackProgress: number;
+  attackCount?: number;
   castGlow: number;
   castProgress: number;
   hitFlash: number;
   stunned: boolean;
+}
+
+export interface HydraHeadParts {
+  baseNeck: THREE.Group;
+  midNeck: THREE.Group;
+  head: THREE.Group;
+  jaw: THREE.Group;
+  mouthGlow: THREE.Mesh;
+  crestMat: THREE.MeshStandardMaterial;
+  elementColor: number;
 }
 
 export interface MonsterRig {
@@ -29,11 +40,107 @@ export interface MonsterRig {
   jawPivot?: THREE.Group;
   mouthGlow?: THREE.Mesh;
   tailSegs?: THREE.Group[];
+  /** Hidra de 3 cabeças elementais (Fogo, Gelo, Raio) com corpo brilhante reativo! */
+  hydraHeads?: HydraHeadParts[];
+  hydraBodyMat?: THREE.MeshStandardMaterial;
+  hydraOrbitGroup?: THREE.Group;
+  hydraTailLeft?: THREE.Group[];
+  hydraTailRight?: THREE.Group[];
   flashMats: THREE.MeshStandardMaterial[];
   disposableMaterials: THREE.Material[];
   disposableGeometries: THREE.BufferGeometry[];
-  /** Altura da barra de HP acima do solo (Dragão voa alto!). */
+  /** Altura da barra de HP acima do solo (Dragão/Hidra são gigantes!). */
   barHeight: number;
+}
+
+let cachedHydraScaleTex: THREE.CanvasTexture | null = null;
+let cachedHydraVeinTex: THREE.CanvasTexture | null = null;
+
+/** Gera textura procedural de escamas metálicas hexagonais + mapa de veias bioluminescentes da Hidra! */
+function getHydraTextures(): { map: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture } {
+  if (cachedHydraScaleTex && cachedHydraVeinTex) {
+    return { map: cachedHydraScaleTex, emissiveMap: cachedHydraVeinTex };
+  }
+  const size = 256;
+  const c1 = document.createElement('canvas');
+  c1.width = size;
+  c1.height = size;
+  const ctx1 = c1.getContext('2d')!;
+
+  const c2 = document.createElement('canvas');
+  c2.width = size;
+  c2.height = size;
+  const ctx2 = c2.getContext('2d')!;
+
+  // Base escura iridescente
+  ctx1.fillStyle = '#0e1326';
+  ctx1.fillRect(0, 0, size, size);
+  ctx2.fillStyle = '#000000';
+  ctx2.fillRect(0, 0, size, size);
+
+  const r = 18;
+  const stepX = r * 1.75;
+  const stepY = r * 1.5;
+  for (let row = -1; row < size / stepY + 2; row++) {
+    for (let col = -1; col < size / stepX + 2; col++) {
+      const cx = col * stepX + (row % 2 === 0 ? 0 : stepX * 0.5);
+      const cy = row * stepY;
+
+      // Escama sombreada com brilho metálico no topo
+      const g = ctx1.createRadialGradient(cx, cy - r * 0.25, 2, cx, cy, r);
+      g.addColorStop(0, '#334168');
+      g.addColorStop(0.55, '#19223c');
+      g.addColorStop(1, '#090d1a');
+      ctx1.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI) / 3 + Math.PI / 6;
+        const px = cx + Math.cos(a) * (r * 0.92);
+        const py = cy + Math.sin(a) * (r * 0.92);
+        if (k === 0) ctx1.moveTo(px, py);
+        else ctx1.lineTo(px, py);
+      }
+      ctx1.closePath();
+      ctx1.fillStyle = g;
+      ctx1.fill();
+      ctx1.strokeStyle = '#64748b';
+      ctx1.lineWidth = 1.1;
+      ctx1.stroke();
+
+      // Veias luminosas entre as escamas (mapa emissivo que muda de cor conforme o elemento!)
+      ctx2.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI) / 3 + Math.PI / 6;
+        const px = cx + Math.cos(a) * (r * 0.95);
+        const py = cy + Math.sin(a) * (r * 0.95);
+        if (k === 0) ctx2.moveTo(px, py);
+        else ctx2.lineTo(px, py);
+      }
+      ctx2.closePath();
+      ctx2.strokeStyle = 'rgba(255,255,255,0.88)';
+      ctx2.lineWidth = 2.0;
+      ctx2.stroke();
+
+      // Ponto rúnico central brilhando em escamas alternadas
+      if ((row + col) % 2 === 0) {
+        ctx2.beginPath();
+        ctx2.arc(cx, cy, 3.2, 0, Math.PI * 2);
+        ctx2.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx2.fill();
+      }
+    }
+  }
+
+  cachedHydraScaleTex = new THREE.CanvasTexture(c1);
+  cachedHydraScaleTex.wrapS = THREE.RepeatWrapping;
+  cachedHydraScaleTex.wrapT = THREE.RepeatWrapping;
+  cachedHydraScaleTex.repeat.set(3, 3);
+
+  cachedHydraVeinTex = new THREE.CanvasTexture(c2);
+  cachedHydraVeinTex.wrapS = THREE.RepeatWrapping;
+  cachedHydraVeinTex.wrapT = THREE.RepeatWrapping;
+  cachedHydraVeinTex.repeat.set(3, 3);
+
+  return { map: cachedHydraScaleTex, emissiveMap: cachedHydraVeinTex };
 }
 
 function makeWingMembraneGeo(pts: ReadonlyArray<[number, number, number]>): THREE.BufferGeometry {
@@ -219,6 +326,228 @@ export function createMonsterRig(role: PveMonsterRole, charId: string): MonsterR
       disposableMaterials,
       disposableGeometries,
       barHeight: 2.75,
+    };
+  }
+
+  // ==================== 2B. MEGA BOSS: HIDRA ABISSAL DE 3 CABEÇAS (FOGO / GELO / RAIO) ====================
+  if (role === 'hydra') {
+    const tex = getHydraTextures();
+    // Corpo com textura de escamas hexagonais + veias emissivas que MUDAM DE COR a cada elemento atacando!
+    const hydraBodyMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4d7a,
+        map: tex.map,
+        emissive: new THREE.Color(0xff4d14),
+        emissiveMap: tex.emissiveMap,
+        emissiveIntensity: 1.45,
+        roughness: 0.28,
+        metalness: 0.62,
+      }),
+      true,
+    );
+    const obsidianMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x111827,
+        roughness: 0.35,
+        metalness: 0.78,
+      }),
+      true,
+    );
+    const fangMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2, metalness: 0.35 }));
+
+    // Corpo colossal escamado (muito maior e mais largo que o Dragão!)
+    const mainTorso = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1.38, 22, 16)), hydraBodyMat);
+    mainTorso.position.set(0, 1.25, -0.1);
+    mainTorso.scale.set(1.38, 1.02, 1.48);
+    bodyPivot.add(mainTorso);
+
+    // Carapaça dorsal de obsidiana com espinhos colossais
+    const carapace = new THREE.Mesh(trackGeo(new THREE.DodecahedronGeometry(1.18, 1)), obsidianMat);
+    carapace.position.set(0, 1.72, -0.35);
+    carapace.scale.set(1.3, 0.72, 1.22);
+    bodyPivot.add(carapace);
+
+    const dorsalSpikeGeo = trackGeo(new THREE.ConeGeometry(0.18, 0.85, 5));
+    for (let i = 0; i < 6; i++) {
+      const sp = new THREE.Mesh(dorsalSpikeGeo, obsidianMat);
+      sp.position.set((i % 2 === 0 ? -1 : 1) * 0.42, 2.28 - i * 0.08, 0.4 - i * 0.36);
+      sp.rotation.x = -0.42;
+      bodyPivot.add(sp);
+    }
+
+    // 4 patas musculosas fincadas na arena
+    for (const [sx, sz] of [
+      [-1.45, 0.75],
+      [1.45, 0.75],
+      [-1.35, -0.95],
+      [1.35, -0.95],
+    ] as const) {
+      const leg = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.32, 0.88, 6, 10)), hydraBodyMat);
+      leg.position.set(sx, 0.62, sz);
+      leg.rotation.z = sx > 0 ? -0.32 : 0.32;
+      bodyPivot.add(leg);
+      const foot = new THREE.Mesh(trackGeo(new THREE.DodecahedronGeometry(0.38, 0)), obsidianMat);
+      foot.position.set(sx * 1.08, 0.2, sz + 0.14);
+      bodyPivot.add(foot);
+    }
+
+    // 3 PESCOÇOS + 3 CABEÇAS ELEMENTAIS INDEPENDENTES:
+    // [0] Esquerda = 🔥 FOGO | [1] Direita = ❄️ GELO | [2] Centro (mais alta!) = ⚡ RAIO
+    const headSpecs: ReadonlyArray<{ x: number; y: number; z: number; yaw: number; heightScale: number; col: number }> = [
+      { x: -1.15, y: 1.75, z: 0.95, yaw: -0.26, heightScale: 0.96, col: 0xff4d14 },
+      { x: 1.15, y: 1.75, z: 0.95, yaw: 0.26, heightScale: 0.96, col: 0x38f2ff },
+      { x: 0, y: 2.05, z: 1.15, yaw: 0, heightScale: 1.16, col: 0xc084fc },
+    ];
+
+    const hydraHeads: HydraHeadParts[] = [];
+    for (const spec of headSpecs) {
+      const crestMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: spec.col,
+          emissive: spec.col,
+          emissiveIntensity: 1.35,
+          roughness: 0.22,
+          metalness: 0.4,
+        }),
+      );
+      const eyeMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      const mouthMat = trackMat(new THREE.MeshBasicMaterial({ color: spec.col, transparent: true, opacity: 0.94 }));
+
+      const baseNeck = new THREE.Group();
+      baseNeck.position.set(spec.x, spec.y, spec.z);
+      baseNeck.rotation.y = spec.yaw;
+      bodyPivot.add(baseNeck);
+
+      const n1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.44, 1.12 * spec.heightScale, 10)), hydraBodyMat);
+      n1.position.set(0, 0.52 * spec.heightScale, 0.22);
+      n1.rotation.x = 0.36;
+      baseNeck.add(n1);
+
+      const midNeck = new THREE.Group();
+      midNeck.position.set(0, 1.02 * spec.heightScale, 0.42);
+      baseNeck.add(midNeck);
+
+      const n2 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.32, 0.96 * spec.heightScale, 10)), hydraBodyMat);
+      n2.position.set(0, 0.45 * spec.heightScale, 0.25);
+      n2.rotation.x = 0.55;
+      midNeck.add(n2);
+
+      // Crista dorsal luminosa no pescoço
+      for (let f = 0; f < 3; f++) {
+        const fin = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.11, 0.44, 4)), crestMat);
+        fin.position.set(0, (0.25 + f * 0.3) * spec.heightScale, -0.08 + f * 0.12);
+        fin.rotation.x = -0.85;
+        midNeck.add(fin);
+      }
+
+      const head = new THREE.Group();
+      head.position.set(0, 0.88 * spec.heightScale, 0.56);
+      midNeck.add(head);
+
+      const skull = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.42, 0.86)), hydraBodyMat);
+      skull.position.set(0, 0.08, 0.26);
+      head.add(skull);
+
+      const snout = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.34, 0.82, 6)), obsidianMat);
+      snout.rotation.x = Math.PI / 2;
+      snout.position.set(0, 0.05, 0.86);
+      head.add(snout);
+
+      // Leque/franja elemental brilhante atrás de cada cabeça + chifres + presas + olhos!
+      for (const s of [-1, 1]) {
+        const frill = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.16, 0.72, 4)), crestMat);
+        frill.position.set(s * 0.38, 0.22, -0.05);
+        frill.rotation.set(-0.75, 0, -s * 0.65);
+        head.add(frill);
+
+        const horn = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.08, 0.66, 6)), fangMat);
+        horn.position.set(s * 0.22, 0.34, -0.1);
+        horn.rotation.set(-1.1, 0, -s * 0.25);
+        head.add(horn);
+
+        const eye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.095, 8, 8)), eyeMat);
+        eye.position.set(s * 0.26, 0.16, 0.52);
+        head.add(eye);
+
+        const fang = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.045, 0.22, 5)), fangMat);
+        fang.position.set(s * 0.18, -0.1, 0.74);
+        fang.rotation.x = Math.PI;
+        head.add(fang);
+      }
+
+      const jaw = new THREE.Group();
+      jaw.position.set(0, -0.1, 0.24);
+      head.add(jaw);
+
+      const lower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.44, 0.16, 0.76)), obsidianMat);
+      lower.position.set(0, -0.06, 0.36);
+      jaw.add(lower);
+
+      const mouthGlow = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.26, 10, 10)), mouthMat);
+      mouthGlow.position.set(0, 0.04, 0.45);
+      mouthGlow.scale.set(0.95, 0.75, 1.35);
+      mouthGlow.visible = false;
+      jaw.add(mouthGlow);
+
+      hydraHeads.push({ baseNeck, midNeck, head, jaw, mouthGlow, crestMat, elementColor: spec.col });
+    }
+
+    // 3 Cristais Elementais orbitando o corpo da Hidra (Fogo, Gelo, Raio!)
+    const hydraOrbitGroup = new THREE.Group();
+    hydraOrbitGroup.position.set(0, 2.35, 0);
+    bodyPivot.add(hydraOrbitGroup);
+    const orbitColors = [0xff4d14, 0x38f2ff, 0xc084fc];
+    for (let i = 0; i < 3; i++) {
+      const ang = (i / 3) * Math.PI * 2;
+      const orbMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: orbitColors[i],
+          emissive: orbitColors[i],
+          emissiveIntensity: 1.8,
+          roughness: 0.15,
+        }),
+      );
+      const crystal = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.28, 0)), orbMat);
+      crystal.position.set(Math.cos(ang) * 2.35, 0, Math.sin(ang) * 2.35);
+      crystal.scale.set(0.85, 1.55, 0.85);
+      hydraOrbitGroup.add(crystal);
+    }
+
+    // Cauda dupla bifurcada serpenteando atrás
+    const buildHydraTail = (side: -1 | 1) => {
+      const segs: THREE.Group[] = [];
+      let parent: THREE.Object3D = bodyPivot;
+      for (let i = 0; i < 4; i++) {
+        const seg = new THREE.Group();
+        seg.position.set(i === 0 ? side * 0.52 : 0, i === 0 ? 0.85 : -0.05, i === 0 ? -1.75 : -0.58);
+        if (i === 0) seg.rotation.y = side * 0.35;
+        const r = Math.max(0.12, 0.36 - i * 0.065);
+        const m = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r * 0.82, r, 0.64, 8)), hydraBodyMat);
+        m.rotation.x = Math.PI / 2;
+        m.position.z = -0.3;
+        seg.add(m);
+        parent.add(seg);
+        segs.push(seg);
+        parent = seg;
+      }
+      return segs;
+    };
+    const hydraTailLeft = buildHydraTail(-1);
+    const hydraTailRight = buildHydraTail(1);
+
+    return {
+      role,
+      root,
+      bodyPivot,
+      hydraHeads,
+      hydraBodyMat,
+      hydraOrbitGroup,
+      hydraTailLeft,
+      hydraTailRight,
+      flashMats,
+      disposableMaterials,
+      disposableGeometries,
+      barHeight: 4.85,
     };
   }
 
@@ -448,9 +777,10 @@ export function createMonsterRig(role: PveMonsterRole, charId: string): MonsterR
 export function animateMonsterRig(rig: MonsterRig, time: number, phaseOffset: number, p: MonsterAnimParams) {
   const t = time + phaseOffset * 0.37;
 
-  // Hit flash branco/avermelhado ao tomar dano
+  // Hit flash branco ao tomar dano (pula o hydraBodyMat pois a Hidra tem brilho elemental próprio!)
   const flash = p.hitFlash > 0 ? Math.min(1, p.hitFlash * 4.5) : 0;
   for (const m of rig.flashMats) {
+    if (m === rig.hydraBodyMat) continue;
     if (flash > 0.01) {
       m.emissive.setHex(0xffffff);
       m.emissiveIntensity = flash * 0.75;
@@ -458,6 +788,74 @@ export function animateMonsterRig(rig: MonsterRig, time: number, phaseOffset: nu
       m.emissive.setHex(0x000000);
       m.emissiveIntensity = 0;
     }
+  }
+
+  // ==================== HIDRA DE 3 CABEÇAS ELEMENTAIS ====================
+  if (rig.role === 'hydra' && rig.hydraHeads && rig.hydraBodyMat) {
+    const casting = p.castGlow > 0.02;
+    const atkCount = p.attackCount ?? 0;
+    // Mapeia ataque atual para a cabeça ativa: 1 -> Fogo [0], 2 -> Gelo [1], 0 -> Raio [2]
+    const activeIdx = atkCount === 0 ? Math.floor(t * 0.65) % 3 : atkCount % 3 === 1 ? 0 : atkCount % 3 === 2 ? 1 : 2;
+    const elemColors = [0xff4d14, 0x38f2ff, 0xc084fc];
+
+    // Corpo inteiro brilha na cor do elemento que atacou (e cicla prismático Fogo -> Gelo -> Raio na Ultimate!)
+    if (casting) {
+      const prismIdx = Math.floor(t * 10) % 3;
+      rig.hydraBodyMat.emissive.setHex(elemColors[prismIdx]);
+      rig.hydraBodyMat.emissiveIntensity = 2.6 + Math.sin(t * 24) * 0.6;
+    } else if (flash > 0.05) {
+      rig.hydraBodyMat.emissive.setHex(0xffffff);
+      rig.hydraBodyMat.emissiveIntensity = 1.9;
+    } else {
+      rig.hydraBodyMat.emissive.setHex(elemColors[activeIdx]);
+      const attackSurge = p.attackProgress > 0 ? Math.sin(p.attackProgress * Math.PI) * 1.45 : 0;
+      rig.hydraBodyMat.emissiveIntensity = 1.15 + Math.sin(t * 3.5) * 0.25 + attackSurge;
+    }
+
+    // Respiração pesada do corpo
+    rig.bodyPivot.position.y = Math.sin(t * 2.4) * 0.06;
+    rig.bodyPivot.rotation.z = p.stunned ? Math.sin(t * 16) * 0.1 : Math.sin(t * 1.4) * 0.03;
+
+    // Cristais elementais orbitando (aceleram muito na Ultimate!)
+    if (rig.hydraOrbitGroup) {
+      rig.hydraOrbitGroup.rotation.y = t * (casting ? 5.6 : 1.35);
+      rig.hydraOrbitGroup.position.y = 2.35 + Math.sin(t * 3.1) * 0.16;
+    }
+
+    // Animação independente dos 3 pescoços/cabeças + bote da cabeça elemental ativa!
+    for (let i = 0; i < rig.hydraHeads.length; i++) {
+      const h = rig.hydraHeads[i];
+      const phase = t * (2.6 + i * 0.35) + i * 2.1;
+      const isStriking = !casting && i === activeIdx && p.attackProgress > 0.05;
+      const strikeCurve = isStriking ? Math.sin(p.attackProgress * Math.PI) : 0;
+      const castRear = casting ? Math.sin(p.castProgress * Math.PI) : 0;
+
+      h.baseNeck.rotation.x = Math.sin(phase) * 0.14 + strikeCurve * 0.42 - castRear * 0.35;
+      h.baseNeck.rotation.z = Math.cos(phase * 0.85) * 0.14;
+      h.midNeck.rotation.x = Math.cos(phase * 1.1) * 0.12 + strikeCurve * 0.38 + castRear * 0.48;
+      h.midNeck.rotation.y = Math.sin(phase * 0.9) * 0.18;
+      h.head.rotation.x = -0.1 + strikeCurve * 0.25 + castRear * 0.2;
+
+      const mouthOpen = Math.max(strikeCurve * 0.82, castRear * 0.95);
+      h.jaw.rotation.x = 0.08 + mouthOpen * 0.72;
+      h.mouthGlow.visible = mouthOpen > 0.22;
+      if (h.mouthGlow.visible) {
+        const s = 0.85 + mouthOpen * 0.8 + Math.sin(t * 28 + i) * 0.12;
+        h.mouthGlow.scale.set(s, s * 0.8, s * 1.4);
+      }
+      h.crestMat.emissiveIntensity = casting ? 2.8 : isStriking ? 2.5 : i === activeIdx ? 1.7 : 0.75;
+    }
+
+    // Caudas duplas chicoteando atrás
+    const animateTail = (segs: THREE.Group[] | undefined, sign: number) => {
+      if (!segs) return;
+      for (let i = 0; i < segs.length; i++) {
+        segs[i].rotation.y = (i === 0 ? sign * 0.35 : 0) + Math.sin(t * 3.4 - i * 0.7 + sign) * (0.22 + i * 0.05);
+      }
+    };
+    animateTail(rig.hydraTailLeft, -1);
+    animateTail(rig.hydraTailRight, 1);
+    return;
   }
 
   if (rig.role === 'dragon') {

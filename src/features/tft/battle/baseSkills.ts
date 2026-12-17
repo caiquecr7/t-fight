@@ -65,9 +65,10 @@ export type BaseSkillId =
   | 'hb-cur-prece'
   | 'hb-cur-santuario'
   | 'hb-cur-pilar'
-  // PvE Bosses (Golem & Dragão)
+  // PvE Bosses (Golem, Dragão & Hidra 3 Cabeças)
   | 'hb-pve-golem-slam'
-  | 'hb-pve-dragon-breath';
+  | 'hb-pve-dragon-breath'
+  | 'hb-pve-hydra-triad';
 
 export const SKILL_ROLE_ICON: Record<SkillRole, string> = {
   alvo: '🎯',
@@ -131,7 +132,7 @@ export const BASE_SKILLS: Record<BaseSkillId, BaseSkillDef> = {
   'hb-ass-danca': S('hb-ass-danca', 'assassino', 'Dança das Lâminas', 'area', '140% do ataque em todos os inimigos adjacentes.'),
   'hb-ass-mortal': S('hb-ass-mortal', 'assassino', 'Mortal Letal', 'mobilidade', 'Salta com um mortal sobre o inimigo mais distante e crava a faca: 190% do ataque, crítico muito provável.'),
   'hb-ass-adaga': S('hb-ass-adaga', 'assassino', 'Adaga Bumerangue', 'alvo', 'Arremessa a adaga: 140% do ataque no alvo e 100% no inimigo mais próximo dele na volta.'),
-  'hb-ass-passo': S('hb-ass-passo', 'assassino', 'Passo das Sombras', 'mobilidade', 'Salta no inimigo de maior ataque (180% do ataque, crítico mais provável) e ganha +30% de velocidade por 3s.'),
+  'hb-ass-passo': S('hb-ass-passo', 'assassino', 'Clone de Sombra', 'controle', 'Um clone ataca o inimigo de maior ataque à distância: 150% do ataque (crítico mais provável) e atordoa por 1s.'),
   'hb-ass-kunais': S('hb-ass-kunais', 'assassino', 'Chuva de Kunais', 'area', 'Dispara um leque rápido de 5 kunais energizadas em inimigos próximos: 78% do ataque cada.'),
   'hb-ass-corte-x': S('hb-ass-corte-x', 'assassino', 'Corte em X', 'alvo', 'Rasgo cruzado de 195% do ataque (+25% crítico), sangramento por 3s (50% ATK/s) e cura 30% do dano causado.'),
 
@@ -147,6 +148,7 @@ export const BASE_SKILLS: Record<BaseSkillId, BaseSkillDef> = {
   'hb-cur-pilar': S('hb-cur-pilar', 'curandeiro', 'Pilar Solar', 'area', 'Pilar de luz do céu no alvo: 185% do ataque mágico (95% nos vizinhos) e cura o aliado mais próximo.'),
   'hb-pve-golem-slam': S('hb-pve-golem-slam', 'tanque', 'Tremor Colossal', 'area', 'Golpeia o chão causando 155% do ataque em área (2 casas), atordoando adjacentes e ganhando escudo de 12% do PV.'),
   'hb-pve-dragon-breath': S('hb-pve-dragon-breath', 'mago', 'Bafo Infernal', 'area', 'Cospe um cone gigante de fogo: 195% do ataque mágico em área (2 casas do alvo) e queimadura intensa por 4s.'),
+  'hb-pve-hydra-triad': S('hb-pve-hydra-triad', 'mago', 'Fúria Trielemental', 'area', 'As 3 cabeças atacam juntas: Fogo + queimadura na frente, Nevasca + congelamento no centro e Raios na retaguarda!'),
 };
 
 /** Pool de skills de cada classe (a ordem é parte da regra determinística: não reordene). */
@@ -215,6 +217,7 @@ const SKILL_POSE: Partial<Record<BaseSkillId, { anim: SkillAnim; dur?: number }>
   'hb-cur-pilar': { anim: 'feixe', dur: 0.84 },
   'hb-pve-golem-slam': { anim: 'soco', dur: 0.9 },
   'hb-pve-dragon-breath': { anim: 'feixe', dur: 1.15 },
+  'hb-pve-hydra-triad': { anim: 'feixe', dur: 1.35 },
 };
 
 export const skillAnimOf = (id: BaseSkillId): SkillAnim | undefined => SKILL_POSE[id]?.anim;
@@ -370,6 +373,10 @@ export function castBaseSkill(
     u.hex = best;
     u.x = toW.x;
     u.z = toW.z;
+    u.moveFrom = null;
+    u.moveTo = null;
+    u.moveProgress = 0;
+    u.leapHeight = 0;
     state.events.push({ kind: 'leap', uid: u.uid, fromX: ux, fromZ: uz, toX: toW.x, toZ: toW.z });
   };
   const topAtk = () => enemies.slice().sort((a, b) => b.atk - a.atk || dist(u, a) - dist(u, b))[0];
@@ -778,10 +785,8 @@ export function castBaseSkill(
     case 'hb-ass-passo': {
       const prey = topAtk();
       if (!prey) break;
-      dashNextTo(prey);
-      lungeAt(prey);
-      melee(prey, 1.8, true, state.rng() < u.critChance + 0.2);
-      haste(u, 0.3, 3);
+      strike(prey, 1.5, state.rng() < u.critChance + 0.2);
+      prey.stunTimer = Math.max(prey.stunTimer, 1.0);
       break;
     }
     case 'hb-ass-kunais': {
@@ -933,6 +938,50 @@ export function castBaseSkill(
         const mult = d === 0 ? 1.95 : d === 1 ? 1.55 : 1.1;
         applyDamage(state, e, u.atk * mult, { crit: false, magic: true, attacker: u });
         applyBurn(e, 4, Math.round(u.atk * 0.45));
+        hit(e);
+      }
+      break;
+    }
+    case 'hb-pve-hydra-triad': {
+      if (enemies.length === 0) break;
+      // 1) Cabeça de FOGO: acerta o inimigo mais próximo + adjacentes + queimadura intensa
+      const front = enemies.slice().sort((a, b) => dist(u, a) - dist(u, b))[0];
+      if (front) {
+        for (const e of enemies) {
+          if (hexDistance(front.hex, e.hex) <= 1) {
+            applyDamage(state, e, u.atk * 1.65, { crit: false, magic: true, attacker: u });
+            applyBurn(e, 4, Math.round(u.atk * 0.48));
+            hit(e);
+          }
+        }
+      }
+      // 2) Cabeça de GELO: congela o alvo mais cercado + lentidão em área
+      const cluster = enemies
+        .slice()
+        .sort((a, b) => {
+          const ca = enemies.filter((x) => hexDistance(a.hex, x.hex) <= 1).length;
+          const cb = enemies.filter((x) => hexDistance(b.hex, x.hex) <= 1).length;
+          return cb - ca;
+        })[0];
+      if (cluster && cluster.alive) {
+        for (const e of enemies) {
+          const d = hexDistance(cluster.hex, e.hex);
+          if (d <= 1 && e.alive) {
+            applyDamage(state, e, u.atk * 1.45, { crit: false, magic: true, attacker: u });
+            e.slowTimer = Math.max(e.slowTimer, 3.0);
+            if (d === 0) applyStun(state, e, 0.75);
+            hit(e);
+          }
+        }
+      }
+      // 3) Cabeça de RAIO: dispara relâmpagos nos 2 inimigos mais distantes (backline!)
+      const back = enemies
+        .filter((e) => e.alive)
+        .sort((a, b) => dist(u, b) - dist(u, a))
+        .slice(0, 2);
+      for (const e of back) {
+        applyDamage(state, e, u.atk * 1.55, { crit: state.rng() < 0.25, magic: true, attacker: u });
+        state.events.push({ kind: 'lightning', x: e.x, z: e.z, color: 0xc084fc });
         hit(e);
       }
       break;

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Character } from '../../../core/characters';
 import { applyConsumableItem } from './consumables';
-import { combineItems, equipItem, itemDropsForRound, rollRoundItemDrops, sumItemMods, COMBO_ITEM_IDS, ITEMS, type ItemId } from './items';
+import { createBattleState } from './engine';
+import { applyDamage, setCastMul } from './types';
+import { combineItems, equipItem, mergeInBag, itemDropsForRound, rollRoundItemDrops, sumItemMods, COMBO_ITEM_IDS, ITEMS, type ItemId } from './items';
 
 const DEMO_CHAR: Character = {
   id: 'demo-hero',
@@ -18,7 +20,8 @@ describe('itens combináveis', () => {
       expect(combineItems(b, a)).toBe(id);
     }
     expect(combineItems('chinelo', 'chinelo')).toBe('chinelao');
-    expect(combineItems('chinelo', 'pendrive')).toBeNull();
+    expect(combineItems('chinelo', 'pendrive')).toBe('atestado');
+    expect(combineItems('chinelo', 'duplicador')).toBeNull();
   });
 
   it('componente equipado funde com outro e ocupa só 1 espaço; limite de 3 itens', () => {
@@ -126,5 +129,50 @@ describe('itens combináveis', () => {
       expect(ITEMS[next[1]].kind).toBe('combo');
       expect(next[1]).not.toBe('linux');
     }
+  });
+});
+
+describe('itens de defesa', () => {
+  const luta = (itens: ItemId[]) =>
+    createBattleState(
+      [{ uid: 'a', char: DEMO_CHAR, stars: 0, hex: { col: 1, row: 4 }, items: itens }],
+      [{ uid: 'b', char: { ...DEMO_CHAR, id: 'outro' }, stars: 3, hex: { col: 1, row: 1 }, items: ['chinelo'] }],
+      7,
+    );
+  const skill = (s: ReturnType<typeof luta>, dano: number) => {
+    setCastMul(1, true);
+    const r = applyDamage(s, s.units[0], dano, { crit: false, magic: true, attacker: s.units[1] });
+    setCastMul(1);
+    return r;
+  };
+
+  it('Peak limita o golpe de skill e Firewall bloqueia a primeira', () => {
+    const peak = luta(['peak']);
+    expect(skill(peak, 1e6)).toBeLessThanOrEqual(Math.round(peak.units[0].maxHp * 0.35));
+    expect(peak.units[0].alive).toBe(true);
+    const fw = luta(['firewall']);
+    expect(skill(fw, 500)).toBe(0);
+    expect(skill(fw, 500)).toBeGreaterThan(0);
+  });
+
+  it('Atestado evita uma morte', () => {
+    const at = luta(['atestado']);
+    skill(at, 1e6);
+    expect(at.units[0].hp).toBe(1);
+    expect(skill(at, 1e6)).toBe(0);
+  });
+});
+
+describe('Arquitetosco', () => {
+  it('se forma na bolsa, não na carta, e transforma outro item', () => {
+    expect(combineItems('queijo', 'chave')).toBe('arquitetosco');
+    expect(equipItem(['queijo'], 'chave')?.items).toEqual(['queijo', 'chave']);
+    expect(equipItem([], 'arquitetosco')).toBeNull();
+    for (let i = 0; i < 20; i++) {
+      const novo = mergeInBag('arquitetosco', 'chinelo', () => i / 20)!;
+      expect(novo).not.toBe('chinelo');
+      expect(['base', 'combo']).toContain(ITEMS[novo].kind);
+    }
+    expect(mergeInBag('arquitetosco', 'duplicador', () => 0)).toBeNull();
   });
 });

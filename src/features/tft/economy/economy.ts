@@ -6,8 +6,8 @@ import type { Character } from '../../../core/characters';
 import { tierOf, type ClassId, type Tier } from '../../../core/classes';
 import { hashSeed, mulberry32 } from '../../../core/rng';
 import { placeCharsForSide } from './bots';
-import type { BenchPiece, PlacedPiece, StarLevel } from '../battle/engine';
-import { HEX_COLS, HEX_ROWS, PLAYER_ROW_START, sameHex, type HexCoord } from '../battle/hex';
+import type { BenchPiece, LastFightRecap, PlacedPiece, StarLevel } from '../battle/engine';
+import { HEX_COLS, HEX_ROWS, PLAYER_ROW_START, isPlayerHex, sameHex, type HexCoord } from '../battle/hex';
 import { rollAwakeningChoices, type MatchPowerMap } from '../battle/powers';
 import { equipItem, type ItemId } from '../battle/items';
 
@@ -30,18 +30,18 @@ export const TIER_COST: Record<Tier, number> = {
 
 /** Decaimento de peso por cópia já em jogo na mesa (Raros e Lendários sofrem disputa real estilo TFT). */
 export const TIER_DEMAND_DECAY: Record<Tier, number> = {
-  tirica: 0.06,
-  comum: 0.09,
-  raro: 0.16,
-  lendario: 0.28,
+  tirica: 0.1,
+  comum: 0.14,
+  raro: 0.24,
+  lendario: 0.4,
 };
 
 /** Piso mínimo de peso: nenhuma carta zera completamente, mas Raro/Lendário ficam bem mais disputados. */
 export const TIER_MIN_FLOOR: Record<Tier, number> = {
-  tirica: 0.35,
-  comum: 0.24,
-  raro: 0.14,
-  lendario: 0.06,
+  tirica: 0.25,
+  comum: 0.16,
+  raro: 0.09,
+  lendario: 0.04,
 };
 
 /** Leve bônus de afinidade só para Tiriça/Comum/Raro (Lendário 3★ exige sorte e economia de verdade!). */
@@ -89,12 +89,12 @@ export const XP_TO_NEXT: Record<number, number> = {
 export const LEVEL_ODDS: Record<number, Record<Tier, number>> = {
   3: { tirica: 60, comum: 34, raro: 6, lendario: 0 },
   4: { tirica: 48, comum: 38, raro: 14, lendario: 0 },
-  5: { tirica: 36, comum: 40, raro: 22, lendario: 2 },
-  6: { tirica: 24, comum: 38, raro: 33, lendario: 5 },
-  7: { tirica: 18, comum: 30, raro: 40, lendario: 12 },
-  8: { tirica: 12, comum: 24, raro: 42, lendario: 22 },
-  9: { tirica: 8, comum: 18, raro: 40, lendario: 34 },
-  10: { tirica: 5, comum: 12, raro: 35, lendario: 48 },
+  5: { tirica: 36, comum: 42, raro: 22, lendario: 0 },
+  6: { tirica: 24, comum: 38, raro: 36, lendario: 2 },
+  7: { tirica: 18, comum: 30, raro: 47, lendario: 5 },
+  8: { tirica: 12, comum: 28, raro: 50, lendario: 10 },
+  9: { tirica: 10, comum: 22, raro: 50, lendario: 18 },
+  10: { tirica: 7, comum: 18, raro: 45, lendario: 30 },
 };
 
 /**
@@ -155,6 +155,8 @@ export interface BotMatchPlayer {
   bench: BenchPiece[];
   /** Super Poderes ★★★ escolhidos pelo bot quando algum herói dele chega a 3 estrelas. */
   powers?: MatchPowerMap;
+  /** Relatório de dano por boneco da última luta (para o hover da barra lateral estilo TFT). */
+  lastFightRecap?: LastFightRecap | null;
 }
 
 export function costOf(char: Character): number {
@@ -186,6 +188,19 @@ export function countCopiesInPlay(
     }
   }
   return counts;
+}
+
+/**
+ * Disputa: só as cópias dos ADVERSÁRIOS dificultam a carta aparecer na sua loja.
+ * Quem arrisca e junta primeiro atrapalha os outros sem se prejudicar (e a carta nunca acaba).
+ */
+export function rivalCopies(
+  inPlay: ReadonlyMap<string, number>,
+  own: ReadonlyArray<{ char: Character; stars: StarLevel }>,
+): Map<string, number> {
+  const out = new Map(inPlay);
+  for (const [id, n] of countCopiesInPlay([own])) out.set(id, Math.max(0, (out.get(id) ?? 0) - n));
+  return out;
 }
 
 /** Peso dinâmico de aparição de uma carta na loja (sempre > 0, cai suavemente com disputa e ganha leve afinidade se você já tem). */
@@ -274,19 +289,19 @@ export function addXp(level: number, xp: number, amount: number): { level: numbe
 export const TFT_POST_AUCTION_BONUS = 5;
 export const TFT_WIN_GOLD_BONUS = 5;
 export const TFT_INTEREST_STEP = 5;
-export const TFT_INTEREST_PER_STEP = 2;
-export const TFT_INTEREST_CAP = 16; // teto atingido com 40g guardados (+16g/rodada)
+export const TFT_INTEREST_PER_STEP = 1;
+export const TFT_INTEREST_CAP = 8; // teto atingido com 40g guardados (+8g/rodada)
 
-/** Juros (Incoming): +2g para cada 5g guardados, teto de +16g (em 40g). */
+/** Juros (Incoming): +1g para cada 5g guardados, teto de +8g (em 40g). */
 export function computeInterest(gold: number): number {
   return Math.min(TFT_INTEREST_CAP, Math.floor(Math.max(0, gold) / TFT_INTEREST_STEP) * TFT_INTEREST_PER_STEP);
 }
 
-/** Renda base por Estágio (cada Estágio tem 3 rodadas): Estágio 1 = +5g, Estágio 2 = +10g, Estágio 3+ = +15g. */
+/** Renda base por Estágio (cada Estágio tem 3 rodadas): Estágio 1 = +5g, Estágio 2 = +8g, Estágio 3+ = +10g. */
 export function baseIncomeForStage(stage: number): number {
   if (stage <= 1) return 5;
-  if (stage === 2) return 10;
-  return 15;
+  if (stage === 2) return 8;
+  return 10;
 }
 
 /** Bônus de ouro por sequência de vitórias (Win Streak) ou derrotas (Lose Streak): +2g (2-3), +4g (4-5), +6g (6+). */
@@ -295,7 +310,7 @@ export function streakBonusFor(streak: number): number {
   return absStreak >= 6 ? 6 : absStreak >= 4 ? 4 : absStreak >= 2 ? 2 : 0;
 }
 
-/** Calcula o ganho de ouro ao final da rodada (Base por Estágio + Juros +2g/5g até +16g + Vitória +5g + Streak +2/+4/+6g). */
+/** Calcula o ganho de ouro ao final da rodada (Base por Estágio + Juros +1g/5g até +8g + Vitória +5g + Streak +2/+4/+6g). */
 export function computeRoundIncome(round: number, gold: number, won: boolean, newStreak: number): IncomeBreakdown {
   const base = baseIncomeForStage(stageOfRound(round));
   const interest = computeInterest(gold);
@@ -508,7 +523,7 @@ export function runBotPrepTurn(
       level,
       seed + round * 100 + r * 17 + bot.id.charCodeAt(bot.id.length - 1),
       round,
-      inPlayCounts,
+      rivalCopies(inPlayCounts, [...board, ...bench]),
       botOwnedUnmaxed,
     );
     const myClasses = new Set<ClassId>([...board, ...bench].map((x) => x.char.classe));
@@ -628,4 +643,42 @@ export function ordenarBanco(bench: readonly BenchPiece[]): BenchPiece[] {
     return b.stars - a.stars;
   });
   return ordenadas.map((b, i) => ({ ...b, slot: i }));
+}
+
+/** Onde o jogador soltou a carta ao comprar arrastando: um espaço do banco ou um hex do campo. */
+export interface BuyDestination {
+  slot?: number;
+  hex?: HexCoord;
+}
+
+/**
+ * Leva a peça recém-comprada (ainda no banco) para onde a carta foi solta.
+ * Se ela fundiu com outras cópias, ou se o destino não serve (campo cheio, hex inválido), nada muda.
+ */
+export function placeBought(
+  board: PlacedPiece[],
+  bench: BenchPiece[],
+  uid: string,
+  dest: BuyDestination,
+  level: number,
+  canDeploy: boolean,
+): { board: PlacedPiece[]; bench: BenchPiece[] } {
+  if (!bench.some((b) => b.uid === uid)) return { board, bench };
+  if (dest.slot !== undefined) return { board, bench: moverNoBanco(bench, uid, dest.slot) };
+  const hex = dest.hex;
+  if (!canDeploy || !hex || !isPlayerHex(hex)) return { board, bench };
+
+  const slotted = normalizarSlotsBanco(bench);
+  const piece = slotted.find((b) => b.uid === uid)!;
+  const placed: PlacedPiece = { uid, char: piece.char, stars: piece.stars, progress: piece.progress ?? 0, items: piece.items, hex: { ...hex } };
+  const occupant = board.find((p) => sameHex(p.hex, hex));
+  if (occupant) {
+    const benched: BenchPiece = { uid: occupant.uid, char: occupant.char, stars: occupant.stars, progress: occupant.progress ?? 0, items: occupant.items, slot: piece.slot };
+    return {
+      board: board.map((p) => (p.uid === occupant.uid ? placed : p)),
+      bench: slotted.map((b) => (b.uid === uid ? benched : b)),
+    };
+  }
+  if (board.length >= level) return { board, bench };
+  return { board: [...board, placed], bench: slotted.filter((b) => b.uid !== uid) };
 }

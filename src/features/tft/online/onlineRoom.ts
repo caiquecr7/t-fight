@@ -26,8 +26,11 @@ import {
   computePlayerDamage,
   computeRoundIncome,
   countCopiesInPlay,
+  rivalCopies,
   firstFreePlayerHex,
   moverNoBanco,
+  placeBought,
+  type BuyDestination,
   normalizarSlotsBanco,
   ordenarBanco,
   resolveAutoMerges,
@@ -48,11 +51,22 @@ import {
   type IncomeBreakdown,
   type ShopSlot,
 } from '../economy/economy';
-import { createBattleState, stepBattle, type BattlePowerEvent, type BenchPiece, type PlacedPiece, type TeamSide } from '../battle/engine';
+import {
+  createBattleState,
+  extractTeamDamageRecap,
+  stepBattle,
+  type BattlePowerEvent,
+  type BenchPiece,
+  type LastFightRecap,
+  type PlacedPiece,
+  type TeamSide,
+  type UnitDamageEntry,
+} from '../battle/engine';
 import { HEX_COLS, HEX_ROWS, isPlayerHex, sameHex, type HexCoord } from '../battle/hex';
 import { pairRoundMatchups, type RoundPairing } from '../battle/matchmaking';
-import { combineItems, equipItem, isConsumableItem, ITEM_INVENTORY_MAX, rollRoundItemDrops, type ItemId } from '../battle/items';
+import { equipItem, mergeInBag, isConsumableItem, ITEM_INVENTORY_MAX, rollRoundItemDrops, type ItemId } from '../battle/items';
 import { applyConsumableItem } from '../battle/consumables';
+import { hashSeed, mulberry32 } from '../../../core/rng';
 import { buildPveEncounter, rollPveReward, stageEventFor, type PveEncounterInfo, type PveReward } from '../battle/pve';
 import { rollAwakeningChoices, SUPER_POWERS, type MatchPowerMap, type PowerId } from '../battle/powers';
 import {
@@ -65,6 +79,18 @@ import {
   type TftContextoPublicView,
   type TftContextoState,
 } from '../minigame/contexto';
+import {
+  applyLavaPlayerMove,
+  createLavaState,
+  LAVA_RESURRECT_GOLD,
+  LAVA_RESURRECT_HP,
+  revealLava,
+  startLavaPlaying,
+  stepLavaState,
+  toPublicLavaView,
+  type TftLavaPublicView,
+  type TftLavaState,
+} from '../minigame/lava';
 
 export type TftOnlineSubfase = 'leilao' | 'prep' | 'combat' | 'minigame' | 'fim';
 
@@ -104,6 +130,8 @@ export interface TftOnlinePlayer {
   /** Itens soltos no inventário (prateleira lateral). Privado: só o dono recebe na view. */
   items: ItemId[];
   lastResult: TftRoundOutcome | null;
+  /** Dano por boneco na última luta deste jogador (para o hover estilo TFT do LoL). */
+  lastFightRecap: LastFightRecap | null;
 }
 
 export interface TftOnlineCombatMatch {
@@ -128,6 +156,9 @@ export interface TftOnlineCombatMatch {
   isPve?: boolean;
   pveEnemiesKilled?: number;
   pveBossHpLostFrac?: number;
+  /** Dano por unidade de cada lado nesta luta (usado ao gravar `lastFightRecap` no fim do combate). */
+  recapA?: UnitDamageEntry[];
+  recapB?: UnitDamageEntry[];
 }
 
 export interface TftOnlineState {
@@ -143,7 +174,9 @@ export interface TftOnlineState {
   pairings: RoundPairing[];
   combats: TftOnlineCombatMatch[];
   minigame: TftContextoState | null;
-  /** Encontro PvE ativo no fim do estágio (1-4 Monstros, 3-4 Dragão, 5-4 Dragão Ancião...). */
+  /** Minigame 3D "O Chão é Lava" (WASD + ESPAÇO; TODOS os 12 jogam e eliminado pode renascer!). */
+  lavaMinigame: TftLavaState | null;
+  /** Encontro PvE ativo no fim do estágio (1-4 Monstros, 3-4 Dragão, 5-4 Hidra 3 Cabeças...). */
   pveEvent: PveEncounterInfo | null;
   usedContextoPuzzles: string[];
   phaseStartedAt: number;
@@ -168,6 +201,7 @@ export interface TftOnlinePublicPlayer {
   bench: BenchPiece[];
   powers: MatchPowerMap;
   lastResult: TftRoundOutcome | null;
+  lastFightRecap: LastFightRecap | null;
 }
 
 export interface TftOnlineView {
@@ -187,6 +221,7 @@ export interface TftOnlineView {
   pairings: RoundPairing[];
   combats: TftOnlineCombatMatch[];
   minigame: TftContextoPublicView | null;
+  lavaMinigame: TftLavaPublicView | null;
   pveEvent: PveEncounterInfo | null;
   phaseStartedAt: number;
   phaseDeadline: number | null;
@@ -243,6 +278,7 @@ export function createTftOnlineState(opts: {
     pairings: [],
     combats: [],
     minigame: null,
+    lavaMinigame: null,
     pveEvent: null,
     usedContextoPuzzles: [],
     phaseStartedAt: opts.now,
@@ -308,6 +344,7 @@ function finishDraftAndStartPrep(s: TftOnlineState, now: number, pool: readonly 
       pendingAwakenings: [],
       items: [],
       lastResult: null,
+      lastFightRecap: null,
     };
     queueAwakeningsIfNeeded(p, merged.merged);
     return p;
@@ -316,7 +353,7 @@ function finishDraftAndStartPrep(s: TftOnlineState, now: number, pool: readonly 
   const inPlay = liveInPlayFor(s.players);
   for (let i = 0; i < s.players.length; i++) {
     const p = s.players[i];
-    p.shop = rollShop(s.matchRoster, p.level, s.seed + 101 + i * 19, 1, inPlay, unmaxedIdsFor(p));
+    p.shop = rollShop(s.matchRoster, p.level, s.seed + 101 + i * 19, 1, rivalCopies(inPlay, [...p.board, ...p.bench]), unmaxedIdsFor(p));
   }
 
   s.pairings = pairRoundMatchups(
@@ -351,6 +388,11 @@ export function tftNextWakeAt(s: TftOnlineState): number | null {
   if (s.subfase === 'minigame' && s.minigame) {
     const ts: number[] = [s.minigame.deadline];
     if (s.minigame.nextBotGuessAt !== null) ts.push(s.minigame.nextBotGuessAt);
+    return Math.min(...ts);
+  }
+  if (s.subfase === 'minigame' && s.lavaMinigame) {
+    const ts: number[] = [s.lavaMinigame.deadline];
+    if (s.lavaMinigame.nextBotTickAt !== null) ts.push(s.lavaMinigame.nextBotTickAt);
     return Math.min(...ts);
   }
   if (s.subfase === 'prep' || s.subfase === 'combat') {
@@ -405,6 +447,24 @@ export function stepTftOnline(s: TftOnlineState, now: number, pool: readonly Cha
     return res.changed;
   }
 
+  if (s.subfase === 'minigame' && s.lavaMinigame) {
+    const res = stepLavaState(s.lavaMinigame, now);
+    if (res.justStarted) {
+      s.phaseStartedAt = s.lavaMinigame.startedAt;
+      s.phaseDeadline = s.lavaMinigame.deadline;
+    }
+    if (res.justRevealed) {
+      applyLavaRewardsOnline(s);
+      s.phaseDeadline = s.lavaMinigame.deadline;
+    }
+    if (res.finished) {
+      s.lavaMinigame = null;
+      startNextPrepRound(s, now);
+      return true;
+    }
+    return res.changed;
+  }
+
   return false;
 }
 
@@ -430,7 +490,9 @@ function simulateTftCombat(
   const totalEnemyMax = enemies.reduce((acc, u) => acc + u.maxHp, 0);
   const totalEnemyLeft = enemies.reduce((acc, u) => acc + (u.alive ? u.hp : 0), 0);
   const pveBossHpLostFrac = totalEnemyMax > 0 ? Math.max(0, Math.min(1, (totalEnemyMax - totalEnemyLeft) / totalEnemyMax)) : 0;
-  return { winnerSide, survivors, dmg, durationSec: Math.max(2, sim.elapsed), pveEnemiesKilled, pveBossHpLostFrac };
+  const recapA = extractTeamDamageRecap(sim, 0);
+  const recapB = extractTeamDamageRecap(sim, 1);
+  return { winnerSide, survivors, dmg, durationSec: Math.max(2, sim.elapsed), pveEnemiesKilled, pveBossHpLostFrac, recapA, recapB };
 }
 
 function startTftCombatRound(s: TftOnlineState, now: number) {
@@ -483,7 +545,7 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
       const boardB = s.pveEvent.pieces.map((x) => ({ ...x, hex: { ...x.hex } }));
       const matchSeed = s.seed + s.round * 2029 + i * 113;
 
-      const { winnerSide, survivors, durationSec, pveEnemiesKilled, pveBossHpLostFrac } = simulateTftCombat(
+      const { winnerSide, survivors, durationSec, pveEnemiesKilled, pveBossHpLostFrac, recapA } = simulateTftCombat(
         s.round,
         boardA,
         boardB,
@@ -512,6 +574,7 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
         isPve: true,
         pveEnemiesKilled,
         pveBossHpLostFrac,
+        recapA,
       });
     }
   } else {
@@ -525,7 +588,15 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
       const boardB = mirrorBoardPieces(pB.board, 'opp-');
       const matchSeed = s.seed + s.round * 1009 + i * 97;
 
-      const { winnerSide, survivors, dmg, durationSec } = simulateTftCombat(s.round, boardA, boardB, matchSeed, pA.powers, pB.powers, []);
+      const { winnerSide, survivors, dmg, durationSec, recapA, recapB } = simulateTftCombat(
+        s.round,
+        boardA,
+        boardB,
+        matchSeed,
+        pA.powers,
+        pB.powers,
+        [],
+      );
       if (durationSec > maxDuration) maxDuration = durationSec;
 
       combats.push({
@@ -543,6 +614,8 @@ function startTftCombatRound(s: TftOnlineState, now: number) {
         survivors,
         dmg,
         durationSec,
+        recapA,
+        recapB,
       });
     }
   }
@@ -561,7 +634,7 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
   if (s.pveEvent) {
     const ev = s.pveEvent;
     let fastestWinnerId: string | null = null;
-    if (ev.kind === 'dragon') {
+    if (ev.kind === 'dragon' || ev.kind === 'hydra') {
       const winners = s.combats.filter((c) => c.winnerSide === 0).sort((a, b) => a.durationSec - b.durationSec);
       fastestWinnerId = winners[0]?.aId ?? null;
     }
@@ -576,7 +649,7 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
         won,
         enemiesKilled: c.pveEnemiesKilled ?? 0,
         bossHpLostFrac: c.pveBossHpLostFrac ?? 0,
-        fastestSlayer: ev.kind === 'dragon' && fastestWinnerId === pA.id,
+        fastestSlayer: (ev.kind === 'dragon' || ev.kind === 'hydra') && fastestWinnerId === pA.id,
         seedKey: `${s.seed}:${pA.id}`,
       });
       pA.gold += reward.gold;
@@ -592,6 +665,15 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
         income: { base: reward.gold, interest: 0, winBonus: 0, streakBonus: 0, total: reward.gold },
         pveReward: reward,
       };
+      if (c.recapA) {
+        pA.lastFightRecap = {
+          round: s.round,
+          oppName: ev.enemyName,
+          won,
+          isPve: true,
+          units: c.recapA,
+        };
+      }
     }
 
     s.pveEvent = null;
@@ -618,6 +700,15 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
       againstGhost: c.bIsGhost,
       income: incomeA,
     };
+    if (c.recapA) {
+      pA.lastFightRecap = {
+        round: s.round,
+        oppName: pB.nome,
+        won: aWon,
+        againstGhost: c.bIsGhost,
+        units: c.recapA,
+      };
+    }
     if (pA.hp <= 0 && !pA.eliminated) {
       pA.eliminated = true;
       pA.eliminatedOrder = ++s.elimCounter;
@@ -638,6 +729,14 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
         againstGhost: false,
         income: incomeB,
       };
+      if (c.recapB) {
+        pB.lastFightRecap = {
+          round: s.round,
+          oppName: pA.nome,
+          won: bWon,
+          units: c.recapB,
+        };
+      }
       if (pB.hp <= 0 && !pB.eliminated) {
         pB.eliminated = true;
         pB.eliminatedOrder = ++s.elimCounter;
@@ -654,12 +753,14 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
     return;
   }
 
-  // Ao fechar cada Estágio (a cada 3 batalhas: 1-4 Monstros, 2-4 Contexto, 3-4 Dragão, 4-4 Contexto, 5-4 Dragão Ancião...)
+  // Ao fechar cada Estágio (a cada 3 batalhas: 1-4 Monstros, 2-4 Contexto, 3-4 Dragão, 4-4 Chão é Lava, 5-4 Hidra...)
   if (s.round % 3 === 0) {
     const stage = stageOfRound(s.round);
     const kind = stageEventFor(stage);
     if (kind === 'contexto') {
       startContextoMinigame(s, now, alive);
+    } else if (kind === 'lava') {
+      startLavaMinigame(s, now, stage);
     } else {
       startPvePrepRound(s, now, kind, stage);
     }
@@ -669,7 +770,54 @@ function finishCombatAndStartNextPrep(s: TftOnlineState, now: number) {
   startNextPrepRound(s, now);
 }
 
-function startPvePrepRound(s: TftOnlineState, now: number, kind: 'monsters' | 'dragon', stage: number) {
+function startLavaMinigame(s: TftOnlineState, now: number, stage: number) {
+  // TODOS os jogadores (inclusive os eliminados!) participam do Chão é Lava — eliminado que ganhar RENASCE!
+  const lava = createLavaState({
+    stage,
+    players: s.players.map((p, idx) => ({
+      id: p.id,
+      nome: p.nome,
+      bot: p.bot,
+      charId: p.board[0]?.char.id ?? p.bench[0]?.char.id ?? s.matchRoster[idx % Math.max(1, s.matchRoster.length)]?.id ?? 'edu',
+      wasEliminated: p.eliminated,
+    })),
+    seed: s.seed + s.round * 733,
+    now,
+  });
+  s.lavaMinigame = lava;
+  s.minigame = null;
+  s.combats = [];
+  s.subfase = 'minigame';
+  s.phaseStartedAt = now;
+  s.phaseDeadline = lava.deadline;
+}
+
+function applyLavaRewardsOnline(s: TftOnlineState) {
+  if (!s.lavaMinigame) return;
+  const byId = new Map(s.players.map((p) => [p.id, p]));
+  for (const lp of s.lavaMinigame.players) {
+    if (!lp.reward) continue;
+    const p = byId.get(lp.id);
+    if (!p) continue;
+    if (lp.reward.resurrected) {
+      // RESSURREIÇÃO ÉPICA: volta vivo com 30 HP + 50 de ouro para gastar na próxima preparação!
+      p.eliminated = false;
+      p.eliminatedOrder = 0;
+      p.hp = LAVA_RESURRECT_HP;
+      p.gold = Math.max(LAVA_RESURRECT_GOLD, p.gold + LAVA_RESURRECT_GOLD);
+      p.streak = 0;
+      p.shopLocked = false;
+    } else {
+      p.gold += lp.reward.gold;
+      for (const it of lp.reward.items) {
+        if (p.items.length < ITEM_INVENTORY_MAX) p.items.push(it);
+        else p.gold += 4;
+      }
+    }
+  }
+}
+
+function startPvePrepRound(s: TftOnlineState, now: number, kind: 'monsters' | 'dragon' | 'hydra', stage: number) {
   for (const p of s.players) {
     if (p.eliminated) continue;
     p.ready = false;
@@ -684,8 +832,9 @@ function startPvePrepRound(s: TftOnlineState, now: number, kind: 'monsters' | 'd
   s.combats = [];
   s.subfase = 'prep';
   s.phaseStartedAt = now;
-  // 22s para posicionar o time contra os Monstros ou espalhar contra o Bafo do Dragão (ou clicar READY!)
-  s.phaseDeadline = now + 22_000;
+  const hasAliveHumans = s.players.some((p) => !p.bot && !p.eliminated);
+  // Se só restarem bots vivos (humanos eliminados esperando o Chão é Lava), acelera a preparação para 5s!
+  s.phaseDeadline = now + (hasAliveHumans ? 22_000 : 5_000);
 }
 
 function startContextoMinigame(s: TftOnlineState, now: number, alive: TftOnlinePlayer[]) {
@@ -746,7 +895,7 @@ function startNextPrepRound(s: TftOnlineState, now: number) {
     }
 
     if (!p.shopLocked) {
-      p.shop = rollShop(s.matchRoster, p.level, s.seed + nextRound * 313 + i * 29, nextRound, inPlay, unmaxedIdsFor(p));
+      p.shop = rollShop(s.matchRoster, p.level, s.seed + nextRound * 313 + i * 29, nextRound, rivalCopies(inPlay, [...p.board, ...p.bench]), unmaxedIdsFor(p));
     }
   }
 
@@ -763,7 +912,9 @@ function startNextPrepRound(s: TftOnlineState, now: number) {
   s.combats = [];
   s.subfase = 'prep';
   s.phaseStartedAt = now;
-  s.phaseDeadline = now + s.prepSec * 1000;
+  const hasAliveHumans = alive.some((p) => !p.bot);
+  // Se só bots estiverem vivos (humanos eliminados aguardando o Chão é Lava para reviver!), não trava 50s!
+  s.phaseDeadline = now + (hasAliveHumans ? s.prepSec * 1000 : 5_000);
 }
 
 function queueAwakeningsIfNeeded(p: TftOnlinePlayer, merged: Array<{ char: Character; newStars: 0 | 1 | 2 | 3 }>) {
@@ -791,7 +942,7 @@ export type TftOnlineCommand =
       careta?: CaretaId;
     }
   | { t: 'tftPularLeilao' }
-  | { t: 'tftComprar'; slotIdx: number }
+  | { t: 'tftComprar'; slotIdx: number; destino?: BuyDestination }
   | { t: 'tftReroll' }
   | { t: 'tftComprarXp' }
   | { t: 'tftTravarLoja' }
@@ -806,7 +957,9 @@ export type TftOnlineCommand =
   | { t: 'tftEscolherPoder'; charId: string; powerId: PowerId }
   | { t: 'tftPronto'; pronto: boolean }
   | { t: 'tftContextoChute'; palavra: string }
-  | { t: 'tftContextoPular' };
+  | { t: 'tftContextoPular' }
+  | { t: 'tftLavaMove'; x: number; y: number; z: number; rot: number; alive: boolean; steppedKey?: string | null }
+  | { t: 'tftLavaPular' };
 
 /** Executa o comando e mantém os slots do banco sempre únicos e estáveis. */
 export function runTftOnlineCommand(
@@ -897,8 +1050,78 @@ function runTftOnlineCommandInner(
   // ---- COMANDOS DA ARENA TFT ----
   const p = s.players.find((x) => x.id === playerId);
   if (!p) return fail('Você está assistindo como espectador.');
-  if (p.eliminated) return fail('Você já foi eliminado desta partida.');
   if (s.subfase === 'fim') return fail('A partida já terminou.');
+
+  // No minigame "O Chão é Lava", jogadores ELIMINADOS também podem jogar (e vencer para RENASCER)!
+  if (cmd.t === 'tftLavaMove') {
+    if (s.subfase !== 'minigame' || !s.lavaMinigame) return fail('O Chão é Lava não está ativo.');
+    const wasReveal = s.lavaMinigame.status === 'reveal';
+    const moved = applyLavaPlayerMove(
+      s.lavaMinigame,
+      p.id,
+      {
+        x: Number(cmd.x),
+        y: Number(cmd.y),
+        z: Number(cmd.z),
+        rot: Number(cmd.rot),
+        alive: Boolean(cmd.alive),
+        steppedKey: typeof cmd.steppedKey === 'string' ? cmd.steppedKey : null,
+      },
+      now,
+    );
+    if (!moved) return { ok: true };
+    if (!wasReveal && s.lavaMinigame.status === 'reveal') {
+      applyLavaRewardsOnline(s);
+      s.phaseDeadline = s.lavaMinigame.deadline;
+    }
+    return { ok: true };
+  }
+  if (cmd.t === 'tftLavaPular') {
+    if (!isHost) return fail('Só o host pode avançar o minigame.');
+    if (s.subfase !== 'minigame' || !s.lavaMinigame) return fail('O Chão é Lava não está ativo.');
+    if (s.lavaMinigame.status === 'intro') {
+      startLavaPlaying(s.lavaMinigame, now);
+      s.phaseStartedAt = s.lavaMinigame.startedAt;
+      s.phaseDeadline = s.lavaMinigame.deadline;
+    } else if (s.lavaMinigame.status === 'playing') {
+      revealLava(s.lavaMinigame, now);
+      applyLavaRewardsOnline(s);
+      s.phaseDeadline = s.lavaMinigame.deadline;
+    } else {
+      s.lavaMinigame = null;
+      startNextPrepRound(s, now);
+    }
+    return { ok: true };
+  }
+
+  // Host eliminado pode pular espera de bots na preparação (quando 0 humanos estão vivos) e avançar o Contexto dos bots!
+  if (cmd.t === 'tftContextoPular') {
+    if (!isHost) return fail('Só o host pode avançar o minigame.');
+    if (s.subfase !== 'minigame' || !s.minigame) return fail('O minigame Contexto não está ativo.');
+    if (s.minigame.status === 'intro') {
+      startContextoPlaying(s.minigame, now);
+      s.phaseStartedAt = s.minigame.startedAt;
+      s.phaseDeadline = s.minigame.deadline;
+    } else if (s.minigame.status === 'playing') {
+      revealContexto(s.minigame, now);
+      applyContextoRewardsOnline(s);
+      s.phaseDeadline = s.minigame.deadline;
+    } else {
+      s.minigame = null;
+      startNextPrepRound(s, now);
+    }
+    return { ok: true };
+  }
+  if (cmd.t === 'tftPronto' && p.eliminated && isHost) {
+    if (s.subfase !== 'prep') return fail('A luta já começou.');
+    const aliveHumans = s.players.filter((x) => !x.bot && !x.eliminated);
+    if (aliveHumans.length === 0) {
+      startTftCombatRound(s, now);
+      return { ok: true };
+    }
+  }
+
+  if (p.eliminated) return fail('Você já foi eliminado desta partida.');
 
   if (
     s.round === 1 &&
@@ -947,6 +1170,11 @@ function runTftOnlineCommandInner(
         p.items.push(...next.spill);
         queueAwakeningsIfNeeded(p, next.merged);
       }
+      if (cmd.destino) {
+        const moved = placeBought(p.board, p.bench, newPiece.uid, cmd.destino, p.level, inPrep);
+        p.board = moved.board;
+        p.bench = moved.bench;
+      }
       return { ok: true };
     }
 
@@ -954,7 +1182,7 @@ function runTftOnlineCommandInner(
       if (p.gold < TFT_REROLL_COST) return fail('Ouro insuficiente.');
       p.gold -= TFT_REROLL_COST;
       p.shopLocked = false;
-      p.shop = rollShop(s.matchRoster, p.level, now + p.gold * 17, s.round, liveInPlayFor(s.players), unmaxedIdsFor(p));
+      p.shop = rollShop(s.matchRoster, p.level, now + p.gold * 17, s.round, rivalCopies(liveInPlayFor(s.players), [...p.board, ...p.bench]), unmaxedIdsFor(p));
       return { ok: true };
     }
 
@@ -995,6 +1223,8 @@ function runTftOnlineCommandInner(
           c.survivors = r.survivors;
           c.dmg = r.dmg;
           c.durationSec = r.durationSec;
+          c.recapA = r.recapA;
+          c.recapB = r.recapB;
         }
         const maxDur = Math.max(6, ...s.combats.map((c) => c.durationSec));
         s.phaseDeadline = Math.max(s.phaseDeadline ?? 0, s.phaseStartedAt + Math.ceil(maxDur + 4) * 1000);
@@ -1129,7 +1359,7 @@ function runTftOnlineCommandInner(
       const ia = Math.trunc(Number(cmd.a));
       const ib = Math.trunc(Number(cmd.b));
       if (ia === ib || !p.items[ia] || !p.items[ib]) return fail('Item não encontrado no inventário.');
-      const combo = combineItems(p.items[ia], p.items[ib]);
+      const combo = mergeInBag(p.items[ia], p.items[ib], mulberry32(hashSeed(`arq:${p.id}:${now}:${ia}:${ib}`)));
       if (!combo) return fail('Esses dois itens não combinam.');
       p.items = p.items.filter((_, i) => i !== ia && i !== ib);
       p.items.push(combo);
@@ -1155,24 +1385,6 @@ function runTftOnlineCommandInner(
         revealContexto(s.minigame, now);
         applyContextoRewardsOnline(s);
         s.phaseDeadline = s.minigame.deadline;
-      }
-      return { ok: true };
-    }
-
-    case 'tftContextoPular': {
-      if (!isHost) return fail('Só o host pode avançar o minigame.');
-      if (s.subfase !== 'minigame' || !s.minigame) return fail('O minigame Contexto não está ativo.');
-      if (s.minigame.status === 'intro') {
-        startContextoPlaying(s.minigame, now);
-        s.phaseStartedAt = s.minigame.startedAt;
-        s.phaseDeadline = s.minigame.deadline;
-      } else if (s.minigame.status === 'playing') {
-        revealContexto(s.minigame, now);
-        applyContextoRewardsOnline(s);
-        s.phaseDeadline = s.minigame.deadline;
-      } else {
-        s.minigame = null;
-        startNextPrepRound(s, now);
       }
       return { ok: true };
     }
@@ -1207,6 +1419,7 @@ export function tftViewFor(s: TftOnlineState, viewerId: string | null): TftOnlin
       bench: structuredClone(p.bench),
       powers: { ...p.powers },
       lastResult: p.lastResult ? structuredClone(p.lastResult) : null,
+      lastFightRecap: p.lastFightRecap ? structuredClone(p.lastFightRecap) : null,
     })),
     meShop: me ? structuredClone(me.shop) : [],
     meShopLocked: me ? me.shopLocked : false,
@@ -1215,6 +1428,7 @@ export function tftViewFor(s: TftOnlineState, viewerId: string | null): TftOnlin
     pairings: structuredClone(s.pairings),
     combats: structuredClone(s.combats),
     minigame: s.subfase === 'minigame' && s.minigame ? toPublicContextoView(s.minigame, viewerId) : null,
+    lavaMinigame: s.subfase === 'minigame' && s.lavaMinigame ? toPublicLavaView(s.lavaMinigame) : null,
     pveEvent: s.pveEvent ? structuredClone(s.pveEvent) : null,
     phaseStartedAt: s.phaseStartedAt,
     phaseDeadline: s.phaseDeadline,

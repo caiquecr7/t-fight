@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { navigate, useRoute } from './route';
 import { DEFAULT_TFT_MATCH_CONFIG, TftHomeScreen, type TftMatchConfig } from '../features/tft/screens/TftLobby';
 import { TftScreen } from '../features/tft/screens/TftScreen';
+import { SkillVitrine } from '../features/tft/screens/SkillVitrine';
 import { SkinGallery } from '../features/tft/skins/SkinGallery';
 import { hydrateSkinsFromServer } from '../features/tft/render/chibi';
 import { ListPlayersPage } from '../features/characters/ListPlayersPage';
@@ -33,6 +34,8 @@ export function Root() {
       return <ListPlayersPage />;
     case 'skins':
       return <SkinGallery />;
+    case 'vitrine':
+      return <SkillVitrine />;
     case 'sugerir':
       return <SugerirPage />;
     case 'admin':

@@ -1,4 +1,4 @@
-// Sistema de Itens do T-Fight TFT: 5 itens base (componentes) que se combinam em 6 itens combinados e 5 duplos (dois iguais).
+// Sistema de Itens do T-Fight TFT: 5 itens base (componentes) que se combinam em 9 itens combinados, 5 duplos (dois iguais) e no Arquitetosco (uso único).
 // Itens são equipados nas cartas (máx. 3 por carta) e valem no combate; ficam com a carta no banco/campo.
 // Tudo aqui é puro e determinístico (igual em todos os clientes online e no servidor).
 
@@ -8,9 +8,10 @@ import type { BaseSkillId } from './baseSkills';
 export type BaseItemId = 'chinelo' | 'tijolo' | 'queijo' | 'pendrive' | 'chave';
 export type ComboItemId =
   | 'queijadinha' | 'arquitetura' | 'engenharia' | 'linux' | 'kipa' | 'devorador'
+  | 'peak' | 'firewall' | 'atestado'
   // Duplos: dois componentes IGUAIS (como no TFT do LoL)
   | 'chinelao' | 'muro' | 'churrasquinho' | 'hdexterno' | 'kitferramentas';
-export type ConsumableItemId = 'duplicador' | 'duplicador_duplo' | 'removedor' | 'reforjador';
+export type ConsumableItemId = 'duplicador' | 'duplicador_duplo' | 'removedor' | 'reforjador' | 'arquitetosco';
 export type ItemId = BaseItemId | ComboItemId | ConsumableItemId;
 
 /** Máximo de itens equipados por carta (um item combinado ocupa 1 espaço, como no TFT do LoL). */
@@ -41,6 +42,16 @@ export interface ItemMods {
   regenPct?: number;
   /** Redução da duração de atordoamentos recebidos (0–1). */
   stunResist?: number;
+  /** Redução do dano de habilidades recebido (fração). */
+  spellResist?: number;
+  /** Nenhum golpe de habilidade tira mais que esta fração do PV máximo (anti "insta kill"). */
+  hitCap?: number;
+  /** Bloqueia por inteiro a primeira habilidade que acertar a carta na luta. */
+  spellShield?: number;
+  /** Uma vez por luta, o golpe fatal deixa a carta com 1 de PV e imune por um instante. */
+  cheatDeath?: number;
+  /** Ganho de ataque e defesa a cada 4s de luta, até 5 vezes. */
+  climbPct?: number;
 }
 
 export interface ItemDef {
@@ -143,6 +154,31 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     mods: { atkPct: 0.22, hpPct: 0.15, lifesteal: 0.18 },
   },
 
+  peak: {
+    id: 'peak', nome: 'Peak', icone: '🏔️', kind: 'combo', cor: '#7dd3fc',
+    recipe: ['chinelo', 'tijolo'],
+    desc: 'Corda de segurança: nenhum golpe de skill tira mais de 35% do PV máximo. Escalando: a cada 4s de luta ganha +7% de ataque e defesa (até 5 vezes). +15% de PV.',
+    resumo: 'Anti insta-kill e fica mais forte com o tempo',
+    piada: 'Só cai quem solta a corda.',
+    mods: { hpPct: 0.15, hitCap: 0.35, climbPct: 0.07 },
+  },
+  firewall: {
+    id: 'firewall', nome: 'Firewall da TI', icone: '🛡️', kind: 'combo', cor: '#fb923c',
+    recipe: ['tijolo', 'pendrive'],
+    desc: 'Bloqueia a primeira skill que acertar e reduz em 35% o dano de skills. +20% de defesa.',
+    resumo: 'Counter de skill',
+    piada: 'Bloqueia até o que você precisava abrir.',
+    mods: { defPct: 0.2, spellResist: 0.35, spellShield: 1 },
+  },
+  atestado: {
+    id: 'atestado', nome: 'Atestado Médico', icone: '🩺', kind: 'combo', cor: '#a7f3d0',
+    recipe: ['chinelo', 'pendrive'],
+    desc: 'Uma vez por luta, sobrevive ao golpe fatal com 1 de PV e fica imune por 1,5s. +18% de ataque e +10 de mana inicial.',
+    resumo: 'Sobrevive uma vez à morte',
+    piada: 'Hoje não vou poder morrer.',
+    mods: { atkPct: 0.18, mana: 10, cheatDeath: 1 },
+  },
+
   // ---- Duplos (dois componentes iguais) ----
   chinelao: {
     id: 'chinelao', nome: 'Chinelão da Vovó', icone: '👡', kind: 'combo', duplo: true, cor: '#f97316',
@@ -185,6 +221,14 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     mods: { aspdPct: 0.32, atkPct: 0.12, lifesteal: 0.08 },
   },
 
+  arquitetosco: {
+    id: 'arquitetosco', nome: 'Arquitetosco', icone: '📐', kind: 'consumable', cor: '#f43f5e',
+    recipe: ['queijo', 'chave'],
+    desc: 'Uso único: arraste em cima de outro item da sua bolsa para transformá-lo em um item aleatório (componente ou combinado).',
+    piada: 'Mudou o projeto de novo. Os devs que lutem.',
+    mods: {},
+  },
+
   // ---- Consumíveis (arraste sobre uma carta para ativar o efeito — não ocupam espaço de item!) ----
   duplicador: {
     id: 'duplicador', nome: 'Duplicador Simples', icone: '🧬', kind: 'consumable', cor: '#38bdf8',
@@ -213,8 +257,10 @@ export const ITEMS: Record<ItemId, ItemDef> = {
 };
 
 export const BASE_ITEM_IDS: BaseItemId[] = ['chinelo', 'tijolo', 'queijo', 'pendrive', 'chave'];
-export const COMBO_ITEM_IDS: ComboItemId[] = ['queijadinha', 'arquitetura', 'engenharia', 'linux', 'kipa', 'devorador', 'chinelao', 'muro', 'churrasquinho', 'hdexterno', 'kitferramentas'];
-export const CONSUMABLE_ITEM_IDS: ConsumableItemId[] = ['duplicador', 'duplicador_duplo', 'removedor', 'reforjador'];
+export const COMBO_ITEM_IDS: ComboItemId[] = ['queijadinha', 'arquitetura', 'engenharia', 'linux', 'kipa', 'devorador', 'peak', 'firewall', 'atestado', 'chinelao', 'muro', 'churrasquinho', 'hdexterno', 'kitferramentas'];
+export const CONSUMABLE_ITEM_IDS: ConsumableItemId[] = ['duplicador', 'duplicador_duplo', 'removedor', 'reforjador', 'arquitetosco'];
+/** Tudo que se faz juntando dois componentes. */
+export const CRAFTABLE_ITEM_IDS: ItemId[] = [...COMBO_ITEM_IDS, 'arquitetosco'];
 
 export function isConsumableItem(id: ItemId): id is ConsumableItemId {
   return ITEMS[id]?.kind === 'consumable';
@@ -225,8 +271,8 @@ export function isItemId(v: unknown): v is ItemId {
 }
 
 /** Resultado da combinação de dois componentes (null se a dupla não forma nada). */
-export function combineItems(a: ItemId, b: ItemId): ComboItemId | null {
-  for (const id of COMBO_ITEM_IDS) {
+export function combineItems(a: ItemId, b: ItemId): ItemId | null {
+  for (const id of CRAFTABLE_ITEM_IDS) {
     const r = ITEMS[id].recipe;
     if (!r) continue;
     if ((r[0] === a && r[1] === b) || (r[0] === b && r[1] === a)) return id;
@@ -244,7 +290,8 @@ export function equipItem(current: readonly ItemId[], item: ItemId): { items: It
   if (ITEMS[item].kind === 'base') {
     for (let i = 0; i < current.length; i++) {
       const combo = ITEMS[current[i]].kind === 'base' ? combineItems(current[i], item) : null;
-      if (combo) {
+      // O Arquitetosco só se forma na bolsa: na carta os dois componentes continuam separados
+      if (combo && ITEMS[combo].kind !== 'consumable') {
         const next = current.slice();
         next[i] = combo;
         return { items: next, result: combo, combined: true };
@@ -293,13 +340,19 @@ export function sumItemMods(items: ReadonlyArray<ItemId> | undefined): Required<
   const out: Required<ItemMods> = {
     atkPct: 0, defPct: 0, hpPct: 0, aspdPct: 0, mana: 0, critChance: 0, critMult: 0,
     spellPct: 0, healPct: 0, shieldPct: 0, lifesteal: 0, thorns: 0, regenPct: 0, stunResist: 0,
+    spellResist: 0, hitCap: 0, spellShield: 0, cheatDeath: 0, climbPct: 0,
   };
   for (const id of items ?? []) {
     const def = ITEMS[id];
     if (!def) continue;
-    for (const k of Object.keys(def.mods) as Array<keyof ItemMods>) out[k] += def.mods[k] ?? 0;
+    for (const k of Object.keys(def.mods) as Array<keyof ItemMods>) {
+      // hitCap não soma: vale o teto mais protetor
+      if (k === 'hitCap') out.hitCap = out.hitCap ? Math.min(out.hitCap, def.mods.hitCap!) : def.mods.hitCap!;
+      else out[k] += def.mods[k] ?? 0;
+    }
   }
   out.stunResist = Math.min(0.8, out.stunResist);
+  out.spellResist = Math.min(0.6, out.spellResist);
   return out;
 }
 
@@ -316,4 +369,22 @@ export function itemSkillOverride(items: ReadonlyArray<ItemId> | undefined): Bas
 export function sanitizeItems(v: unknown): ItemId[] {
   if (!Array.isArray(v)) return [];
   return v.filter(isItemId).slice(0, ITEM_MAX_PER_PIECE);
+}
+
+
+/** O Arquitetosco solto sobre este par vai transformar um item? (um deles é ele, o outro é equipável) */
+export function willTransform(a: ItemId, b: ItemId): boolean {
+  const other = a === 'arquitetosco' ? b : b === 'arquitetosco' ? a : null;
+  return other !== null && ITEMS[other].kind !== 'consumable';
+}
+
+/**
+ * Soltar um item sobre outro na bolsa: com o Arquitetosco, o outro vira um item aleatório
+ * (componente ou combinado, nunca o mesmo); sem ele, vale a receita. null = nada acontece.
+ */
+export function mergeInBag(a: ItemId, b: ItemId, rng: () => number): ItemId | null {
+  if (!willTransform(a, b)) return combineItems(a, b);
+  const original = a === 'arquitetosco' ? b : a;
+  const pool = [...BASE_ITEM_IDS, ...COMBO_ITEM_IDS].filter((id) => id !== original);
+  return pool[Math.floor(rng() * pool.length) % pool.length];
 }

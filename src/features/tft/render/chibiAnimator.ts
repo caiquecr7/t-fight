@@ -230,7 +230,60 @@ export function animateChibiRig(rig: ChibiRig, time: number, phaseOffset: number
     const arc = Math.sin(p * Math.PI);
     const boost = isStar3Cast ? 1.38 : 1.0;
 
-    if (skillAnim && !isStar3Cast) {
+    const ninjaBase = rig.classe === 'assassino' && (skillAnim === 'arremesso' || skillAnim === 'giro');
+    if (rig.classe === 'assassino' && isStar3Cast) {
+      // Super do assassino em 3 tempos: agacha cruzando as lâminas, salta girando e crava no chão
+      if (p < 0.28) {
+        const a = easeOutCubic(p / 0.28);
+        bodyY = -0.22 * a;
+        bodyRotX = 0.5 * a;
+        scaleX = 1 + 0.12 * a;
+        scaleY = 1 - 0.2 * a;
+        rig.leftLeg.rotation.x = -1.0 * a;
+        rig.rightLeg.rotation.x = 0.5 * a;
+        rig.leftKnee.rotation.x = 1.6 * a;
+        rig.rightKnee.rotation.x = 1.4 * a;
+        rig.rightArm.rotation.set(-1.3 * a, 0.7 * a, -0.5 * a);
+        rig.leftArm.rotation.set(-1.3 * a, -0.7 * a, 0.5 * a);
+        rig.rightElbow.rotation.x = -1.5 * a;
+        rig.leftElbow.rotation.x = -1.5 * a;
+      } else if (p < 0.72) {
+        const a = (p - 0.28) / 0.44;
+        bodyY = Math.sin(a * Math.PI * 0.85) * 1.25;
+        bodyRotY = easeOutCubic(a) * Math.PI * 6;
+        scaleY = 1.08;
+        rig.rightArm.rotation.set(-0.3, 0, 1.6);
+        rig.leftArm.rotation.set(-0.3, 0, -1.6);
+        rig.leftLeg.rotation.x = -1.1;
+        rig.leftKnee.rotation.x = 1.8;
+        rig.rightLeg.rotation.x = 0.35;
+      } else {
+        const a = Math.min(1, (p - 0.72) / 0.12);
+        const volta = Math.max(0, (p - 0.88) / 0.12);
+        const f = 1 - volta;
+        bodyY = (0.55 * (1 - a) - 0.2 * a) * f;
+        bodyRotX = 0.75 * a * f;
+        scaleX = 1 + 0.22 * a * f;
+        scaleY = 1 - 0.22 * a * f;
+        rig.rightArm.rotation.set((-2.8 + 3.4 * a) * f, 0, 0.5 * f);
+        rig.leftArm.rotation.set((-2.8 + 3.4 * a) * f, 0, -0.5 * f);
+        rig.leftLeg.rotation.x = -1.2 * a * f;
+        rig.rightLeg.rotation.x = 0.7 * a * f;
+        rig.leftKnee.rotation.x = 1.7 * a * f;
+        rig.rightKnee.rotation.x = 1.2 * a * f;
+      }
+    } else if (ninjaBase) {
+      // Arremesso ninja: pulinho com giro e braço chicoteando
+      bodyY = arc * 0.55;
+      bodyRotY = easeOutCubic(Math.min(1, p / 0.65)) * Math.PI * 2;
+      const k = Math.max(0, Math.min(1, (p - 0.5) / 0.15));
+      rig.rightArm.rotation.set(-2.6 * (1 - k) - 1.2 * k, 0, -0.3 + 0.9 * k);
+      rig.leftArm.rotation.set(-0.8, 0, -1.0 * arc);
+      rig.rightElbow.rotation.x = -1.2 * (1 - k);
+      rig.leftLeg.rotation.x = -1.0 * arc;
+      rig.leftKnee.rotation.x = 1.6 * arc;
+      rig.rightKnee.rotation.x = 0.7 * arc;
+    } else if (skillAnim && !isStar3Cast) {
       // Poses exclusivas das Habilidades Base: soco, mortal, arremesso, giro, investida e invocação
       const w = easeOutCubic(Math.min(1, p / 0.4));
       const strike = p > 0.4 ? Math.sin(Math.min(1, (p - 0.4) / 0.3) * Math.PI) : 0;

@@ -50,7 +50,7 @@ function rgbaHex(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-const MAX_TEX_CACHE = 96;
+const MAX_TEX_CACHE = 512;
 const patternTexCache = new Map<string, THREE.CanvasTexture>();
 const bumpTexCache = new Map<number, THREE.CanvasTexture>();
 
@@ -64,13 +64,10 @@ export function getSkinPatternTexture(pattern: number, primary: string, secondar
   const cached = patternTexCache.get(key);
   if (cached) return cached;
 
-  // Evita crescimento infinito quando o usuário arrasta o color picker no /skins
+  // Evita crescimento infinito sem nunca chamar .dispose() numa textura ainda usada por um boneco ativo!
   if (patternTexCache.size >= MAX_TEX_CACHE) {
     const oldestKey = patternTexCache.keys().next().value;
-    if (oldestKey) {
-      patternTexCache.get(oldestKey)?.dispose();
-      patternTexCache.delete(oldestKey);
-    }
+    if (oldestKey) patternTexCache.delete(oldestKey);
   }
 
   const size = 256;
@@ -319,10 +316,7 @@ export function getSkinEmissiveTexture(pattern: number, secondary: string): THRE
 
   if (emissiveTexCache.size >= MAX_TEX_CACHE) {
     const oldest = emissiveTexCache.keys().next().value;
-    if (oldest) {
-      emissiveTexCache.get(oldest)?.dispose();
-      emissiveTexCache.delete(oldest);
-    }
+    if (oldest) emissiveTexCache.delete(oldest);
   }
 
   const size = 256;
@@ -490,12 +484,9 @@ export function getAccentTrimTexture(secondary: string): THREE.CanvasTexture {
   const key = secondary.toLowerCase();
   const cached = accentTexCache.get(key);
   if (cached) return cached;
-  if (accentTexCache.size >= 64) {
+  if (accentTexCache.size >= 256) {
     const oldest = accentTexCache.keys().next().value;
-    if (oldest) {
-      accentTexCache.get(oldest)?.dispose();
-      accentTexCache.delete(oldest);
-    }
+    if (oldest) accentTexCache.delete(oldest);
   }
 
   const S = 128;
@@ -1263,12 +1254,9 @@ export function buildModularCape(
   const key = `${id}:${primary.toLowerCase()}:${secondary.toLowerCase()}`;
   let mat = capeMatCache.get(key);
   if (!mat) {
-    if (capeMatCache.size >= 64) {
+    if (capeMatCache.size >= 256) {
       const oldest = capeMatCache.keys().next().value;
-      if (oldest) {
-        capeMatCache.get(oldest)?.dispose();
-        capeMatCache.delete(oldest);
-      }
+      if (oldest) capeMatCache.delete(oldest);
     }
     const S = 256;
     const c = document.createElement('canvas');

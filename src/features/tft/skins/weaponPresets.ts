@@ -200,15 +200,9 @@ function buildWeaponFinishEntry(finish: number, primary: string, secondary: stri
   const cached = weaponFinishCache.get(key);
   if (cached) return cached;
 
-  if (weaponFinishCache.size >= 72) {
+  if (weaponFinishCache.size >= 256) {
     const oldest = weaponFinishCache.keys().next().value;
-    if (oldest) {
-      const old = weaponFinishCache.get(oldest);
-      old?.bladeMat.dispose();
-      old?.accentMat.dispose();
-      old?.primaryMat.dispose();
-      weaponFinishCache.delete(oldest);
-    }
+    if (oldest) weaponFinishCache.delete(oldest);
   }
 
   const S = 256;

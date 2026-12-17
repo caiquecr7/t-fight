@@ -43,7 +43,7 @@ function superAoe(center: HexCoord, e: CombatUnit, base: number, tier: Tier): nu
 
 /** Conjura a habilidade da unidade com a potência da estrela/raridade ligada só durante a conjuração. */
 export function castUltimate(state: TftBattleState, u: CombatUnit, enemies: CombatUnit[], allies: CombatUnit[]) {
-  setCastMul(skillPowerMultFor(u.stars, u.char.ovr));
+  setCastMul(skillPowerMultFor(u.stars, u.char.ovr), true);
   try {
     castUltimateInner(state, u, enemies, allies);
   } finally {
@@ -109,6 +109,10 @@ function castUltimateInner(state: TftBattleState, u: CombatUnit, enemies: Combat
         u.hex = dest;
         u.x = toW.x;
         u.z = toW.z;
+        u.moveFrom = null;
+        u.moveTo = null;
+        u.moveProgress = 0;
+        u.leapHeight = 0;
         state.events.push({ kind: 'leap', uid: u.uid, fromX: fromW.x, fromZ: fromW.z, toX: toW.x, toZ: toW.z });
       }
       lungeAt(nextPrey);
@@ -489,6 +493,10 @@ function castUltimateInner(state: TftBattleState, u: CombatUnit, enemies: Combat
         u.hex = dest;
         u.x = toW.x;
         u.z = toW.z;
+        u.moveFrom = null;
+        u.moveTo = null;
+        u.moveProgress = 0;
+        u.leapHeight = 0;
         state.events.push({ kind: 'leap', uid: u.uid, fromX: fromW.x, fromZ: fromW.z, toX: toW.x, toZ: toW.z });
       }
       lungeAt(prey);
@@ -591,11 +599,8 @@ function castUltimateInner(state: TftBattleState, u: CombatUnit, enemies: Combat
     case 'ass-tempestade-ninja': {
       u.hasteTimer = Math.max(u.hasteTimer, 4.5);
       u.hasteBonus = Math.max(u.hasteBonus, 0.85);
-      const picks = aliveEnemies.slice().sort(() => state.rng() - 0.5).slice(0, tier === 'lendario' ? 6 : 4);
-      for (const e of picks) {
-        state.events.push({ kind: 'lightning', x: e.x, z: e.z, color: 0xc084fc });
-        applyDamage(state, e, u.atk * 1.95 * u.critMult, { crit: true, magic: true, attacker: u });
-      }
+      const mult = tier === 'lendario' ? 1.6 : 1.25;
+      for (const e of aliveEnemies) applyDamage(state, e, u.atk * mult * u.critMult, { crit: true, attacker: u });
       break;
     }
     case 'ass-lamina-noturna': {

@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { combineItems, ITEM_INVENTORY_MAX, ITEMS, type ItemId } from '../battle/items';
+import { combineItems, willTransform, ITEM_INVENTORY_MAX, ITEMS, type ItemId } from '../battle/items';
 import { ItemIcon } from './ItemVisuals';
 
 interface Props {
@@ -64,21 +64,22 @@ export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, on
       // Prévia do combinado ao passar sobre um item que combina (avisa só quando muda o alvo)
       const o = overSlot(lx, ly);
       const combo = o >= 0 && o !== idx && dragId ? combineItems(dragId, cbRef.current.items[o]) : null;
+      const transform = o >= 0 && o !== idx && dragId ? willTransform(dragId, cbRef.current.items[o]) : false;
       const next = combo ? o : -1;
       if (next !== previewIdx) {
         previewIdx = next;
         cbRef.current.onPreview?.(combo, lx, ly);
       }
       let nextState: 'idle' | 'equip' | 'combine' = 'idle';
-      if (combo) {
+      if (combo || transform) {
         nextState = 'combine';
-      } else if (o < 0 && cbRef.current.resolveUnitAt(lx, ly)) {
+      } else if (o < 0 && dragId !== 'arquitetosco' && cbRef.current.resolveUnitAt(lx, ly)) {
         nextState = 'equip';
       }
       if (nextState !== curState) {
         curState = nextState;
         setDragState(nextState);
-        setDragComboName(combo ? ITEMS[combo].nome : null);
+        setDragComboName(combo ? ITEMS[combo].nome : transform ? '📐 Transformar!' : null);
       }
     };
     const onMove = (e: PointerEvent) => {
@@ -103,7 +104,7 @@ export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, on
         if (o !== idx) cb.onCombine(idx, o);
         return;
       }
-      const uid = cb.resolveUnitAt(e.clientX, e.clientY);
+      const uid = dragId === 'arquitetosco' ? null : cb.resolveUnitAt(e.clientX, e.clientY);
       if (uid) cb.onEquip(idx, uid);
     };
     const onUp = (e: PointerEvent) => finish(e);
@@ -143,7 +144,7 @@ export function ItemRail({ items, enabled, resolveUnitAt, onEquip, onCombine, on
         {Array.from({ length: ITEM_INVENTORY_MAX }, (_, i) => {
           const id = items[i];
           if (!id) return <div key={`vazio-${i}`} className="tft-itemrail__slot" data-empty />;
-          const combina = Boolean(dragging && dragId && i !== dragging.idx && combineItems(dragId, id));
+          const combina = Boolean(dragging && dragId && i !== dragging.idx && (combineItems(dragId, id) || willTransform(dragId, id)));
           const hoverId = !dragging && hoverIdx >= 0 ? items[hoverIdx] : undefined;
           const dica = hoverId && i !== hoverIdx ? combineItems(hoverId, id) : null;
           return (

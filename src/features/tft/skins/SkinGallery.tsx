@@ -58,7 +58,8 @@ function slotsForClass(classe: ClassId): ReadonlyArray<{ key: SlotKey; label: st
     { key: 'weapon', label: 'Arma', count: WEAPON_LABELS[classe].length },
     { key: 'weaponFinish', label: 'Textura Arma', count: WEAPON_FINISH_COUNT },
   );
-  return list;
+  // O mago flutua sobre o manto: pernas e sapatos não aparecem nele
+  return classe === 'mago' ? list.filter((s) => s.key !== 'legs' && s.key !== 'boots') : list;
 }
 
 const ANIM_OPTIONS: ReadonlyArray<{ id: GalleryAnimMode; label: string }> = [
