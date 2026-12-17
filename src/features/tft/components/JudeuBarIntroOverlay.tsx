@@ -6,8 +6,8 @@
 //   fumaça subindo do cinzeiro e bolhinhas no aquário do Fapeixe!
 
 import type { CSSProperties } from 'react';
-import squadBarPhoto from '../../../assets/tft-arenas/judeu-bar-galera.jpg';
-import neonPlaquePng from '../../../assets/tft-arenas/judeu-bar-placa.png';
+import squadBarPhoto from '../../../assets/tft-arenas/judeu-bar-galera.webp';
+import neonPlaquePng from '../../../assets/tft-arenas/judeu-bar-placa.webp';
 import { CLASSES, TIER_NAME, tierOf } from '../../../core/classes';
 import { imageFor } from '../../../ui/images';
 import type { TunedCardPrize } from '../economy/liarsDraft';

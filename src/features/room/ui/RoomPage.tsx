@@ -1,7 +1,7 @@
 // /s/CÓDIGO: entra na sala online, reconecta na vaga salva e exibe a Sala de Espera Hextech do T-Fight TFT.
 
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import florestaUrl from '../../../assets/tft-arenas/floresta.jpg';
+import florestaUrl from '../../../assets/tft-arenas/floresta.webp';
 import { entrarSala, statusSala } from '../client/api';
 import { navigate } from '../../../app/route';
 import { forgetRoom, loadCred, loadPerfil, saveCred, savePerfil } from '../client/storage';

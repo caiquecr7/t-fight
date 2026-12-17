@@ -27,7 +27,7 @@ import {
   WEAPON_LABELS,
   type SkinCustomization,
 } from '../render/chibi';
-import workshopBackgroundUrl from '../../../assets/tft-arenas/skins-workshop.jpg?url';
+import workshopBackgroundUrl from '../../../assets/tft-arenas/skins-workshop.webp?url';
 
 const SWATCHES = [
   '#2563eb', '#06b6d4', '#10b981', '#84cc16',

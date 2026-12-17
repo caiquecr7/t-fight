@@ -1,7 +1,7 @@
 // /sugerir: qualquer um manda um personagem para o jogo. Ele só entra no pool depois de aprovado.
 
 import { useEffect, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react';
-import florestaUrl from '../../assets/tft-arenas/floresta.jpg';
+import florestaUrl from '../../assets/tft-arenas/floresta.webp';
 import { CLASS_IDS, CLASSES, TIER_NAME, TIER_RANGE, TIERS, type ClassId, type Tier } from '../../core/classes';
 import { POOL } from '../../core/characters';
 import { navigate } from '../../app/route';

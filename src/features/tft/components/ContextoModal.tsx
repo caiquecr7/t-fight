@@ -4,7 +4,7 @@
 // - Prêmio ÚNICO: somente o 1º lugar (quem cravar #1 ou chegar mais perto) leva tudo!
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import contextoBannerImg from '../../../assets/tft-contexto-banner.png';
+import contextoBannerImg from '../../../assets/tft-contexto-banner.webp';
 import { play as playSound } from '../../../ui/sound';
 import { ITEMS } from '../battle/items';
 import { ItemIcon } from './ItemVisuals';

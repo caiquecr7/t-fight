@@ -4,7 +4,7 @@
 
 import { curaLuz, disparo, golpe, relampago } from './heroAtaque';
 import * as THREE from 'three';
-import arenaTiUrl from '../../../assets/tft-arenas/arena-ti-montadoras.jpg';
+import arenaTiUrl from '../../../assets/tft-arenas/arena-ti-montadoras.webp';
 import type { Character } from '../../../core/characters';
 import { CLASSES, type ClassId } from '../../../core/classes';
 import { play as playSound, type SoundName } from '../../../ui/sound';

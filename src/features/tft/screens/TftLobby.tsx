@@ -2,7 +2,7 @@
 // Perfil (Nome + Avatar), Criar Sala Online, Entrar por Código/Link e Pré-Configuração Offline contra Bots.
 
 import { useEffect, useState, type FormEvent } from 'react';
-import florestaUrl from '../../../assets/tft-arenas/floresta.jpg';
+import florestaUrl from '../../../assets/tft-arenas/floresta.webp';
 import { criarSala, encerrarSala, statusSala } from '../../room/client/api';
 import { navigate } from '../../../app/route';
 import { forgetRoom, lastRoom, saveCred, savePerfil } from '../../room/client/storage';

@@ -4,7 +4,7 @@
 // - Fase 3 (75s): Câmera pessoal seguindo o seu boneco pelas 10 camadas coloridas sobre a lava!
 
 import { useEffect, useRef, useState } from 'react';
-import lavaBannerImg from '../../../assets/tft-lava-banner.png';
+import lavaBannerImg from '../../../assets/tft-lava-banner.webp';
 import { play as playSound } from '../../../ui/sound';
 import { ITEMS } from '../battle/items';
 import {

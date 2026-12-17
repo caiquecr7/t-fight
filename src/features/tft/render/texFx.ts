@@ -4,31 +4,31 @@
 // - teto de efeitos simultâneos (TEX_POOL_SIZE + GROUND_POOL_SIZE): se o pool lota, o efeito extra é descartado (o FX procedural continua tocando)
 
 import * as THREE from 'three';
-import raioUrl from '../../../assets/tft-vfx/raio.png';
-import fogoUrl from '../../../assets/tft-vfx/fogo.png';
-import arcanaUrl from '../../../assets/tft-vfx/arcana.png';
-import geloUrl from '../../../assets/tft-vfx/gelo.png';
-import rochaUrl from '../../../assets/tft-vfx/rocha.png';
-import sombraUrl from '../../../assets/tft-vfx/sombra.png';
-import tornadoUrl from '../../../assets/tft-vfx/tornado.png';
-import espinhosUrl from '../../../assets/tft-vfx/espinhos.png';
-import luzUrl from '../../../assets/tft-vfx/luz.png';
-import ondaUrl from '../../../assets/tft-vfx/onda.png';
-import venenoUrl from '../../../assets/tft-vfx/veneno.png';
-import meteoroUrl from '../../../assets/tft-vfx/meteoro.png';
-import corteUrl from '../../../assets/tft-vfx/corte.png';
-import seloUrl from '../../../assets/tft-vfx/selo.png';
-import escudoUrl from '../../../assets/tft-vfx/escudo.png';
-import vorticeUrl from '../../../assets/tft-vfx/vortice.png';
-import espadaUrl from '../../../assets/tft-vfx/espada.png';
-import correnteUrl from '../../../assets/tft-vfx/corrente.png';
-import crateraUrl from '../../../assets/tft-vfx/cratera.png';
-import fumacaUrl from '../../../assets/tft-vfx/fumaca.png';
-import sangueUrl from '../../../assets/tft-vfx/sangue.png';
-import kunaiUrl from '../../../assets/tft-vfx/kunai.png';
-import adagaUrl from '../../../assets/tft-vfx/adaga.png';
-import dardoUrl from '../../../assets/tft-vfx/dardo.png';
-import lancaLuzUrl from '../../../assets/tft-vfx/lanca-luz.png';
+import raioUrl from '../../../assets/tft-vfx/raio.webp';
+import fogoUrl from '../../../assets/tft-vfx/fogo.webp';
+import arcanaUrl from '../../../assets/tft-vfx/arcana.webp';
+import geloUrl from '../../../assets/tft-vfx/gelo.webp';
+import rochaUrl from '../../../assets/tft-vfx/rocha.webp';
+import sombraUrl from '../../../assets/tft-vfx/sombra.webp';
+import tornadoUrl from '../../../assets/tft-vfx/tornado.webp';
+import espinhosUrl from '../../../assets/tft-vfx/espinhos.webp';
+import luzUrl from '../../../assets/tft-vfx/luz.webp';
+import ondaUrl from '../../../assets/tft-vfx/onda.webp';
+import venenoUrl from '../../../assets/tft-vfx/veneno.webp';
+import meteoroUrl from '../../../assets/tft-vfx/meteoro.webp';
+import corteUrl from '../../../assets/tft-vfx/corte.webp';
+import seloUrl from '../../../assets/tft-vfx/selo.webp';
+import escudoUrl from '../../../assets/tft-vfx/escudo.webp';
+import vorticeUrl from '../../../assets/tft-vfx/vortice.webp';
+import espadaUrl from '../../../assets/tft-vfx/espada.webp';
+import correnteUrl from '../../../assets/tft-vfx/corrente.webp';
+import crateraUrl from '../../../assets/tft-vfx/cratera.webp';
+import fumacaUrl from '../../../assets/tft-vfx/fumaca.webp';
+import sangueUrl from '../../../assets/tft-vfx/sangue.webp';
+import kunaiUrl from '../../../assets/tft-vfx/kunai.webp';
+import adagaUrl from '../../../assets/tft-vfx/adaga.webp';
+import dardoUrl from '../../../assets/tft-vfx/dardo.webp';
+import lancaLuzUrl from '../../../assets/tft-vfx/lanca-luz.webp';
 
 export type TexId =
   | 'raio'
